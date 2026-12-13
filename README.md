@@ -145,9 +145,11 @@ Ideas, questions and bug reports: **edu@arkadianhaus.com**
 
 ## 📜 License
 
-Copyright (c) 2026 ArkadianHaus
+Copyright (c) 2026 Natthaphak Phongsakhot (ArkadianHaus)
 
 The code will be published under the [MIT License](https://opensource.org/license/mit).
+
+---
 
 <div align="center">
 
