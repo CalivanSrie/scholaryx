@@ -9,7 +9,7 @@
 [![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org)
 [![Capacitor 8](https://img.shields.io/badge/mobile-Capacitor%208-119EFF?logo=capacitor&logoColor=white)](https://capacitorjs.com)
 [![Languages: Thai | English](https://img.shields.io/badge/languages-Thai%20%7C%20English-orange)](#-for-everyone)
-[![Status: in development](https://img.shields.io/badge/status-in%20development-yellow)](#-roadmap)
+[![Status: release preparation](https://img.shields.io/badge/status-release%20preparation-yellow)](#-roadmap)
 
 📄 📝 ✍&#xFE0E; ✅ 🏛&#xFE0E; 📅 💳 🎓
 
@@ -20,7 +20,7 @@
 </div>
 
 > [!NOTE]
-> **The source code is not public yet.** Scholaryx is still being built. This page describes the whole project; the code will be published here under the MIT license once the system is complete and has passed its final review.
+> **The source code is not public yet.** Every planned system is built and has passed the final review; the release is being prepared. This page describes the whole project; the code will be published here under the MIT license.
 
 The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
 
@@ -50,6 +50,14 @@ The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
 - **Class lists**, credit transfer
 - **Theses and projects**, academic integrity cases
 
+### 🎯 Admissions
+
+- **Admission rounds** published by staff, kept in a database of their own, apart from student data
+- **Applicants** apply online and sign in with a code sent by email; their details and documents are sealed
+- **Committees** score applications; ranked results are approved by a second person before they are announced
+- **Seats:** applicants confirm or decline, and the waiting list moves on by itself
+- **Enrolment:** confirmed applicants become students with new student IDs
+
 ### 🧑‍🏫 Teaching
 
 - **Attendance**
@@ -75,6 +83,18 @@ The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
 - **Account sync** from Microsoft 365 or Google Workspace
 - **University website** pages (`/edu`) in two languages
 - **Demo mode and live mode** for the same installation
+- **Targeted announcements**, calendar links (iCal) and an **executive dashboard**
+- **Data quality** checks and a **system health** page that shows every scheduled job
+- **Statistics export** to Excel, with small counts kept hidden
+- **Read-only API keys** and signed **webhooks** for other university systems
+- **Backups** on a schedule, encrypted if you choose, with test restores
+
+### 🛡️ Privacy
+
+- **Privacy notice and consent**, and requests about personal data
+- **Download my data** for every user
+- **Data retention periods**, with old data cleared on time
+- **Personal data access log:** who looked at whose data
 
 ### 🌐 For everyone
 
@@ -82,6 +102,7 @@ The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
 - **Mobile app** for Android and iOS (Capacitor) that shows the same pages
 - **International data formats:** phone numbers with country codes, addresses that start with the country
 - Pages that work from a 360 px phone to an 8K screen, at any browser zoom
+- **Accessible:** pages checked against [WCAG 2.2](https://www.w3.org/TR/WCAG22/) AA for contrast, focus, keyboard use and dialogs
 
 ## 🔒 Security
 
@@ -119,9 +140,10 @@ The server has a single outside package, [`pg`](https://node-postgres.com), used
 | 7 | Registry: 11 systems | ✅ Done |
 | 8 | Teaching: attendance, assignments, evaluation | ✅ Done |
 | 9 | Student services: 8 systems | ✅ Done |
-| 10 | Management and connections: targeted announcements, calendar feeds (iCal), data quality, system health, executive dashboard, data access log, privacy requests, "download my data", data retention, statistics export, API and webhooks, backup and restore tests | 🔄 In progress |
-| 11 | Admissions | ⬜ Planned |
-| 12 | Final review: every screen size and zoom, end-to-end, load, accessibility (WCAG), security review | ⬜ Planned |
+| 10 | Management and connections: targeted announcements, calendar feeds (iCal), data quality, system health, executive dashboard, data access log, privacy requests, "download my data", data retention, statistics export, API and webhooks, backup and restore tests | ✅ Done |
+| 11 | Admissions | ✅ Done |
+| 12 | Final review: every screen size and zoom, end-to-end, load, accessibility (WCAG), whole-system bug hunt, then a second bug hunt and a page-by-page UI review | ✅ Done |
+| — | Open-source release (v1.0.0) | 🔄 In preparation |
 | 13 | Live demo site | ⬜ Planned |
 
 > [!TIP]
@@ -129,7 +151,7 @@ The server has a single outside package, [`pg`](https://node-postgres.com), used
 
 ## 📦 Source code
 
-The code will be released here as **Scholaryx v1.0.0** after stage 12. It will include:
+Stage 12 is done and the code will be released here as **Scholaryx v1.0.0** once the release is ready. It will include:
 
 - the web system and the mobile app shell
 - an empty starting installation: no accounts and no data, only what you set up
