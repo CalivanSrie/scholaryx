@@ -8,7 +8,7 @@
 [![Node.js 20+](https://img.shields.io/badge/node.js-20%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org)
 [![Capacitor 8](https://img.shields.io/badge/mobile-Capacitor%208-119EFF?logo=capacitor&logoColor=white)](https://capacitorjs.com)
-[![Languages: Thai | English](https://img.shields.io/badge/languages-Thai%20%7C%20English-orange)](#-for-everyone)
+[![Languages: English | Thai](https://img.shields.io/badge/languages-English%20%7C%20Thai-orange)](#-for-everyone)
 [![Status: release preparation](https://img.shields.io/badge/status-release%20preparation-yellow)](#-roadmap)
 
 📄 📝 ✍&#xFE0E; ✅ 🏛&#xFE0E; 📅 💳 🎓
@@ -105,7 +105,7 @@ The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
 
 ### 🌐 For everyone
 
-- **Thai and English** on every screen, in plain words; Buddhist and Gregorian dates follow the language
+- **English and Thai** on every screen, in plain words: English by default, Thai one tap away; Buddhist and Gregorian dates follow the language
 - **Mobile app** for Android and iOS (Capacitor) that shows the same pages
 - **Phone layout like an app:** a bottom bar with each role's main pages and a **More** sheet; on computers, a short side menu of categories
 - **International data formats:** phone numbers with country codes, addresses that start with the country
