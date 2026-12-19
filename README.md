@@ -15,14 +15,20 @@
 
 **Students request documents, send forms and follow every step online. Staff approve, teachers sign.**
 
+**[🌐 Live demo: edu.arkadianhaus.com](https://edu.arkadianhaus.com)**
+
 [Features](#-features) · [Security](#-security) · [Technology](#-technology) · [Roadmap](#-roadmap) · [Source code](#-source-code) · [Contact](#-contact)
 
 </div>
 
 > [!NOTE]
-> **The source code is not public yet.** Every planned system is built and has passed the final review; the release is being prepared. This page describes the whole project; the code will be published here under the MIT license.
+> **The source code is not public yet.** Every planned system is built and has passed the final review, and a live demo with shared sample data is open (reset every night). The release is being prepared. This page describes the whole project; the code will be published here under the MIT license.
 
 The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
+
+| Sign in | Home | Document library | Request forms | Request tracking |
+|:-:|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/1-login.png" width="160" alt="Sign-in screen"> | <img src="docs/screenshots/2-home.png" width="160" alt="Home screen"> | <img src="docs/screenshots/3-hub.png" width="160" alt="Document library"> | <img src="docs/screenshots/4-request.png" width="160" alt="Request forms"> | <img src="docs/screenshots/5-status.png" width="160" alt="Request tracking"> |
 
 ## ✨ Features
 
@@ -91,7 +97,8 @@ The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
 
 ### 🛡️ Privacy
 
-- **Privacy notice and consent**, and requests about personal data
+- **Privacy notice, terms of use and cookie notice** as public pages, kept up to date with each new edition; people are asked to read a new privacy notice in a pop-up
+- **Consent** and requests about personal data
 - **Download my data** for every user
 - **Data retention periods**, with old data cleared on time
 - **Personal data access log:** who looked at whose data
@@ -100,6 +107,7 @@ The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
 
 - **Thai and English** on every screen, in plain words; Buddhist and Gregorian dates follow the language
 - **Mobile app** for Android and iOS (Capacitor) that shows the same pages
+- **Phone layout like an app:** a bottom bar with each role's main pages and a **More** sheet; on computers, a short side menu of categories
 - **International data formats:** phone numbers with country codes, addresses that start with the country
 - Pages that work from a 360 px phone to an 8K screen, at any browser zoom
 - **Accessible:** pages checked against [WCAG 2.2](https://www.w3.org/TR/WCAG22/) AA for contrast, focus, keyboard use and dialogs
@@ -114,6 +122,9 @@ The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
 - **Tamper-evident change history:** each line carries a hash of itself and of the line before it
 - **File access record:** who opened which file, and from where
 - **Rate limits**, allowed networks for the back office, and sign-out when not used
+- **Sign out everywhere:** an admin can end every session of one person
+- **Key rotation:** the data encryption keys can be replaced without losing access to stored files
+- **No outside requests:** fonts and scripts are served by the site itself, under a strict content security policy
 - **Password or two-step check** before every important action: approvals, grade changes, answers to personal data requests
 
 > [!IMPORTANT]
@@ -143,15 +154,15 @@ The server has a single outside package, [`pg`](https://node-postgres.com), used
 | 10 | Management and connections: targeted announcements, calendar feeds (iCal), data quality, system health, executive dashboard, data access log, privacy requests, "download my data", data retention, statistics export, API and webhooks, backup and restore tests | ✅ Done |
 | 11 | Admissions | ✅ Done |
 | 12 | Final review: every screen size and zoom, end-to-end, load, accessibility (WCAG), whole-system bug hunt, then a second bug hunt and a page-by-page UI review | ✅ Done |
+| 13 | Live demo site, security and speed review, legal pages, phone layout, and a check of every page and button for every role | ✅ Done |
 | — | Open-source release (v1.0.0) | 🔄 In preparation |
-| 13 | Live demo site | ⬜ Planned |
 
 > [!TIP]
 > Want to know when the code is published? **Watch** this repository and choose **Releases only**.
 
 ## 📦 Source code
 
-Stage 12 is done and the code will be released here as **Scholaryx v1.0.0** once the release is ready. It will include:
+Stages 12 and 13 are done and the code will be released here as **Scholaryx v1.0.0** once the release is ready. It will include:
 
 - the web system and the mobile app shell
 - an empty starting installation: no accounts and no data, only what you set up
