@@ -165,9 +165,12 @@ The server has a single outside package, [`pg`](https://node-postgres.com), used
 Stages 12 and 13 are done and the code will be released here as **Scholaryx v1.0.0** once the release is ready. It will include:
 
 - the web system and the mobile app shell
-- an empty starting installation: no accounts and no data, only what you set up
-- a made-up sample university for trying it out
+- a blank starting kit: no accounts, no data and no sample data set, only what you set up
+- both **demo mode** and **live mode**, which you set up yourself with the guide to suit your university
 - `SECURITY.md` with the full list of steps before real students use it
+
+> [!NOTE]
+> The live demo's sample data belongs to the demo site only and is not part of the release.
 
 > [!WARNING]
 > Pull requests will not be accepted, to keep the original code free of unreviewed changes. Ideas and bug reports are welcome by email.
