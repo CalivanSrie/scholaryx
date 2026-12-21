@@ -5,9 +5,9 @@
 **A free, paperless document and student services system for universities. Web and mobile, one codebase.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](#-license)
-[![Node.js 20+](https://img.shields.io/badge/node.js-20%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org)
+[![Node.js 24+](https://img.shields.io/badge/node.js-24%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org)
-[![Capacitor 8](https://img.shields.io/badge/mobile-Capacitor%208-119EFF?logo=capacitor&logoColor=white)](https://capacitorjs.com)
+[![Capacitor 9](https://img.shields.io/badge/mobile-Capacitor%209-119EFF?logo=capacitor&logoColor=white)](https://capacitorjs.com)
 [![Languages: English | Thai](https://img.shields.io/badge/languages-English%20%7C%20Thai-orange)](#-for-everyone)
 [![Status: release preparation](https://img.shields.io/badge/status-release%20preparation-yellow)](#-roadmap)
 
@@ -134,10 +134,10 @@ The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
 
 | Part | Built with |
 |---|---|
-| 🖥️ Server | [Node.js](https://nodejs.org) 20 or newer, no framework and no build step |
+| 🖥️ Server | [Node.js](https://nodejs.org) 24 or newer (26 recommended), no framework and no build step |
 | 🗄️ Database | Built-in JSON file for trying it out · [PostgreSQL](https://www.postgresql.org) for real use · adapter contract for an existing university database |
 | 🎨 Pages | Plain HTML, CSS and JavaScript, one page per screen |
-| 📱 Mobile | [Capacitor](https://capacitorjs.com) 8 shell for Android and iOS, no screens of its own |
+| 📱 Mobile | [Capacitor](https://capacitorjs.com) 9 shell for Android and iOS, no screens of its own |
 | 🔑 Sign-in | Passwords, WebAuthn passkeys, OpenID Connect, TOTP |
 | 🧪 Checks | End-to-end checks on both databases, and an API fuzzer on every route |
 
