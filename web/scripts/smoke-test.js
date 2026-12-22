@@ -950,6 +950,7 @@ const { pub2FixChecks } = require('./checks/pub2-fixes');
 const { pub3FixChecks } = require('./checks/pub3-fixes');
 const { pub3GuidesChecks } = require('./checks/pub3-guides');
 const { readinessChecks } = require('./checks/readiness');
+const { sealedFileChecks } = require('./checks/sealed-files');
 
 const PDF = testFiles.PDF.ok;
 const PHOTO = testFiles.WEBP.lossy;
@@ -1667,6 +1668,7 @@ async function main() {
     await pub3FixChecks({ check, root });
     await pub3GuidesChecks({ check, root });
     await readinessChecks({ check, root });
+    await sealedFileChecks({ check, root });
   } finally {
     const exited = server.exitCode !== null || server.signalCode !== null ? Promise.resolve() : new Promise((resolve) => server.once('exit', resolve));
     server.kill();

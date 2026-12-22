@@ -38,7 +38,7 @@ const validDate = (s) => typeof s === 'string' && DATE.test(s) && new Date(`${s}
 
 function createThesis({ db, settings, access, features = null, engine = () => null, uploads = null, mail = null, log = console }) {
   const svc = { db, access };
-  const files = uploads && uploads.dir ? createFileStore(uploads.dir, 'thesis', { sealed: false, purpose: 'thesisFile' }) : null;
+  const files = uploads && uploads.dir ? createFileStore(uploads.dir, 'thesis', { olderPlain: true, purpose: 'thesisFile' }) : null;
   svc.on = () => DB_METHODS.every((m) => typeof db[m] === 'function') && (!features || typeof features.on !== 'function' || features.on('thesis'));
   const nowIso = () => new Date().toISOString();
   const flow = () => {

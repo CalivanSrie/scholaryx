@@ -4,6 +4,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { inspect, cleanName, sha256 } = require('../uploads');
+const { sealData, sealJson, openData, readJson } = require('../sealed-files');
 
 const OWNER = /^[A-Za-z0-9_-]{3,80}$/;
 const ID = /^ip_([a-f0-9]{32})$/;
@@ -33,7 +34,7 @@ function createFileArea(dir) {
     }
     if (!p) return null;
     try {
-      const m = JSON.parse(await fsp.readFile(p.meta, 'utf8'));
+      const m = await readJson(p.meta);
       return { id, name: String(m.name || 'photo.webp'), size: Number(m.size) || 0, type: 'webp', sha256: String(m.sha256 || ''), at: String(m.at || ''), owner: String(owner) };
     } catch {
       return null;
@@ -65,11 +66,12 @@ function createFileArea(dir) {
     const type = inspect(buffer, 'issuePhoto');
     const id = `ip_${crypto.randomBytes(16).toString('hex')}`;
     const p = pathsOf(owner, id);
-    await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
     const info = { name: cleanName(rawName, type.ext), size: buffer.length, sha256: sha256(buffer), at: new Date().toISOString() };
+    const sealed = { file: sealData(buffer), meta: sealJson(info) };
+    await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
     try {
-      await fsp.writeFile(p.file, buffer, { mode: 0o600, flag: 'wx' });
-      await fsp.writeFile(p.meta, JSON.stringify(info), { mode: 0o600, flag: 'wx' });
+      await fsp.writeFile(p.file, sealed.file, { mode: 0o600, flag: 'wx' });
+      await fsp.writeFile(p.meta, sealed.meta, { mode: 0o600, flag: 'wx' });
     } catch (err) {
       await fsp.rm(p.file, { force: true }).catch(() => {});
       await fsp.rm(p.meta, { force: true }).catch(() => {});
@@ -82,7 +84,7 @@ function createFileArea(dir) {
     const info = await meta(owner, id);
     if (!info) return null;
     const p = pathsOf(owner, id);
-    const buffer = await fsp.readFile(p.file).catch(() => null);
+    const buffer = openData(await fsp.readFile(p.file).catch(() => null));
     if (!buffer || (info.sha256 && sha256(buffer) !== info.sha256)) return null;
     return { buffer, mime: 'image/webp', name: info.name };
   }

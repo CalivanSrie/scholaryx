@@ -84,20 +84,24 @@ async function pub3GuidesChecks({ check, root }) {
     inOrder('### Restoring the main database and the folders', 'Put back the folders first', 'keep the current `backups.json`', 'Restore the main database', 'npm run db:restore', '### Restoring the admissions database');
   });
 
-  await check('pub3 guides: only assignment hand-ins, problem-report photos and thesis files are stored unencrypted, and both documents name exactly these', () => {
+  await check('pub3 guides: no system stores an uploaded file unencrypted, and both documents name exactly the older files that stay so until uploads:organize runs', () => {
     const lib = path.join(root, 'server', 'lib');
     const sources = fs.readdirSync(lib, { recursive: true }).map(String).filter((f) => f.endsWith('.js'))
       .map((f) => [f.split(path.sep).join('/'), fs.readFileSync(path.join(lib, f), 'utf8')]);
     const plain = sources.filter(([, src]) => /writeFile\([^\n]*, buffer, \{/.test(src)).map(([f]) => f).sort();
-    assert.deepEqual(plain, ['assignments/files.js', 'issues/files.js']);
+    assert.deepEqual(plain, []);
     const optional = sources.filter(([, src]) => /writeFile\([^\n]*: buffer, \{/.test(src)).map(([f]) => f);
-    assert.deepEqual(optional, ['integrity/files.js']);
-    assert.deepEqual(sources.filter(([, src]) => /sealed: false/.test(src)).map(([f]) => f), ['thesis/index.js']);
+    assert.deepEqual(optional, []);
+    assert.deepEqual(sources.filter(([, src]) => /sealed: false/.test(src)).map(([f]) => f), []);
+    assert.deepEqual(sources.filter(([, src]) => /olderPlain: true/.test(src)).map(([f]) => f), ['thesis/index.js']);
     const guide = flat(doc('UPDATING.md'));
-    const from = guide.indexOf('**Not encrypted:**');
+    const from = guide.indexOf('**Not encrypted when version 1.0.0 stored them:**');
+    assert.ok(from > 0);
     const named = guide.slice(from, guide.indexOf('They are never served', from));
     assert.deepEqual([...named.matchAll(/`([^`]+\/)`/g)].map((m) => m[1]), ['step8/assignments/', 'step9/issues/', '<person>/thesis/']);
-    assert.ok(flat(doc('DATA-INVENTORY.md')).includes('are **not encrypted** by the application: assignment hand-ins, photos of problem reports and final thesis files.'));
+    assert.ok(flat(doc('DATA-INVENTORY.md')).includes('**not encrypted** until `npm run uploads:organize` has run once: assignment hand-ins, photos of problem reports and final thesis files.'));
+    const entry = guide.slice(guide.indexOf('## Changes since v1.0.0'), guide.indexOf('## Database changes at start-up'));
+    assert.ok(entry.includes('`npm run uploads:organize`'), 'the update entry says what to run');
   });
 
   await check('pub3 guides: the data inventory gives every retention rule of personal data with the period the code suggests, and says the rules start off', () => {

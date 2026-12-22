@@ -145,7 +145,7 @@ function checkReadiness({ config, settings, env = process.env, paths, envFiles =
 
   add('confirm', 'folders', 'The uploads, forms, site pages and private folder are copied with every database backup, to another computer.', 'docs/UPDATING.md');
   add('confirm', 'key-copy', 'A copy of the private secrets.env, SCX_BACKUP_KEY and SCX_ADMISSIONS_KEY is kept apart from the backups.');
-  add('confirm', 'disk', 'The disk that holds the uploads is encrypted: assignment hand-ins, problem-report photos and thesis files are not encrypted by Scholaryx.');
+  add('confirm', 'disk', 'The disk that holds the data is encrypted. Assignment hand-ins, problem-report photos and thesis files stored by version 1.0.0 are not encrypted until npm run uploads:organize has run once.', 'docs/UPDATING.md');
   add('confirm', 'history', 'The change history is also sent to another computer.', 'SECURITY.md, section 11');
   add('confirm', 'updates', 'Someone is responsible for installing updates soon after they come out.');
   add('confirm', 'outside-test', 'Someone outside the team has tested the installation.');

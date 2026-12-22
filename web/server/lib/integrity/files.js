@@ -14,7 +14,7 @@ const EXTS = ['pdf', 'webp'];
 const MIME = { pdf: 'application/pdf', webp: 'image/webp' };
 const AREA = /^[a-z][a-z-]{2,30}$/;
 
-function createFileStore(dir, area, { sealed = true, purpose = 'student' } = {}) {
+function createFileStore(dir, area, { olderPlain = false, purpose = 'student' } = {}) {
   if (!AREA.test(area)) throw new Error('bad area');
   const root = path.resolve(dir);
   const folderOf = (owner) => {
@@ -30,10 +30,10 @@ function createFileStore(dir, area, { sealed = true, purpose = 'student' } = {})
 
   async function save(owner, buffer) {
     const type = inspect(buffer, purpose);
-    if (sealed && !vault.hasKey('records')) throw new HttpError(503, 'records_key_missing');
+    if (!vault.hasKey('records')) throw new HttpError(503, 'records_key_missing');
     const id = `f_${crypto.randomBytes(16).toString('hex')}`;
     await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
-    await fsp.writeFile(fileOf(owner, id, type.ext), sealed ? vault.seal('records', buffer) : buffer, { mode: 0o600, flag: 'wx' });
+    await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
     return { id, ext: type.ext, size: buffer.length, sha256: sha256(buffer) };
   }
 
@@ -51,8 +51,7 @@ function createFileStore(dir, area, { sealed = true, purpose = 'student' } = {})
     const full = ref ? fileOf(owner, ref.id, ref.ext) : null;
     const raw = full ? await fsp.readFile(full).catch(() => null) : null;
     if (!raw) return null;
-    if (!sealed) return { buffer: raw, mime: MIME[ref.ext], name: `${area}.${ref.ext}` };
-    if (!vault.isSealed(raw)) return null;
+    if (!vault.isSealed(raw) && !olderPlain) return null;
     try {
       return { buffer: vault.open('records', raw), mime: MIME[ref.ext], name: `${area}.${ref.ext}` };
     } catch {

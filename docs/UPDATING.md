@@ -28,7 +28,7 @@ where [Your own settings](#your-own-settings) says. If your university changed t
 | Installation settings | `.env` at the top of the repository (`web/.env` is read too) | real environment variables win over it | No |
 | Private folder: keys and secrets (`secrets.env`), back-office settings (`settings.json`, `settings.previous.json`), your config files (`config/*.json`), sessions, change history, mail queue, job runs, site mode, the demo data set (`demo/`), the list of backups (`backups.json`), waiting "Download my data" copies (`step10/exports/`) | `scholaryx-private/` at the top of the repository | `SCX_PRIVATE_DIR` | No: it holds the keys that open the rest. The data export copies inside it are encrypted |
 | Main database | PostgreSQL (`SCX_DB_URL`), or `web/data/db.json` while trying it out | `SCX_JSON_FILE` | In part: some fields are sealed with keys from `secrets.env` (for example student record details, request contacts, advisor notes and two-step secrets); the rest is plain |
-| Uploaded files | `web/data/uploads/` | `SCX_UPLOAD_DIR` | Most of them, see the list below |
+| Uploaded files | `web/data/uploads/` | `SCX_UPLOAD_DIR` | Yes, except some older files: see the list below |
 | Blank forms that staff uploaded | `web/data/files/` (`tpl-*`) | `SCX_FORMS_DIR` | No (students download them) |
 | University, faculty and unit pages with their pictures and clips | `web/data/site/`; with PostgreSQL also in the database, which wins at start-up | `SCX_SITE_DIR` | No (they are public) |
 | Admissions | its own PostgreSQL database (`SCX_ADMISSIONS_DB_URL`), or `admissions.json` next to the json file | `SCX_ADMISSIONS_JSON_FILE` | Applicants' details and documents, with `SCX_ADMISSIONS_KEY` |
@@ -38,12 +38,16 @@ Files in the upload folder:
 
 - **Encrypted with `SCX_FILES_KEY`:** request files, profile pictures and student record photos.
 - **Encrypted with `SCX_RECORDS_KEY`:** evidence for record changes, leave, special assistance, credit transfer
-  and academic integrity cases, fee payment slips, scholarship and activity documents.
+  and academic integrity cases, fee payment slips, scholarship and activity documents, assignment hand-ins and
+  problem-report photos (each with a small file beside it that holds its original name) and final thesis files.
 - **Encrypted with `SCX_ADMISSIONS_KEY`:** applicants' documents (`admissions/`).
-- **Not encrypted:** assignment hand-ins (`step8/assignments/`) and problem-report photos (`step9/issues/`), each
-  with a small file beside it that holds its original name, and final thesis files (`<person>/thesis/`). They are
-  never served as plain files: downloads go only through routes that check the right. Protect the upload folder
-  and its backups with disk or backup encryption.
+- **Not encrypted when version 1.0.0 stored them:** assignment hand-ins (`step8/assignments/`), problem-report
+  photos (`step9/issues/`) and final thesis files (`<person>/thesis/`). They still open, and
+  `npm run uploads:organize` encrypts them. They are never served as plain files: downloads go only through
+  routes that check the right.
+
+Older backups keep the files as they were then, so protect the upload folder and its backups with disk or backup
+encryption too.
 
 Without the keys in `secrets.env`, encrypted files cannot be opened. A backup of the uploads without the private
 folder is not a backup.
@@ -134,8 +138,23 @@ step 2 of the standard update.
 
 ## Changes since v1.0.0
 
-Nothing yet. Each release that needs something from you adds one entry here, oldest first: the date, the
-version, what changes and what to do.
+Each release that needs something from you adds one entry here, oldest first: the date, the version, what changes
+and what to do.
+
+### Not released yet: assignment hand-ins, problem-report photos and thesis files are encrypted
+
+New files of these three kinds are stored encrypted with `SCX_RECORDS_KEY`, with their original names. Files that
+version 1.0.0 stored still open, but stay unencrypted until you do this once:
+
+1. Back up the database, the upload folder and the private folder.
+2. Start the new version once, so that it makes `SCX_RECORDS_KEY` if it is missing, then stop it.
+3. In `web/`, as the user the server runs as: `npm run uploads:organize`. It writes each encrypted copy next to
+   the file, reads it back, and only then puts it in place of the file. You can stop it and run it again. A file
+   that does not match what was uploaded is left as it is, and named at the end.
+4. Start the server, and back up the upload folder and the private folder again.
+
+Version 1.0.0 cannot open files stored or encrypted by this version. To go back, put back the upload folder from
+the backup made in step 1.
 
 ## Database changes at start-up
 

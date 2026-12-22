@@ -14,6 +14,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A page for decision makers in English and Thai ([docs/FOR-DECISION-MAKERS.md](docs/FOR-DECISION-MAKERS.md)), and
   pages of their own for the features and the set-up. The README is shorter and says first who Scholaryx is for.
 
+### Changed
+
+- Assignment hand-ins, problem-report photos and final thesis files are encrypted on disk like every other upload,
+  with their original names. Older files still open; run `npm run uploads:organize` once to encrypt them
+  ([docs/UPDATING.md](docs/UPDATING.md#changes-since-v100)).
+
 ## [1.0.0] - 2026-12-22
 
 The first public release. It contains everything below. How to back up and update an

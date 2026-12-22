@@ -352,9 +352,11 @@ https address and set `"cleartext": false`; `npm run release` in `app/` stops un
 - Permissions in one file (`server/lib/access.js`): admins do not do staff work; staff see only their
   faculties; nobody handles their own request; teachers see only requests they were asked to sign.
 - Teacher signatures are sealed (HMAC-SHA256) together with the file fingerprints; later changes show.
-- Two-step secrets and uploaded files are encrypted at rest (AES-256-GCM), except assignment hand-ins,
-  problem-report photos and final thesis files: protect the upload folder and its backups with disk or backup
-  encryption. Every upload is stored outside `public/` under a random name.
+- Two-step secrets and uploaded files are encrypted at rest (AES-256-GCM). Assignment hand-ins,
+  problem-report photos and final thesis files stored by version 1.0.0 stay unencrypted until
+  `npm run uploads:organize` has run once ([docs/UPDATING.md](docs/UPDATING.md#changes-since-v100)). Protect the
+  upload folder and its backups with disk or backup encryption too. Every upload is stored outside `public/`
+  under a random name.
 - Every opening of someone else's file is recorded with who and from which address. The change history is a
   hash chain, and each line is sealed (HMAC-SHA256) with `SCX_AUDIT_KEY`; a sealed note of the last line
   (`admin-audit.head` in the private folder) shows when lines were cut from the end or added at the start.

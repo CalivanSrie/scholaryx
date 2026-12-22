@@ -559,9 +559,9 @@ standard TOTP, RFC 6238), with no extra packages:
   change history records who, which file and from which address.
 - **Change history that shows tampering:** each line carries a hash of itself and of the line before it.
   The admin page checks the whole history and says whether it is complete or which line was changed.
-- **Uploaded files are encrypted** on disk (AES-256-GCM), except assignment hand-ins, problem-report photos and
-  final thesis files (see [docs/UPDATING.md](../docs/UPDATING.md#what-is-the-system-and-what-is-yours)). The key `SCX_FILES_KEY` is made at the first
-  start and kept in the private folder, not next to the files. Files stored before encryption still open;
+- **Uploaded files are encrypted** on disk (AES-256-GCM). The keys `SCX_FILES_KEY` and `SCX_RECORDS_KEY` are made at
+  the first start and kept in the private folder, not next to the files
+  ([which key opens which files](../docs/UPDATING.md#what-is-the-system-and-what-is-yours)). Files stored before encryption still open;
   `npm run uploads:organize` encrypts them in place.
 
 ## Make it yours

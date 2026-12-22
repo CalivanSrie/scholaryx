@@ -142,8 +142,8 @@ backups, email, going live, the common settings and the demo mode. The technical
 - **Admins stay under the rules:** they run the systems, but cannot change the code or skip approval steps
 - **Protected rights** (such as records and fees) need the confirmation of someone who already holds them, and are paused
   for 24 hours after someone else changes a sign-in of that account
-- **Encrypted uploads** on disk (AES-256-GCM), except assignment hand-ins, problem-report photos and final thesis
-  files ([which key opens which files](docs/UPDATING.md#what-is-the-system-and-what-is-yours))
+- **Encrypted uploads** on disk (AES-256-GCM), with keys kept apart from the files
+  ([which key opens which files](docs/UPDATING.md#what-is-the-system-and-what-is-yours))
 - **Change history that shows tampering:** every line is chained to the one before it and sealed
 - **Limits** on failed sign-ins, requests, uploads and downloads, and sign-out after 30 idle minutes for staff and admins
 - **A strict content security policy** on every answer, with no inline scripts or styles

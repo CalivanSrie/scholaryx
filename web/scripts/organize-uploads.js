@@ -18,6 +18,7 @@ const { loadSecretsEnv, createSettings } = require('../server/lib/settings');
 const vault = require('../server/lib/vault');
 const { createDb } = require('../server/db');
 const { createFileStore, dropCancelledFiles } = require('../server/lib/uploads');
+const { sealOlderFiles } = require('../server/lib/sealed-files');
 const { refuseWhileRunning } = require('../server/lib/running-server');
 
 const EXT = {
@@ -38,8 +39,10 @@ async function main() {
   }
   const config = loadConfig();
   refuseWhileRunning(config.database, config.root, 'the new file records');
-  vault.initVault(createSettings({ appConfig: config.app, envState }));
+  const settings = createSettings({ appConfig: config.app, envState });
+  vault.initVault(settings);
   const db = await createDb(config.database, { root: config.root });
+  if (settings.secret(vault.KEY_NAMES.records)) await vault.startRecordsKey({ settings, db });
   const uploads = createFileStore(path.resolve(process.env.SCX_UPLOAD_DIR || path.join(config.root, 'data', 'uploads')));
   const legacy = new Set(await uploads.legacyFiles());
   if (!legacy.size) console.log('Nothing to move: every file is already in its person\'s folder.');
@@ -101,7 +104,16 @@ async function main() {
       // not a file the store manages; leave it
     }
   }
-  console.log(encrypted ? `Encrypted ${encrypted} file(s) that were stored before encryption.` : 'Every file is already encrypted.');
+  const older = await sealOlderFiles(uploads.dir);
+  encrypted += older.sealed;
+  if (encrypted) console.log(`Encrypted ${encrypted} file(s) that were stored before encryption.`);
+  else if (!older.problems.length) console.log('Every file is already encrypted.');
+  if (older.problems.length) {
+    for (const p of older.problems) console.error(`  not encrypted: ${p.file} (${p.reason})`);
+    const noKey = older.problems.some((p) => p.reason === 'records_key_missing');
+    throw new Error(`${older.problems.length} file(s) were left as they were, see above. `
+      + (noKey ? `There is no ${vault.KEY_NAMES.records} in ${envState.file}: start the server once, stop it and run this again.` : 'The rest is done. Look at these files, then run this again.'));
+  }
 }
 
 main().catch((err) => {

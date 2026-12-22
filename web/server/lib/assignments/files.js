@@ -4,6 +4,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { inspect, cleanName, sha256 } = require('../uploads');
+const { sealData, sealJson, openData, readJson } = require('../sealed-files');
 
 const OWNER = /^[A-Za-z0-9_-]{3,80}$/;
 const ID = /^af_([a-f0-9]{32})$/;
@@ -43,7 +44,7 @@ function createFileArea(dir) {
     }
     if (!p) return null;
     try {
-      const m = JSON.parse(await fsp.readFile(p.meta, 'utf8'));
+      const m = await readJson(p.meta);
       if (!EXTS.includes(m.ext)) return null;
       return { id, name: String(m.name || `file.${m.ext}`), size: Number(m.size) || 0, type: m.ext, sha256: String(m.sha256 || ''), at: String(m.at || ''), owner: String(owner) };
     } catch {
@@ -92,12 +93,13 @@ function createFileArea(dir) {
     const type = inspect(buffer, 'submission');
     const id = `af_${crypto.randomBytes(16).toString('hex')}`;
     const p = pathsOf(sectionId, owner, id);
-    await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
     const info = { name: cleanName(rawName, type.ext), size: buffer.length, ext: type.ext, sha256: sha256(buffer), at: new Date().toISOString() };
+    const sealed = { file: sealData(buffer), meta: sealJson(info) };
+    await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
     const file = path.join(p.folder, `${p.hex}.${type.ext}`);
     try {
-      await fsp.writeFile(file, buffer, { mode: 0o600, flag: 'wx' });
-      await fsp.writeFile(p.meta, JSON.stringify(info), { mode: 0o600, flag: 'wx' });
+      await fsp.writeFile(file, sealed.file, { mode: 0o600, flag: 'wx' });
+      await fsp.writeFile(p.meta, sealed.meta, { mode: 0o600, flag: 'wx' });
     } catch (err) {
       await fsp.rm(file, { force: true }).catch(() => {});
       await fsp.rm(p.meta, { force: true }).catch(() => {});
@@ -110,7 +112,7 @@ function createFileArea(dir) {
     const info = await meta(sectionId, owner, id);
     if (!info) return null;
     const p = pathsOf(sectionId, owner, id);
-    const buffer = await fsp.readFile(path.join(p.folder, `${p.hex}.${info.type}`)).catch(() => null);
+    const buffer = openData(await fsp.readFile(path.join(p.folder, `${p.hex}.${info.type}`)).catch(() => null));
     if (!buffer || (info.sha256 && sha256(buffer) !== info.sha256)) return null;
     return { buffer, mime: MIME[info.type], name: info.name };
   }
