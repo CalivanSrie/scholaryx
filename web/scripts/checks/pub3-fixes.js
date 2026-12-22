@@ -106,7 +106,7 @@ async function pub3FixChecks({ check, root }) {
   });
 
   await check('guides: a command block that moves the json database also moves every other folder, so trying the sample never writes to the real installation', () => {
-    for (const file of [['README.md'], ['web', 'README.md'], ['docs', 'UPDATING.md']]) {
+    for (const file of [['README.md'], ['docs', 'SETUP.md'], ['web', 'README.md'], ['docs', 'UPDATING.md']]) {
       for (const block of codeBlocks(text(...file))) {
         if (!/SCX_SEED_FILE\s*=/.test(block)) continue;
         for (const name of FOLDERS) assert.ok(new RegExp(`${name}\\s*=`).test(block), `${file.join('/')} sets ${name} too:\n${block}`);
@@ -118,10 +118,27 @@ async function pub3FixChecks({ check, root }) {
     const scripts = (dir) => Object.keys(JSON.parse(text(dir, 'package.json')).scripts);
     const web = new Set(scripts('web'));
     const app = new Set([...web, ...scripts('app')]);
-    for (const [file, known] of [['README.md', web], ['web/README.md', web], ['SECURITY.md', app], ['docs/UPDATING.md', app], ['app/README.md', app]]) {
+    for (const [file, known] of [['README.md', web], ['docs/SETUP.md', web], ['web/README.md', web], ['SECURITY.md', app], ['docs/UPDATING.md', app], ['app/README.md', app]]) {
       const named = [...text(...file.split('/')).matchAll(/npm run ([a-z][\w:-]*)/g)].map((m) => m[1]);
       assert.deepEqual([...new Set(named)].filter((n) => !known.has(n)), [], file);
     }
+  });
+
+  await check('guides: every link between them leads to a file and a heading that exist', () => {
+    const slug = (h) => h.trim().toLowerCase().replace(/`/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[^\p{L}\p{N}\p{M} _-]/gu, '').replace(/ /g, '-');
+    const headings = (file) => new Set([...fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').replace(/```[\s\S]*?```/g, '').matchAll(/^#{1,6} (.+)$/gm)].map((m) => slug(m[1])));
+    const broken = [];
+    const guides = ['README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'web/README.md', 'app/README.md', 'docs/FEATURES.md', 'docs/SETUP.md', 'docs/UPDATING.md', 'docs/DATA-INVENTORY.md', 'docs/FOR-DECISION-MAKERS.md', 'docs/FOR-DECISION-MAKERS.th.md'];
+    for (const guide of guides) {
+      for (const m of text(...guide.split('/')).replace(/```[\s\S]*?```/g, '').matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^[a-z]+:/i.test(m[1])) continue;
+        const [file, hash] = m[1].split('#');
+        const target = file ? path.join(top, path.dirname(guide), file) : path.join(top, guide);
+        if (!fs.existsSync(target)) broken.push(`${guide}: ${m[1]}`);
+        else if (hash && !headings(target).has(decodeURIComponent(hash))) broken.push(`${guide}: ${m[1]} (no such heading)`);
+      }
+    }
+    assert.deepEqual(broken, []);
   });
 
   await check('settings example: every setting is empty, so a copied .env changes nothing until it is filled in', () => {

@@ -96,6 +96,7 @@ and several scripts that change data then refuse to run.
 | `npm run db:from-json` | copy a json database into PostgreSQL |
 | `npm run db:backup` · `npm run db:restore` | back up PostgreSQL (and the admissions database); restore a listed backup with the server stopped: `-- --file <name> --yes-replace-all-data` |
 | `npm run db:view` | read-only table viewer on 127.0.0.1 (`SCX_DB_VIEWER_URL`) |
+| `npm run security:check` | is this installation ready for real students? Looks at the settings, folder rights, demo and admin accounts and backups, says how to fix each point, and changes nothing. Run it as the account that runs the server; it ends with 1 while something is left to fix |
 | `npm run site-mode -- status\|real\|reset` | which data set the site uses; go back to the real data; put the demo data back now |
 | `npm run grant:confirm -- list` · `-- confirm <reference>` | protected rights waiting for a confirmation that nobody in the system can give any more |
 | `npm run account-holds -- <command>` | the 24-hour pauses of protected rights: `status` (the default), `lift <ID or email>`, `lift-source <source>`, `lift-all`; add `--demo` for the demo data set, as in `npm run account-holds -- status --demo`. Stop the server before lifting |

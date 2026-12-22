@@ -173,6 +173,12 @@ function deepMerge(base, extra) {
   return base;
 }
 
+function savedView(appConfig, dir) {
+  const file = path.join(dir, 'settings.json');
+  const overrides = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8'), dropUnsafe) : {};
+  return deepMerge(clone(appConfig), overrides);
+}
+
 class SettingsError extends Error {
   constructor(code) {
     super(code);
@@ -618,4 +624,4 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
   };
 }
 
-module.exports = { loadSecretsEnv, loadDotEnv, parseEnv, createSettings, isSecretName, isEditableSecret, SettingsError, privateDirFor };
+module.exports = { loadSecretsEnv, loadDotEnv, parseEnv, createSettings, isSecretName, isEditableSecret, SettingsError, privateDirFor, savedView };

@@ -25,7 +25,8 @@
     "demo:university": "node scripts/demo-university.js",
     "sample": "node scripts/sample-university.js",
     "sample:contacts": "node scripts/sample-faculty-contacts.js",
-    "site-mode": "node scripts/site-mode.js",
+    "security:check": "node scripts/security-check.js",
+    "site-mode":"node scripts/site-mode.js",
     "account-holds": "node scripts/account-holds.js",
     "grant:confirm": "node scripts/grant-confirm.js",
     "keys:rotate": "node scripts/rotate-keys.js"

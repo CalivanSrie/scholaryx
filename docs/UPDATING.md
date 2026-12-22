@@ -1,7 +1,7 @@
 # Updating Scholaryx
 
 This guide is for the people who run a Scholaryx installation. It starts at **v1.0.0**, the first public
-release. v1.0.0 is the baseline: what it does is described in [README.md](../README.md),
+release. v1.0.0 is the baseline: what it does is described in [FEATURES.md](FEATURES.md),
 [web/README.md](../web/README.md) and [SECURITY.md](../SECURITY.md). Each later release that needs something
 from you gets an entry under [Changes since v1.0.0](#changes-since-v100).
 

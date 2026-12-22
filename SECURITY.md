@@ -21,7 +21,9 @@ repository, next to `web/`. The server also reads `web/.env`; a setting given in
 
 ## Before going live: the short list
 
-Do every item. Each one is explained further down.
+Do every item. Each one is explained further down. `npm run security:check` in `web/` looks at the items a program can
+see (settings, folder rights, demo and admin accounts, backups), says how to fix each, and lists the ones only you can
+confirm. It changes nothing. Run it as the account that runs the server, before going live and after every update.
 
 - [ ] Delete every demo account, then create your admin with `npm run create-admin`
 - [ ] Use PostgreSQL (or your own adapter), not the json database

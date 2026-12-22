@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `npm run security:check` says whether an installation is ready for real students: it looks at the settings, folder
+  rights, demo and admin accounts and backups, says how to fix each point, and changes nothing.
+- A page for decision makers in English and Thai ([docs/FOR-DECISION-MAKERS.md](docs/FOR-DECISION-MAKERS.md)), and
+  pages of their own for the features and the set-up. The README is shorter and says first who Scholaryx is for.
+
 ## [1.0.0] - 2026-12-22
 
 The first public release. It contains everything below. How to back up and update an

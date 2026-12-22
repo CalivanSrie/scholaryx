@@ -10,7 +10,8 @@ Please do not take it personally.
 
 ## Scope
 
-The original project keeps the systems listed in the [README](README.md#-what-it-does); the optional ones are
+The original project keeps the systems listed in the [README](README.md#-what-it-does) (each of them:
+[docs/FEATURES.md](docs/FEATURES.md)); the optional ones are
 switched on or off in Admin → Systems. New features outside them will not be added here.
 
 **Want more?** Fork the repository and build on it for your own institution. The MIT license allows it,
