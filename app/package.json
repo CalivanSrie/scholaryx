@@ -1,6 +1,6 @@
 {
   "name": "scholaryx-app",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Scholaryx mobile app. A Capacitor shell that displays the Scholaryx web pages; it has no screens of its own.",
   "engines": {

@@ -141,7 +141,7 @@ step 2 of the standard update.
 Each release that needs something from you adds one entry here, oldest first: the date, the version, what changes
 and what to do.
 
-### Not released yet: assignment hand-ins, problem-report photos and thesis files are encrypted
+### 1.1.0 (2026-12-22): assignment hand-ins, problem-report photos and thesis files are encrypted
 
 New files of these three kinds are stored encrypted with `SCX_RECORDS_KEY`, with their original names. Files that
 version 1.0.0 stored still open, but stay unencrypted until you do this once:

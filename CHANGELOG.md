@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
+Updating from 1.0.0: back up first, then run `npm run uploads:organize` once. Version 1.0.0 cannot open the files
+this version encrypts. The steps are in [docs/UPDATING.md](docs/UPDATING.md#changes-since-v100).
+
 ### Added
 
 - `npm run security:check` says whether an installation is ready for real students: it looks at the settings, folder
