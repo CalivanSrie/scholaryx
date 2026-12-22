@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/pages/profile.css">
+  <link rel="stylesheet" href="/css/components/timetable.css">
+  <link rel="stylesheet" href="/css/components/two-factor.css">
+  <link rel="stylesheet" href="/css/pages/delegations.css">
+  <link rel="stylesheet" href="/css/components/doc-list.css">
+  <script type="module" src="/js/core/lazy.js?page=profile"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <p class="topbar__title" data-i18n="profile.pageTitle"></p>
+            <span></span>
+          </div>
+          <div class="profile-head">
+            <span class="avatar avatar--xl" id="avatar" aria-hidden="true"></span>
+            <h1 class="profile-head__name" id="name"></h1>
+            <p class="profile-head__sub" id="sub"></p>
+            <div class="avatar-tools" id="avatar-tools" hidden>
+              <button class="btn btn--soft btn--sm" type="button" id="avatar-change">
+                <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#camera"/></svg>
+                <span data-i18n="avatar.change"></span>
+              </button>
+              <button class="btn btn--soft btn--sm" type="button" id="avatar-remove" hidden>
+                <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#trash"/></svg>
+                <span data-i18n="avatar.remove"></span>
+              </button>
+              <input type="file" id="avatar-input" hidden>
+              <p class="avatar-tools__note" data-i18n="avatar.rules"></p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="container profile">
+        <dl class="panel">
+          <div class="panel__row"><dt data-i18n="profile.studentId" data-i18n-staff="announcements.col.number"></dt><dd id="student-id"></dd></div>
+          <div class="panel__row"><dt data-i18n="profile.email"></dt><dd id="email"></dd></div>
+          <div class="panel__row"><dt data-i18n="profile.faculty"></dt><dd id="faculty"></dd></div>
+          <div class="panel__row" id="scope-row" hidden><dt data-i18n="profile.scope"></dt><dd id="scope"></dd></div>
+        </dl>
+
+        <section class="panel tf-panel" id="twofactor-panel" aria-labelledby="tf-title" hidden></section>
+
+        <section class="panel tt" id="timetable-panel" data-i18n-label="nav.timetable" hidden></section>
+
+        <section class="panel mydocs" id="mydocs-panel" aria-labelledby="mydocs-title" hidden></section>
+
+        <section class="panel password" id="password-panel" aria-labelledby="password-title" hidden>
+          <h2 class="password__title" id="password-title" data-i18n="password.title"></h2>
+          <p class="password__required" id="password-required" role="alert" data-i18n="password.required" hidden></p>
+          <form method="post" class="password__form" id="password-form" novalidate>
+            <div class="field">
+              <label class="field__label" for="pw-current" data-i18n="password.current"></label>
+              <input class="field__input" id="pw-current" type="password" autocomplete="current-password" maxlength="256">
+            </div>
+            <div class="field">
+              <label class="field__label" for="pw-new" data-i18n="password.new"></label>
+              <input class="field__input" id="pw-new" type="password" autocomplete="new-password" minlength="10" maxlength="256">
+              <p class="field__hint" data-i18n="password.hint"></p>
+            </div>
+            <div class="field">
+              <label class="field__label" for="pw-again" data-i18n="password.again"></label>
+              <input class="field__input" id="pw-again" type="password" autocomplete="new-password" maxlength="256">
+            </div>
+            <p class="form-error" id="password-error" role="alert" hidden></p>
+            <button class="btn btn--primary" type="submit" data-i18n="password.save"></button>
+          </form>
+        </section>
+
+        <section class="panel passkeys" id="passkeys" aria-labelledby="passkeys-title" hidden>
+          <div class="passkeys__head">
+            <h2 class="passkeys__title" id="passkeys-title" data-i18n="passkey.title"></h2>
+            <p class="passkeys__intro" data-i18n="passkey.intro"></p>
+          </div>
+          <ul class="passkeys__list" id="passkey-list" aria-live="polite"></ul>
+          <div class="passkeys__actions">
+            <button class="btn btn--primary" type="button" id="passkey-add">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#fingerprint"/></svg>
+              <span data-i18n="passkey.add"></span>
+            </button>
+            <p class="passkeys__note" id="passkey-note" hidden></p>
+          </div>
+        </section>
+
+        <section class="panel delegations" id="delegations-panel" hidden></section>
+
+        <section class="panel devices" id="devices-panel" aria-labelledby="devices-title" hidden>
+          <h2 class="devices__title" id="devices-title" data-i18n="devices.title"></h2>
+          <p class="devices__intro" data-i18n="devices.intro"></p>
+          <ul class="devices__list" id="devices-list" aria-live="polite"></ul>
+          <a class="devices__more link" id="devices-history" href="/sign-ins" data-i18n="signins.link" hidden></a>
+        </section>
+
+        <div class="panel">
+          <div class="panel__row">
+            <span data-i18n="lang.label"></span>
+            <div id="lang-switch"></div>
+          </div>
+        </div>
+
+        <ul class="panel">
+          <li id="record-row" hidden>
+            <a class="panel__row panel__link" href="/record" id="record-link">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#form"/></svg>
+              <span id="record-link-text"></span>
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"/></svg>
+            </a>
+          </li>
+          <li id="sign-row" hidden>
+            <a class="panel__row panel__link" href="/sign">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#pen"/></svg>
+              <span data-i18n="profile.sign"></span>
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"/></svg>
+            </a>
+          </li>
+          <li id="staff-row" hidden>
+            <a class="panel__row panel__link" href="/staff">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#clipboard"/></svg>
+              <span data-i18n="profile.staff"></span>
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"/></svg>
+            </a>
+          </li>
+          <li id="admin-row" hidden>
+            <a class="panel__row panel__link" href="/console">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#building"/></svg>
+              <span data-i18n="profile.admin"></span>
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"/></svg>
+            </a>
+          </li>
+          <li id="site-row" data-web-only hidden>
+            <a class="panel__row panel__link" href="/site">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#pen"/></svg>
+              <span data-i18n="profile.site"></span>
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"/></svg>
+            </a>
+          </li>
+          <li id="sso-link-row" hidden>
+            <a class="panel__row panel__link" id="sso-link" href="/api/auth/sso">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#cap"/></svg>
+              <span data-i18n="s4.linkSso"></span>
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"/></svg>
+            </a>
+          </li>
+          <li>
+            <a class="panel__row panel__link" id="feedback" href="#">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#mail"/></svg>
+              <span data-i18n="profile.feedback"></span>
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"/></svg>
+            </a>
+          </li>
+          <li>
+            <button class="panel__row panel__link" type="button" id="sign-out-others">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#logout"/></svg>
+              <span data-i18n="profile.signOutOthers"></span>
+            </button>
+          </li>
+          <li>
+            <button class="panel__row panel__link panel__link--danger" type="button" id="sign-out">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#logout"/></svg>
+              <span data-i18n="profile.signOut"></span>
+            </button>
+          </li>
+        </ul>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

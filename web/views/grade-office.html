@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/card.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/hold-notice.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/case-timeline.css">
+  <link rel="stylesheet" href="/css/components/table.css">
+  <link rel="stylesheet" href="/css/pages/staff.css">
+  <link rel="stylesheet" href="/css/pages/inbox.css">
+  <link rel="stylesheet" href="/css/pages/grade-staff.css">
+  <link rel="stylesheet" href="/css/pages/grade-entry.css">
+  <link rel="stylesheet" href="/css/pages/grade-office.css">
+  <script type="module" src="/js/core/lazy.js?page=grade-office"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="gradestaff.officeTitle"></h1>
+            <span></span>
+          </div>
+          <div class="staff-tabs" id="go-tabs" role="tablist" data-i18n-label="gradestaff.officeTitle">
+            <button type="button" role="tab" data-view="tracker" aria-selected="true" data-i18n="gradestaff.tab.tracker" hidden></button>
+            <button type="button" role="tab" data-view="reports" aria-selected="false" data-i18n="gradestaff.tab.reports" hidden></button>
+            <button type="button" role="tab" data-view="changes" aria-selected="false" data-i18n="gradestaff.tab.changes" hidden></button>
+            <button type="button" role="tab" data-view="audit" aria-selected="false" data-i18n="gradestaff.tab.audit" hidden></button>
+            <button type="button" role="tab" data-view="student" aria-selected="false" data-i18n="gradestaff.tab.student" hidden></button>
+            <button type="button" role="tab" data-view="settings" aria-selected="false" data-i18n="gradestaff.tab.settings" hidden></button>
+          </div>
+        </div>
+      </header>
+
+      <div class="container staff gs-page go-page">
+        <section class="go-view" id="go-view-tracker" hidden></section>
+        <section class="go-view" id="go-view-reports" hidden></section>
+        <section class="go-view" id="go-view-changes" hidden></section>
+        <section class="go-view" id="go-view-audit" hidden></section>
+        <section class="go-view" id="go-view-student" hidden></section>
+        <section class="go-view" id="go-view-settings" hidden></section>
+        <section class="go-view" id="go-view-case" hidden></section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

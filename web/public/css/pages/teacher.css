@@ -1,0 +1,66 @@
+/* Teacher start page (/teacher). Builds on home.css: header, summary cards, shortcuts, announcements. */
+
+.tc-count {
+  font-family: var(--font-display);
+  font-size: 2.25rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.tc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .25rem .75rem;
+  margin-bottom: .75rem;
+}
+.tc-head .section-title { margin: 0; min-width: 0; }
+.tc-all { color: var(--c-primary-strong); font-size: var(--fs-sm); font-weight: 600; }
+.tc-all:hover { text-decoration: underline; }
+@media (pointer: coarse) {
+  .tc-all { display: inline-flex; align-items: center; min-height: 2.75rem; }
+}
+
+.tc-list { display: grid; gap: .625rem; }
+.tc-item {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .875rem 1rem;
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+  box-shadow: var(--shadow-1);
+  transition: box-shadow .2s var(--ease);
+}
+.tc-item:hover { box-shadow: var(--shadow-2); }
+.tc-item > .icon { color: var(--c-text-3); }
+.tc-item__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem; height: 2.5rem;
+  border-radius: .75rem;
+  background: #ECE7FF;
+  color: #5A3FD1;
+}
+.tc-item__text { display: grid; flex: 1; min-width: 0; gap: .125rem; }
+.tc-item__text strong { font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.tc-item__text small { font-size: var(--fs-xs); color: var(--c-text-2); overflow-wrap: anywhere; }
+
+.tc-empty {
+  padding: 1rem;
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+}
+
+#teaching { scroll-margin-top: 1rem; }
+
+@media (min-width: 960px) {
+  .home > section:has(> .quick-grid) { grid-column: 1; grid-row: 2 / span 2; }
+  .home > section:has(#tc-waiting) { grid-column: 2; grid-row: 2; }
+  .home > #announcements { grid-column: 2; grid-row: 3 / span 2; }
+  .home > #teaching { grid-column: 1; grid-row: 4; }
+}

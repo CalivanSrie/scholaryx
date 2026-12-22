@@ -1,0 +1,549 @@
+{
+  "_readme": "Sample university for the automated checks and for trying Scholaryx out (npm run check, setup-postgres --demo). Passwords here are plain text on purpose: they are public demo passwords and are hashed when loaded. Never use these accounts on a live site.",
+  "users": [
+    {
+      "id": "u-demo-student",
+      "studentId": "64000001",
+      "email": "jirayu.j@example.edu",
+      "name": "จิรายุ ใจดี",
+      "faculty": "คณะวิศวกรรมศาสตร์",
+      "facultyEn": "Faculty of Engineering",
+      "role": "student",
+      "password": "scholaryx-demo",
+      "advisorId": "u-demo-teacher-eng",
+      "advisorRecords": "u-demo-teacher-eng"
+    },
+    {
+      "id": "u-demo-staff",
+      "studentId": "staff-001",
+      "email": "somsri.t@example.edu",
+      "name": "สมศรี ทะเบียนดี",
+      "faculty": "สำนักทะเบียนและประมวลผล",
+      "facultyEn": "Office of the Registrar",
+      "role": "staff",
+      "password": "scholaryx-staff",
+      "staffFaculties": null
+    },
+    {
+      "id": "u-demo-staff-eng",
+      "studentId": "staff-002",
+      "email": "manee.k@example.edu",
+      "name": "มณี ใส่ใจ",
+      "faculty": "คณะวิศวกรรมศาสตร์",
+      "facultyEn": "Faculty of Engineering",
+      "role": "staff",
+      "staffFaculties": [
+        "คณะวิศวกรรมศาสตร์"
+      ],
+      "password": "scholaryx-staff2"
+    },
+    {
+      "id": "u-demo-teacher-eng",
+      "studentId": "teacher-001",
+      "email": "prasert.w@example.edu",
+      "name": "อ.ประเสริฐ วิศวกุล",
+      "faculty": "คณะวิศวกรรมศาสตร์",
+      "facultyEn": "Faculty of Engineering",
+      "role": "teacher",
+      "password": "scholaryx-teacher",
+      "teaching": {
+        "faculties": [
+          "คณะวิศวกรรมศาสตร์",
+          "คณะวิทยาศาสตร์"
+        ],
+        "department": "ภาควิชาวิศวกรรมคอมพิวเตอร์"
+      }
+    },
+    {
+      "id": "u-demo-teacher-bus",
+      "studentId": "teacher-002",
+      "email": "suda.b@example.edu",
+      "name": "อ.สุดา บริหารดี",
+      "faculty": "คณะบริหารธุรกิจ",
+      "facultyEn": "Faculty of Business Administration",
+      "role": "teacher",
+      "password": "scholaryx-teacher2",
+      "teaching": {
+        "faculties": [
+          "คณะบริหารธุรกิจ"
+        ],
+        "department": "ภาควิชาการบัญชี"
+      }
+    },
+    {
+      "id": "u-demo-teacher-eng2",
+      "studentId": "teacher-003",
+      "email": "prasert.j@example.edu",
+      "name": "ผศ.ดร.ประเสริฐ ใจงาม",
+      "faculty": "คณะวิศวกรรมศาสตร์",
+      "facultyEn": "Faculty of Engineering",
+      "role": "teacher",
+      "password": "scholaryx-teacher3",
+      "teaching": {
+        "faculties": [
+          "คณะวิศวกรรมศาสตร์"
+        ],
+        "department": "ภาควิชาวิศวกรรมไฟฟ้า"
+      }
+    },
+    {
+      "id": "u-demo-admin",
+      "studentId": "admin",
+      "email": "admin@example.edu",
+      "name": "วิชัย ดูแลระบบ",
+      "faculty": "สำนักเทคโนโลยีสารสนเทศ",
+      "facultyEn": "Office of Information Technology",
+      "role": "admin",
+      "password": "scholaryx-admin"
+    }
+  ],
+  "categories": [
+    {
+      "id": "academic",
+      "icon": "docs",
+      "sort": 1,
+      "name": {
+        "en": "Academic records",
+        "th": "ผลการเรียน"
+      }
+    },
+    {
+      "id": "enrollment",
+      "icon": "calendar",
+      "sort": 2,
+      "name": {
+        "en": "Registration",
+        "th": "ลงทะเบียนเรียน"
+      }
+    },
+    {
+      "id": "graduation",
+      "icon": "cap",
+      "sort": 3,
+      "name": {
+        "en": "Graduation",
+        "th": "จบการศึกษา"
+      }
+    },
+    {
+      "id": "finance",
+      "icon": "coins",
+      "sort": 4,
+      "name": {
+        "en": "Fees and scholarships",
+        "th": "ค่าเทอมและทุนการศึกษา"
+      }
+    },
+    {
+      "id": "general",
+      "icon": "clipboard",
+      "sort": 5,
+      "name": {
+        "en": "General requests",
+        "th": "คำร้องทั่วไป"
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "transcript-en",
+      "kind": "issued",
+      "categoryId": "academic",
+      "icon": "docs",
+      "uses": 131,
+      "title": {
+        "en": "Academic Transcript (English)",
+        "th": "ใบแสดงผลการเรียน (ภาษาอังกฤษ)"
+      },
+      "description": {
+        "en": "Official grades for every term, in English.",
+        "th": "ผลการเรียนทุกภาคเรียนฉบับทางการ ภาษาอังกฤษ"
+      }
+    },
+    {
+      "id": "transcript-th",
+      "kind": "issued",
+      "categoryId": "academic",
+      "icon": "docs",
+      "uses": 123,
+      "title": {
+        "en": "Academic Transcript (Thai)",
+        "th": "ใบแสดงผลการเรียน (ภาษาไทย)"
+      },
+      "description": {
+        "en": "Official grades for every term, in Thai.",
+        "th": "ผลการเรียนทุกภาคเรียนฉบับทางการ ภาษาไทย"
+      }
+    },
+    {
+      "id": "student-status",
+      "kind": "issued",
+      "categoryId": "enrollment",
+      "icon": "docs",
+      "uses": 228,
+      "title": {
+        "en": "Certificate of Student Status",
+        "th": "หนังสือรับรองการเป็นนักศึกษา"
+      },
+      "description": {
+        "en": "Confirms that you are currently a student here.",
+        "th": "ยืนยันว่าคุณกำลังเรียนอยู่ที่นี่"
+      }
+    },
+    {
+      "id": "graduation-cert",
+      "kind": "issued",
+      "categoryId": "graduation",
+      "icon": "cap",
+      "uses": 98,
+      "title": {
+        "en": "Certificate of Graduation",
+        "th": "หนังสือรับรองการจบการศึกษา"
+      },
+      "description": {
+        "en": "Confirms that you have completed your degree.",
+        "th": "ยืนยันว่าคุณเรียนจบหลักสูตรแล้ว"
+      }
+    },
+    {
+      "id": "graduation-request",
+      "kind": "form",
+      "categoryId": "graduation",
+      "icon": "cap",
+      "uses": 428,
+      "file": "graduation-request.pdf",
+      "title": {
+        "en": "Request to Graduate",
+        "th": "คำร้องขอจบการศึกษา"
+      },
+      "description": {
+        "en": "Fill in and submit in your final term.",
+        "th": "กรอกและยื่นในภาคเรียนสุดท้าย"
+      }
+    },
+    {
+      "id": "add-drop",
+      "kind": "form",
+      "categoryId": "enrollment",
+      "icon": "calendar",
+      "uses": 312,
+      "file": "add-drop-course.pdf",
+      "title": {
+        "en": "Add or Drop a Course",
+        "th": "คำร้องเพิ่มหรือถอนรายวิชา"
+      },
+      "description": {
+        "en": "Change your courses after registration.",
+        "th": "เปลี่ยนรายวิชาหลังลงทะเบียนแล้ว"
+      },
+      "signing": {
+        "advisor": false,
+        "course": true
+      }
+    },
+    {
+      "id": "leave-of-absence",
+      "kind": "form",
+      "categoryId": "enrollment",
+      "icon": "calendar",
+      "uses": 87,
+      "file": "leave-of-absence.pdf",
+      "title": {
+        "en": "Take a Break from Studies",
+        "th": "คำร้องขอลาพักการศึกษา"
+      },
+      "description": {
+        "en": "Pause your studies for one or more terms.",
+        "th": "หยุดเรียนชั่วคราวหนึ่งภาคเรียนขึ้นไป"
+      },
+      "signing": {
+        "advisor": true,
+        "course": false
+      }
+    },
+    {
+      "id": "late-registration",
+      "kind": "form",
+      "categoryId": "enrollment",
+      "icon": "calendar",
+      "uses": 64,
+      "file": "late-registration.pdf",
+      "title": {
+        "en": "Register After the Deadline",
+        "th": "คำร้องขอลงทะเบียนหลังกำหนด"
+      },
+      "description": {
+        "en": "Ask to register when the normal period has ended.",
+        "th": "ขอลงทะเบียนเมื่อพ้นช่วงเวลาปกติแล้ว"
+      }
+    },
+    {
+      "id": "fee-installment",
+      "kind": "form",
+      "categoryId": "finance",
+      "icon": "coins",
+      "uses": 45,
+      "file": "fee-installment.pdf",
+      "title": {
+        "en": "Pay Fees in Installments",
+        "th": "คำร้องขอผ่อนชำระค่าเทอม"
+      },
+      "description": {
+        "en": "Split this term's fees into smaller payments.",
+        "th": "แบ่งจ่ายค่าเทอมเป็นงวด"
+      }
+    },
+    {
+      "id": "scholarship",
+      "kind": "form",
+      "categoryId": "finance",
+      "icon": "coins",
+      "uses": 156,
+      "file": "scholarship-application.pdf",
+      "title": {
+        "en": "Scholarship Application",
+        "th": "ใบสมัครขอทุนการศึกษา"
+      },
+      "description": {
+        "en": "Apply for university scholarships.",
+        "th": "สมัครขอรับทุนการศึกษาของมหาวิทยาลัย"
+      }
+    },
+    {
+      "id": "general-petition",
+      "kind": "form",
+      "categoryId": "general",
+      "icon": "clipboard",
+      "uses": 201,
+      "file": "general-request.pdf",
+      "title": {
+        "en": "General Request Form",
+        "th": "แบบฟอร์มคำร้องทั่วไป"
+      },
+      "description": {
+        "en": "For anything not covered by another form.",
+        "th": "สำหรับเรื่องที่ไม่มีแบบฟอร์มเฉพาะ"
+      }
+    },
+    {
+      "id": "name-change",
+      "kind": "form",
+      "categoryId": "general",
+      "icon": "clipboard",
+      "uses": 23,
+      "file": "name-change.pdf",
+      "title": {
+        "en": "Update Your Name",
+        "th": "คำร้องขอเปลี่ยนชื่อหรือนามสกุล"
+      },
+      "description": {
+        "en": "Update your name in university records.",
+        "th": "แก้ไขชื่อในทะเบียนของมหาวิทยาลัย"
+      }
+    }
+  ],
+  "announcements": [
+    {
+      "id": "ann-1",
+      "publicPage": true,
+      "important": true,
+      "daysAgo": 0,
+      "title": {
+        "en": "Final exam timetable is out",
+        "th": "ประกาศตารางสอบปลายภาคแล้ว"
+      },
+      "body": {
+        "en": "Check your exam dates and rooms before the end of the month.",
+        "th": "ตรวจสอบวันและห้องสอบของคุณก่อนสิ้นเดือนนี้"
+      }
+    },
+    {
+      "id": "ann-2",
+      "publicPage": true,
+      "important": false,
+      "daysAgo": 2,
+      "title": {
+        "en": "Graduation requests close soon",
+        "th": "ใกล้ปิดรับคำร้องขอจบการศึกษา"
+      },
+      "body": {
+        "en": "Final-year students must submit the Request to Graduate form within two weeks.",
+        "th": "นักศึกษาปีสุดท้ายต้องยื่นคำร้องขอจบการศึกษาภายในสองสัปดาห์"
+      }
+    },
+    {
+      "id": "ann-3",
+      "publicPage": true,
+      "important": false,
+      "daysAgo": 6,
+      "title": {
+        "en": "Scholarship applications are open",
+        "th": "เปิดรับสมัครทุนการศึกษา"
+      },
+      "body": {
+        "en": "Download the application form from the Documents page.",
+        "th": "ดาวน์โหลดใบสมัครได้ที่หน้าเอกสาร"
+      }
+    }
+  ],
+  "requests": [
+    {
+      "userId": "u-demo-student",
+      "itemId": "transcript-th",
+      "status": "approved",
+      "daysAgo": 6
+    },
+    {
+      "userId": "u-demo-student",
+      "itemId": "student-status",
+      "status": "processing",
+      "daysAgo": 2
+    },
+    {
+      "userId": "u-demo-student",
+      "itemId": "graduation-request",
+      "status": "attention",
+      "daysAgo": 4,
+      "note": "ยังไม่มีลายเซ็นอาจารย์ที่ปรึกษาในหน้า 2 กรุณาให้อาจารย์เซ็นแล้วส่งแบบฟอร์มอีกครั้ง"
+    },
+    {
+      "userId": "u-demo-student",
+      "itemId": "add-drop",
+      "status": "submitted",
+      "daysAgo": 0
+    }
+  ],
+  "timetable": {
+    "terms": {
+      "2569/2": {
+        "courses": [
+          {
+            "code": "CPE101",
+            "name": "การเขียนโปรแกรมคอมพิวเตอร์",
+            "faculty": "คณะวิศวกรรมศาสตร์"
+          },
+          {
+            "code": "CPE231",
+            "name": "โครงสร้างข้อมูล",
+            "faculty": "คณะวิศวกรรมศาสตร์"
+          },
+          {
+            "code": "EE201",
+            "name": "วงจรไฟฟ้า",
+            "faculty": "คณะวิศวกรรมศาสตร์"
+          },
+          {
+            "code": "ACC101",
+            "name": "หลักการบัญชี",
+            "faculty": "คณะบริหารธุรกิจ"
+          }
+        ],
+        "sections": [
+          {
+            "id": "2569/2|CPE101|001",
+            "term": "2569/2",
+            "courseCode": "CPE101",
+            "section": "001",
+            "teacherIds": [
+              "u-demo-teacher-eng",
+              "u-demo-teacher-eng2"
+            ],
+            "schedule": [
+              {
+                "day": 1,
+                "start": "09:00",
+                "end": "12:00",
+                "room": "EN-301"
+              }
+            ]
+          },
+          {
+            "id": "2569/2|CPE101|002",
+            "term": "2569/2",
+            "courseCode": "CPE101",
+            "section": "002",
+            "teacherIds": [
+              "u-demo-teacher-eng2"
+            ],
+            "schedule": [
+              {
+                "day": 3,
+                "start": "13:00",
+                "end": "16:00",
+                "room": "EN-302"
+              }
+            ]
+          },
+          {
+            "id": "2569/2|CPE231|001",
+            "term": "2569/2",
+            "courseCode": "CPE231",
+            "section": "001",
+            "teacherIds": [
+              "u-demo-teacher-eng"
+            ],
+            "schedule": [
+              {
+                "day": 2,
+                "start": "09:00",
+                "end": "11:00",
+                "room": "EN-410"
+              },
+              {
+                "day": 4,
+                "start": "09:00",
+                "end": "11:00",
+                "room": "EN-410"
+              }
+            ]
+          },
+          {
+            "id": "2569/2|EE201|001",
+            "term": "2569/2",
+            "courseCode": "EE201",
+            "section": "001",
+            "teacherIds": [
+              "u-demo-teacher-eng2"
+            ],
+            "schedule": [
+              {
+                "day": 5,
+                "start": "09:00",
+                "end": "12:00",
+                "room": "EE-201"
+              }
+            ]
+          },
+          {
+            "id": "2569/2|ACC101|001",
+            "term": "2569/2",
+            "courseCode": "ACC101",
+            "section": "001",
+            "teacherIds": [
+              "u-demo-teacher-bus"
+            ],
+            "schedule": [
+              {
+                "day": 1,
+                "start": "13:00",
+                "end": "16:00",
+                "room": "BA-101"
+              }
+            ]
+          }
+        ],
+        "enrollments": [
+          {
+            "userId": "u-demo-student",
+            "sectionId": "2569/2|CPE101|001"
+          },
+          {
+            "userId": "u-demo-student",
+            "sectionId": "2569/2|CPE231|001"
+          }
+        ],
+        "importedAt": null
+      }
+    }
+  }
+}

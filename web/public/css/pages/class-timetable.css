@@ -1,0 +1,37 @@
+.ct-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; overflow-x: clip; padding-block: 1rem; }
+.ct-head { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
+.ct-head .field { min-width: 0; flex: 1 1 12rem; max-width: 16rem; }
+.ct-message { font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.ct-board { min-width: 0; }
+.ct-legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); min-width: 0; }
+.ct-legend__item { padding-inline-start: 0.5rem; border-inline-start: 0.25rem solid var(--wk-kind); overflow-wrap: anywhere; }
+.ct-legend__item--C { --wk-kind: #2f6fd0; }
+.ct-legend__item--L { --wk-kind: #1f8a5b; }
+.ct-legend__item--R { --wk-kind: #8a5ad0; }
+.ct-legend__item--S { --wk-kind: #c98a12; }
+.ct-legend__item--T { --wk-kind: #c2477a; }
+.ct-facts { display: grid; gap: 0.5rem; margin: 0; min-width: 0; }
+.ct-fact { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.5rem; }
+.ct-fact dt { font-weight: 600; color: var(--c-text-2); }
+.ct-fact dd { margin: 0; overflow-wrap: anywhere; }
+.ct-exams { display: grid; gap: 0.75rem; min-width: 0; }
+.ct-exam__title { font-size: var(--fs-lg); margin: 0; overflow-wrap: anywhere; }
+.ct-exam__scroll:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.ct-exam__table th, .ct-exam__table td { min-width: 5rem; }
+.ct-exam__makeup { margin-top: 0.25rem; color: var(--c-text-2); }
+.ct-exam__notice { margin: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.ct-exam__list { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 0.25rem; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ct-exam__thesis { display: grid; gap: 0.5rem; min-width: 0; }
+
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  .app-nav, .topbar, .ct-head, .ct-message, dialog { display: none !important; }
+  body, .app, .app-main { background: #fff; display: block; padding: 0; margin: 0; }
+  .ct-page { display: block; overflow: visible; }
+  .ct-page.container { max-width: none; padding: 0; }
+  .wk-wide { display: block !important; width: 100%; break-inside: avoid; }
+  .wk-list { display: none !important; }
+  .wk-item { font-size: 7pt; padding: 1pt 2pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .wk-track { grid-auto-rows: minmax(9mm, auto); }
+  .ct-legend { margin-top: 4mm; font-size: 8pt; }
+}

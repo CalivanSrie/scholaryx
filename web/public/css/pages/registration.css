@@ -1,0 +1,70 @@
+.rg-page { display: grid; gap: 1rem; padding-block: 1rem 2rem; min-width: 0; }
+.rg-view { display: grid; gap: 1rem; min-width: 0; }
+
+.rg-term { display: grid; gap: 0.5rem; }
+.rg-term__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.rg-term__label { font-size: var(--fs-sm); color: var(--c-text-2); }
+.rg-term__year { font-size: var(--fs-lg); min-width: 4ch; text-align: center; }
+.rg-term__chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.rg-term__chip {
+  border: 1px solid var(--c-line); background: var(--c-surface); color: var(--c-text); border-radius: 999px;
+  padding: 0.375rem 0.875rem; font: inherit; font-size: var(--fs-sm); cursor: pointer; max-width: 100%; overflow-wrap: anywhere;
+}
+.rg-term__chip[aria-pressed="true"] { background: var(--c-navy); border-color: var(--c-navy); color: var(--c-on-dark); }
+.rg-term__chip:disabled { opacity: .5; cursor: not-allowed; }
+@media (pointer: coarse) {
+  .rg-term__chip { min-height: 2.75rem; }
+}
+
+.rg-card {
+  display: grid; gap: 0.75rem; min-width: 0; padding: 1rem; background: var(--c-surface);
+  border: 1px solid var(--c-line); border-radius: 0.75rem;
+}
+.rg-note { margin: 0; color: var(--c-text-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rg-alert { padding: 0.75rem 1rem; border-radius: 0.75rem; background: var(--c-warn-bg); color: var(--c-warn-text); overflow-wrap: anywhere; }
+.rg-alert ul { margin: 0.25rem 0 0; padding-inline-start: 1.25rem; }
+
+.rg-windows { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--c-text-2); }
+
+.rg-list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.rg-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem;
+  padding: 0.75rem; border: 1px solid var(--c-line); border-radius: 0.625rem; background: var(--c-surface); min-width: 0;
+}
+.rg-row--focus { border-color: var(--c-primary); box-shadow: 0 0 0 2px var(--c-info-bg); }
+.rg-row__main { display: grid; gap: 0.25rem; flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.rg-row__meta { font-size: var(--fs-sm); color: var(--c-text-2); }
+.rg-row__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.rg-items { margin: 0; padding-inline-start: 1.25rem; font-size: var(--fs-sm); }
+.rg-checks { display: grid; gap: 0.25rem; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--c-warn-text); }
+.rg-checks li { display: flex; gap: 0.375rem; align-items: flex-start; }
+.rg-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.rg-chip--pending, .rg-chip--draft { background: var(--c-info-bg); color: var(--c-navy); }
+.rg-chip--applied { background: var(--c-success-bg); color: var(--c-success-text); }
+.rg-chip--partly_applied, .rg-chip--returned { background: var(--c-warn-bg); color: var(--c-warn-text); }
+.rg-chip--rejected, .rg-chip--stale, .rg-chip--withdrawn { background: var(--c-danger-bg); color: var(--c-danger-text); }
+
+.rg-table-wrap { min-width: 0; }
+.rg-table tfoot th, .rg-table tfoot td { font-weight: 600; border-bottom: 0; }
+.rg-batch { margin: 0; font-size: var(--fs-md); }
+.rg-steps { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 0.25rem; }
+
+.rg-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
+.rg-filters .field { flex: 1 1 12rem; min-width: 0; }
+.rg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.75rem; }
+.rg-switches { display: grid; gap: 0.5rem; }
+.rg-switch { display: flex; align-items: center; gap: 0.5rem; }
+.rg-case-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; align-items: flex-start; }
+.rg-facts { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0; }
+.rg-facts dt { color: var(--c-text-2); }
+.rg-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 40rem) {
+  .rg-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .rg-table, .rg-table tbody, .rg-table tfoot, .rg-table tr, .rg-table td, .rg-table th { display: block; width: 100%; }
+  .rg-table tr { padding: 0.5rem 0; border-bottom: 1px solid var(--c-line); }
+  .rg-table td { display: flex; gap: 0.75rem; justify-content: space-between; border: 0; padding: 0.25rem 0; }
+  .rg-table td::before { content: attr(data-label); color: var(--c-text-2); flex: 0 0 auto; }
+  .rg-facts { grid-template-columns: minmax(0, 1fr); }
+}

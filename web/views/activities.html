@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/table.css">
+  <link rel="stylesheet" href="/css/pages/activities.css">
+  <script type="module" src="/js/core/lazy.js?page=activities"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="activities.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container ac-page">
+        <p class="ac-message" id="ac-message" role="status" hidden></p>
+        <section class="ac-panel" id="ac-finder" aria-labelledby="ac-finder-title" hidden>
+          <h2 class="ac-title" id="ac-finder-title" data-i18n="activities.findTitle"></h2>
+          <form class="ac-bar" id="ac-search" role="search">
+            <div class="field">
+              <label class="field__label" for="ac-category" data-i18n="activities.category"></label>
+              <select class="field__input" id="ac-category"></select>
+            </div>
+            <div class="field">
+              <label class="field__label" for="ac-from" data-i18n="activities.fromDate"></label>
+              <input class="field__input" id="ac-from" type="date">
+            </div>
+            <div class="field">
+              <label class="field__label" for="ac-q" data-i18n="activities.search"></label>
+              <input class="field__input" id="ac-q" type="search" maxlength="60" autocomplete="off">
+            </div>
+            <button type="submit" class="btn btn--primary" data-i18n="activities.searchButton"></button>
+          </form>
+          <ul class="ac-list" id="ac-results"></ul>
+          <div class="ac-actions" id="ac-results-pager"></div>
+        </section>
+        <section class="ac-panel" id="ac-detail" aria-labelledby="ac-detail-title" hidden>
+          <h2 class="ac-title" id="ac-detail-title" tabindex="-1"></h2>
+          <dl class="ac-facts" id="ac-detail-facts"></dl>
+          <p class="ac-note" id="ac-detail-mine" hidden></p>
+          <div class="ac-actions" id="ac-detail-actions"></div>
+        </section>
+        <section class="ac-panel" id="ac-mine" aria-labelledby="ac-mine-title" hidden>
+          <h2 class="ac-title" id="ac-mine-title" data-i18n="activities.mineTitle"></h2>
+          <div class="ac-bar">
+            <div class="field">
+              <label class="field__label" for="ac-mine-when" data-i18n="activities.show"></label>
+              <select class="field__input" id="ac-mine-when">
+                <option value="upcoming" data-i18n="activities.mine.upcoming"></option>
+                <option value="past" data-i18n="activities.mine.past"></option>
+              </select>
+            </div>
+          </div>
+          <ul class="ac-list" id="ac-mine-list"></ul>
+          <div class="ac-actions" id="ac-mine-pager"></div>
+        </section>
+        <section class="ac-panel" id="ac-code" aria-labelledby="ac-code-title" hidden>
+          <h2 class="ac-title" id="ac-code-title" data-i18n="activities.codeTitle"></h2>
+          <p class="ac-hint" data-i18n="activities.codeHint"></p>
+          <div class="ac-actions" id="ac-code-actions"></div>
+          <div class="ac-qr" id="ac-code-box" hidden></div>
+          <p class="ac-hint" id="ac-code-note" role="status" hidden></p>
+        </section>
+        <section class="ac-panel" id="ac-hours" aria-labelledby="ac-hours-title" hidden>
+          <h2 class="ac-title" id="ac-hours-title" data-i18n="activities.hoursTitle"></h2>
+          <p class="ac-total" id="ac-hours-total"></p>
+          <div class="ac-split" id="ac-hours-totals"></div>
+          <div class="ac-bar">
+            <div class="field">
+              <label class="field__label" for="ac-hours-category" data-i18n="activities.category"></label>
+              <select class="field__input" id="ac-hours-category"></select>
+            </div>
+            <button type="button" class="btn btn--outline" id="ac-hours-pdf" hidden data-i18n="activities.hoursPdf"></button>
+          </div>
+          <div id="ac-hours-table"></div>
+          <div class="ac-actions" id="ac-hours-pager"></div>
+        </section>
+        <section class="ac-panel" id="ac-claims" aria-labelledby="ac-claims-title" hidden>
+          <h2 class="ac-title" id="ac-claims-title" data-i18n="activities.claimsTitle"></h2>
+          <p class="ac-hint" data-i18n="activities.claimsHint"></p>
+          <form class="ac-form" id="ac-claim-form" novalidate></form>
+          <ul class="ac-list" id="ac-claims-list"></ul>
+          <div class="ac-actions" id="ac-claims-pager"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

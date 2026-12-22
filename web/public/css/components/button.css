@@ -1,0 +1,53 @@
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: 2.75rem;
+  padding: 0 var(--sp-4);
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: break-word;
+  transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease), filter var(--dur-1) var(--ease);
+}
+.btn:active { filter: brightness(.92); }
+.btn[disabled], .btn[aria-busy="true"] { opacity: .6; pointer-events: none; }
+
+.btn--primary {
+  background: linear-gradient(180deg, var(--c-primary-btn), var(--c-primary-strong));
+  color: var(--c-on-accent);
+  box-shadow: var(--shadow-1);
+}
+.btn--primary:hover { filter: brightness(.94); }
+
+.btn--soft { background: var(--c-info-bg); color: var(--c-primary-strong); }
+.btn--soft:hover { background: var(--c-info-bg-2); color: var(--c-navy-soft); }
+
+.btn--outline { background: var(--c-surface); border-color: var(--c-line); color: var(--c-text); }
+.btn--outline:hover { border-color: var(--c-primary); }
+
+.btn--danger { background: var(--c-danger); color: var(--c-on-accent); }
+.btn--danger:hover { filter: brightness(.94); }
+.btn--danger-soft { background: var(--c-danger-bg); color: var(--c-danger-text); }
+.btn--danger-soft:hover { background: var(--c-danger-bg-2); }
+
+.btn--sm { min-height: 2.25rem; padding: 0 var(--sp-3); font-size: var(--fs-xs); }
+.btn--sm .icon { width: 1rem; height: 1rem; }
+.btn--lg { min-height: 3.25rem; font-size: var(--fs-md); border-radius: var(--r-md); }
+.btn--block { width: 100%; }
+
+/* Fingers need bigger targets than a mouse: at least 44px on touch screens (WCAG 2.5.5) */
+@media (pointer: coarse) {
+  .btn, .btn--sm, .chip, .icon-btn { min-height: 2.75rem; }
+  .btn { min-height: 3rem; min-width: 3rem; }
+  .btn--sm, .icon-btn { min-width: 2.75rem; }
+}
+@media (max-width: 959.98px) {
+  .btn--sm { font-size: var(--fs-sm); }
+}

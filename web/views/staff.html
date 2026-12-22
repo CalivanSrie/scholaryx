@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/card.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/request-parts.css">
+  <link rel="stylesheet" href="/css/components/request-contact.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/signers.css">
+  <link rel="stylesheet" href="/css/components/table.css">
+  <link rel="stylesheet" href="/css/pages/status.css">
+  <link rel="stylesheet" href="/css/pages/staff.css">
+  <link rel="stylesheet" href="/css/pages/announcements.css">
+  <script type="module" src="/js/core/lazy.js?page=staff"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="staff.pageTitle"></h1>
+            <span></span>
+          </div>
+          <p class="staff-scope" id="staff-scope" hidden></p>
+          <div class="staff-tabs" role="tablist" data-i18n-label="staff.pageTitle">
+            <button type="button" role="tab" id="tab-requests" aria-controls="panel-requests" aria-selected="true" data-i18n="staff.tab.requests"></button>
+            <button type="button" role="tab" id="tab-news" aria-controls="panel-news" aria-selected="false" data-i18n="staff.tab.news"></button>
+            <button type="button" role="tab" id="tab-items" aria-controls="panel-items" aria-selected="false" data-i18n="staff.tab.items"></button>
+          </div>
+        </div>
+      </header>
+
+      <div class="container staff">
+        <!-- Requests from students -->
+        <section id="panel-requests" role="tabpanel" aria-labelledby="tab-requests" class="staff-panel">
+          <label class="search">
+            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#search"/></svg>
+            <span class="visually-hidden" data-i18n="staff.search"></span>
+            <input type="search" id="req-search" data-i18n-placeholder="staff.search" autocomplete="off">
+          </label>
+          <div class="chips" id="req-filters" role="group" data-i18n-label="status.filter"></div>
+          <div class="req-tools">
+            <label class="req-tools__sort">
+              <span data-i18n="staff.sort"></span>
+              <select class="field__input" id="req-sort">
+                <option value="newest" data-i18n="staff.sortNewest"></option>
+                <option value="oldest" data-i18n="staff.sortOldest"></option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="req-mine"><span data-i18n="staff.mineOnly"></span></label>
+            <label class="check" id="req-all-wrap" hidden><input type="checkbox" id="req-all"><span data-i18n="inbox.selectAll"></span></label>
+            <a class="btn btn--outline btn--sm req-tools__export" id="req-export" href="/api/staff/requests.csv" download>
+              <span data-i18n="staff.export"></span>
+            </a>
+          </div>
+          <div class="bulk" id="req-bulk" role="region" data-i18n-label="staff.bulkLabel" hidden>
+            <span class="bulk__count" id="bulk-count" aria-live="polite"></span>
+            <button type="button" class="btn btn--soft btn--sm" id="bulk-take" data-i18n="staff.bulkTake"></button>
+            <button type="button" class="btn btn--outline btn--sm" id="bulk-processing" data-i18n="staff.bulkProcessing"></button>
+            <button type="button" class="btn btn--outline btn--sm" id="bulk-clear" data-i18n="staff.bulkClear"></button>
+          </div>
+          <ul class="staff-list" id="req-list" aria-live="polite"></ul>
+          <button type="button" class="btn btn--outline btn--block" id="req-more" data-i18n="staff.more" hidden></button>
+        </section>
+
+        <!-- Announcements -->
+        <section id="panel-news" role="tabpanel" aria-labelledby="tab-news" class="staff-panel" hidden>
+          <form method="post" class="card editor" id="news-form" novalidate>
+            <h2 class="card__title" id="news-form-title" data-i18n="staff.news.add"></h2>
+            <div class="field-grid">
+              <div class="field" data-lang="th">
+                <label class="field__label" for="news-title-th" data-i18n-field="langpolish.title" data-need="required"></label>
+                <input class="field__input" id="news-title-th" name="titleTh" maxlength="200">
+              </div>
+              <div class="field" data-lang="en">
+                <label class="field__label" for="news-title-en" data-i18n-field="langpolish.title" data-need="required"></label>
+                <input class="field__input" id="news-title-en" name="titleEn" maxlength="200">
+              </div>
+              <div class="field" data-lang="th">
+                <label class="field__label" for="news-body-th" data-i18n-field="langpolish.details" data-need="optional"></label>
+                <textarea class="field__input field__input--area" id="news-body-th" name="bodyTh" maxlength="2000" rows="3"></textarea>
+              </div>
+              <div class="field" data-lang="en">
+                <label class="field__label" for="news-body-en" data-i18n-field="langpolish.details" data-need="optional"></label>
+                <textarea class="field__input field__input--area" id="news-body-en" name="bodyEn" maxlength="2000" rows="3"></textarea>
+              </div>
+            </div>
+            <label class="check"><input type="checkbox" name="important"> <span data-i18n="staff.news.important"></span></label>
+            <label class="check" id="news-public-page-field"><input type="checkbox" name="publicPage"> <span data-i18n="announcements.publicPage"></span></label>
+            <fieldset class="an-fieldset" id="news-audience">
+              <legend data-i18n="announcements.audience"></legend>
+              <p class="an-hint" id="news-audience-locked" data-i18n="announcements.audienceLocked" hidden></p>
+              <div class="an-checks" id="news-kind"></div>
+              <div class="an-fieldset" id="news-groups" hidden></div>
+              <p class="an-count" id="news-count" aria-live="polite"></p>
+            </fieldset>
+            <fieldset class="an-fieldset">
+              <legend data-i18n="announcements.ackTitle"></legend>
+              <label class="an-check"><input type="checkbox" name="requireAck" id="news-require-ack"> <span data-i18n="announcements.requireAck"></span></label>
+              <div class="an-row">
+                <div class="field" id="news-ack-by-field" hidden>
+                  <label class="field__label" for="news-ack-by" data-i18n="announcements.ackBy"></label>
+                  <input class="field__input" id="news-ack-by" name="ackBy" type="date">
+                </div>
+                <div class="field">
+                  <label class="field__label" for="news-expires" data-i18n="announcements.expiresOn"></label>
+                  <input class="field__input" id="news-expires" name="expiresOn" type="date">
+                  <p class="an-hint" data-i18n="announcements.expiresHint"></p>
+                </div>
+              </div>
+            </fieldset>
+            <p class="form-error" id="news-error" role="alert" hidden></p>
+            <div class="editor__actions">
+              <button class="btn btn--outline" type="button" id="news-cancel" hidden data-i18n="files.cancel"></button>
+              <button class="btn btn--primary" type="submit" id="news-save" data-i18n="staff.news.publish"></button>
+            </div>
+          </form>
+          <section class="an-panel" aria-labelledby="news-sent-title">
+            <h2 class="an-subtitle" id="news-sent-title" data-i18n="announcements.sentTitle"></h2>
+            <form class="an-row" id="news-filter" role="search">
+              <div class="field">
+                <label class="field__label" for="news-status" data-i18n="announcements.statusLabel"></label>
+                <select class="field__input" id="news-status">
+                  <option value="" data-i18n="announcements.status.all"></option>
+                  <option value="published" data-i18n="announcements.status.published"></option>
+                  <option value="withdrawn" data-i18n="announcements.status.withdrawn"></option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field__label" for="news-q" data-i18n="announcements.search"></label>
+                <input class="field__input" id="news-q" type="search" maxlength="80" autocomplete="off">
+              </div>
+              <label class="an-check"><input type="checkbox" id="news-mine"> <span data-i18n="announcements.mineOnly"></span></label>
+              <button type="submit" class="btn btn--outline btn--sm" data-i18n="announcements.searchButton"></button>
+            </form>
+            <ul class="staff-list" id="news-list" aria-live="polite"></ul>
+            <div class="an-actions" id="news-pager"></div>
+          </section>
+          <section class="an-panel" id="news-people" aria-labelledby="news-people-title" hidden>
+            <div class="an-actions">
+              <button type="button" class="btn btn--outline btn--sm" id="news-people-close" data-i18n="announcements.back"></button>
+            </div>
+            <h2 class="an-subtitle" id="news-people-title" tabindex="-1"></h2>
+            <p class="an-stats" id="news-people-stats"></p>
+            <form class="an-row" id="news-people-filter" role="search">
+              <div class="field">
+                <label class="field__label" for="news-people-state" data-i18n="announcements.peopleState"></label>
+                <select class="field__input" id="news-people-state">
+                  <option value="" data-i18n="announcements.peopleAll"></option>
+                  <option value="read" data-i18n="announcements.people.read"></option>
+                  <option value="unread" data-i18n="announcements.people.unread"></option>
+                  <option value="acked" data-i18n="announcements.people.acked"></option>
+                  <option value="unacked" data-i18n="announcements.people.unacked"></option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field__label" for="news-people-q" data-i18n="announcements.peopleSearch"></label>
+                <input class="field__input" id="news-people-q" type="search" maxlength="80" autocomplete="off">
+              </div>
+              <button type="submit" class="btn btn--outline btn--sm" data-i18n="announcements.searchButton"></button>
+              <a class="btn btn--outline btn--sm" id="news-people-csv" href="/staff" download data-i18n="announcements.peopleCsv"></a>
+            </form>
+            <div class="table-scroll an-table-wrap" tabindex="0">
+              <table class="data-table an-table">
+                <thead>
+                  <tr>
+                    <th scope="col" data-i18n="announcements.col.name"></th>
+                    <th scope="col" data-i18n="announcements.col.number"></th>
+                    <th scope="col" data-i18n="announcements.col.unit"></th>
+                    <th scope="col" data-i18n="announcements.col.read"></th>
+                    <th scope="col" data-i18n="announcements.col.acked"></th>
+                  </tr>
+                </thead>
+                <tbody id="news-people-rows"></tbody>
+              </table>
+            </div>
+            <div class="an-actions" id="news-people-pager"></div>
+          </section>
+        </section>
+
+        <!-- Document list -->
+        <section id="panel-items" role="tabpanel" aria-labelledby="tab-items" class="staff-panel" hidden>
+          <form method="post" class="card editor" id="item-form" novalidate>
+            <h2 class="card__title" id="item-form-title" data-i18n="staff.items.add"></h2>
+            <div class="field-grid">
+              <div class="field">
+                <label class="field__label" for="item-kind" data-i18n="staff.items.kind"></label>
+                <select class="field__input" id="item-kind" name="kind">
+                  <option value="issued" data-i18n="hub.kind.issued"></option>
+                  <option value="form" data-i18n="hub.kind.form"></option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field__label" for="item-category" data-i18n="hub.categories"></label>
+                <select class="field__input" id="item-category" name="categoryId"></select>
+              </div>
+              <div class="field" data-lang="th">
+                <label class="field__label" for="item-title-th" data-i18n-field="langpolish.name" data-need="required"></label>
+                <input class="field__input" id="item-title-th" name="titleTh" maxlength="200">
+              </div>
+              <div class="field" data-lang="en">
+                <label class="field__label" for="item-title-en" data-i18n-field="langpolish.name" data-need="required"></label>
+                <input class="field__input" id="item-title-en" name="titleEn" maxlength="200">
+              </div>
+              <div class="field" data-lang="th">
+                <label class="field__label" for="item-desc-th" data-i18n-field="langpolish.description" data-need="optional"></label>
+                <input class="field__input" id="item-desc-th" name="descriptionTh" maxlength="500">
+              </div>
+              <div class="field" data-lang="en">
+                <label class="field__label" for="item-desc-en" data-i18n-field="langpolish.description" data-need="optional"></label>
+                <input class="field__input" id="item-desc-en" name="descriptionEn" maxlength="500">
+              </div>
+            </div>
+            <fieldset class="field needs">
+              <legend class="field__label" data-i18n="staff.items.needs"></legend>
+              <label class="check"><input type="checkbox" name="needAdvisor"> <span data-i18n="staff.items.needAdvisor"></span></label>
+              <label class="check"><input type="checkbox" name="needCourse"> <span data-i18n="staff.items.needCourse"></span></label>
+            </fieldset>
+            <fieldset class="field fb-wrap" id="item-fields" hidden>
+              <legend class="field__label" data-i18n="fb.title"></legend>
+              <p class="field__hint" data-i18n="fb.intro"></p>
+            </fieldset>
+            <p class="field__hint" id="item-file-hint" data-i18n="staff.items.fileHint" hidden></p>
+            <p class="form-error" id="item-error" role="alert" hidden></p>
+            <div class="editor__actions">
+              <button class="btn btn--outline" type="button" id="item-cancel" hidden data-i18n="files.cancel"></button>
+              <button class="btn btn--primary" type="submit" id="item-save" data-i18n="staff.items.save"></button>
+            </div>
+          </form>
+          <ul class="staff-list" id="item-list" aria-live="polite"></ul>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

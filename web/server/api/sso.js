@@ -1,0 +1,348 @@
+'use strict';
+
+/**
+ * Sign in with the university account (OpenID Connect).
+ * The admin fills in the details at /console. Nothing here needs code changes per university.
+ */
+
+const { HttpError, redirect, readAuthCookie, authCookie, appendCookie } = require('../lib/http');
+const { ConflictError } = require('../db');
+const oidc = require('../lib/oidc');
+const { createPendingStarts, addressSlot } = require('../lib/pending-starts');
+const { RateLimited } = require('../lib/rate-limits');
+const { clientIp } = require('../lib/security');
+const { createProof } = require('../lib/proof');
+const { serial } = require('../lib/records/self-grant');
+const { isLive } = require('../lib/demo-accounts');
+const { logText } = require('../lib/log-text');
+const { forgetResetLinks } = require('./reset');
+
+const SECRET_NAME = 'SCX_SSO_CLIENT_SECRET';
+const COOKIE = 'scx_sso';
+const PENDING_MS = 10 * 60 * 1000;
+
+function ssoOf(settings) {
+  return (settings.get().auth || {}).sso || {};
+}
+
+/** True when every value needed to sign in is filled in. */
+function isSsoReady(settings) {
+  return Boolean(ssoOf(settings).enabled) && isSsoConfigured(settings);
+}
+
+function isSsoConfigured(settings) {
+  const sso = ssoOf(settings);
+  return Boolean(sso.clientId && oidc.issuerFor(sso) && !oidc.isSharedTenant(sso) && settings.secret(SECRET_NAME));
+}
+
+/**
+ * Whether the provider answers, so the "university account" button leads somewhere: a provider that is down
+ * (or a test one that was stopped) would only end in an error. Asked again after 5 minutes (1 minute after a
+ * failure); while a new answer is on the way the last one is used. The first time, the answer is waited for
+ * up to 3 seconds (no answer by then: not shown).
+ */
+const HEALTH_OK_MS = 5 * 60 * 1000;
+const HEALTH_DOWN_MS = 60 * 1000;
+const HEALTH_WAIT_MS = 3000;
+const health = new Map(); // issuer -> { ok: true|false|null, at, pending }
+
+function noteHealth(issuer, ok, why = '') {
+  const before = health.get(issuer);
+  if (!ok && (!before || before.ok !== false)) console.warn(`[sso] the university sign-in is hidden: the provider does not answer (${why})`);
+  health.set(issuer, { ok, at: Date.now(), pending: null });
+  return ok;
+}
+
+/** Forgets what is known about the provider (after the settings change). */
+function forgetSsoHealth() {
+  health.clear();
+}
+
+/** Ready (isSsoReady) and the provider answers: the sign-in button may be shown. */
+async function isSsoUsable(settings) {
+  if (!isSsoReady(settings)) return false;
+  const issuer = oidc.issuerFor(ssoOf(settings));
+  let entry = health.get(issuer) || { ok: null, at: 0, pending: null };
+  const fresh = entry.ok !== null && Date.now() - entry.at < (entry.ok ? HEALTH_OK_MS : HEALTH_DOWN_MS);
+  if (!fresh && !entry.pending) {
+    const pending = oidc.discover(issuer, { fresh: true, local: !isLive(settings) })
+      .then(() => noteHealth(issuer, true), (err) => noteHealth(issuer, false, err.message));
+    entry = { ...entry, pending };
+    health.set(issuer, entry);
+  }
+  if (entry.ok !== null) return entry.ok;
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(false), HEALTH_WAIT_MS); });
+  try {
+    return await Promise.race([entry.pending, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The admin's "test the connection", also run before the university sign-in is switched on: the provider's
+ * settings and its signing keys must be readable. Throws an Error saying what failed.
+ */
+async function testConnection(sso, settings = null) {
+  const local = !isLive(settings);
+  const doc = await oidc.discover(oidc.issuerFor(sso), { fresh: true, local });
+  const jwks = await oidc.fetchJson(doc.jwks_uri, { local });
+  const keys = Array.isArray(jwks.keys) ? jwks.keys.length : 0;
+  if (!keys) throw new oidc.OidcError('bad_discovery', 'The provider lists no signing keys');
+  return { issuer: doc.issuer, keys, signInPage: new URL(doc.authorization_endpoint).host };
+}
+
+/**
+ * The identity an account is bound to: one person at one provider, never changed by the person. Microsoft: the
+ * tenant and object ID (the same in every app of the university); others: the issuer and "sub".
+ * Written "<provider>|<id>"; '' when the token names nobody.
+ */
+function ssoSubjectOf(sso, claims) {
+  const text = (v) => (typeof v === 'string' ? v.trim() : '');
+  if (sso.provider === 'microsoft' && text(claims.tid) && text(claims.oid)) {
+    return `microsoft:${text(claims.tid).toLowerCase()}|${text(claims.oid).toLowerCase()}`;
+  }
+  return text(claims.sub) && text(claims.iss) ? `${text(claims.iss)}|${text(claims.sub)}` : '';
+}
+const providerOf = (subject) => subject.slice(0, subject.indexOf('|'));
+
+/**
+ * The email address the provider vouches for, or '' when there is none.
+ * Microsoft (always one university tenant, never a shared one): "email", else the sign-in name
+ * (preferred_username, upn), which the university's own IT sets. Not for a guest from another organisation
+ * ("idp" names another tenant), and not an "email" Microsoft marks as unchecked (xms_edov false).
+ * Other providers: "email" only, and only with email_verified true; anyone may type any user name.
+ */
+function trustedEmail(sso, claims) {
+  const clean = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
+  if (sso.provider === 'microsoft') {
+    const tid = clean(claims.tid);
+    if (claims.idp && (!tid || !String(claims.idp).toLowerCase().includes(tid))) return '';
+    const unchecked = claims.xms_edov === false || claims.xms_edov === 'false';
+    return (unchecked ? '' : clean(claims.email)) || clean(claims.preferred_username) || clean(claims.upn);
+  }
+  return claims.email_verified === true || claims.email_verified === 'true' ? clean(claims.email) : '';
+}
+
+/**
+ * Why a university sign-in may not be bound to an account found by its email or student number ('' = it may).
+ * - The account is bound to another person at this provider.
+ * - The account was made on the self sign-up page of older versions, where nothing proves the email or student number belongs to the person:
+ *   someone could make an account in a student's name before the student first signs in with the university,
+ *   then keep opening it with their password. Bound only when the account's own session asks for it (the
+ *   person is signed in with its password and then signs in with the university account).
+ * Accounts made by an admin, loaded by the university, or from before this check are bound on first sign-in,
+ * except a teacher, staff or admin account found by student number, and any account with an admin right
+ * (however it was found, whatever provider it was bound to before): those only from their own session too.
+ */
+function linkProblem(user, subject, signedIn, matchBy = 'email', isStudent = (u) => u.role === 'student', isPrivileged = (u) => u.role === 'admin') {
+  if (user.ssoSubject && providerOf(user.ssoSubject) === providerOf(subject)) return 'bound_to_another';
+  const ownSession = Boolean(signedIn && signedIn.id === user.id);
+  if (user.signedUp && user.passwordHash && !user.ssoSubject && !ownSession) return 'made_on_signup';
+  if (matchBy === 'studentId' && !isStudent(user) && !ownSession) return 'not_a_student';
+  if (!ownSession && isPrivileged(user)) return 'privileged_account';
+  return '';
+}
+
+/** The address the university sends people back to. Give this exact value to the university's IT team. */
+function redirectUriFor(req, settings, config) {
+  const publicUrl = (settings.get().site || {}).publicUrl;
+  if (publicUrl) return `${publicUrl}/api/auth/sso/callback`;
+  const server = config.app.server || {};
+  const proto = (server.trustProxy && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim())
+    || (server.secureCookies ? 'https' : 'http');
+  const host = (server.trustProxy && String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()) || req.headers.host;
+  return `${proto}://${host}/api/auth/sso/callback`;
+}
+
+async function usedBefore(db, user) {
+  if (user.passwordHash || user.ssoSubject) return true;
+  return typeof db.listPasskeys === 'function' && (await db.listPasskeys(user.id)).length > 0;
+}
+
+function register(route, { db, auth, config, settings, secondStep, access, secureCookies, network = null, mail = null, signIns = null, protectedHolds = null }) {
+  const note = (req, user, outcome) => signIns && signIns.record(req, user, { method: 'sso', ...outcome });
+  const secureNow = () => Boolean(secureCookies ? secureCookies() : config.app.server.secureCookies);
+  const ipOf = (req) => clientIp(req, Boolean((config.app.server || {}).trustProxy));
+  const audit = (user, req, entry) => settings.audit({ ...entry, by: user.id, byName: user.name, ip: ipOf(req) });
+  const proof = createProof({ db, auth, mail, audit, access });
+  const pending = createPendingStarts({ ttlMs: PENDING_MS });
+
+  const setStateCookie = (res, value, maxAge) =>
+    appendCookie(res, authCookie(COOKIE, value, { maxAge, secure: secureNow(), path: '/api/auth/sso' }));
+
+  async function providerNow() {
+    const issuer = oidc.issuerFor(ssoOf(settings));
+    try {
+      return await oidc.discover(issuer, { local: !isLive(settings) });
+    } catch (err) {
+      console.warn(`[sso] cannot read provider settings: ${err.message}`);
+      noteHealth(issuer, false, err.message); // the button is hidden until the provider answers again
+      return null;
+    }
+  }
+
+  function startAt(doc, req, res, linkFor = null) {
+    const sso = ssoOf(settings);
+    const state = oidc.randomToken();
+    const nonce = oidc.randomToken();
+    const verifier = oidc.randomToken(48);
+    const redirectUri = redirectUriFor(req, settings, config);
+    const wait = pending.add(state, { nonce, verifier, redirectUri, linkFor }, addressSlot(ipOf(req), network));
+    if (wait) throw new RateLimited('too_many_attempts', wait);
+    setStateCookie(res, state, PENDING_MS / 1000);
+
+    const url = new URL(doc.authorization_endpoint);
+    url.search = new URLSearchParams({
+      response_type: 'code',
+      client_id: sso.clientId,
+      redirect_uri: redirectUri,
+      scope: sso.scopes || 'openid email profile',
+      state,
+      nonce,
+      code_challenge: oidc.pkceChallenge(verifier),
+      code_challenge_method: 'S256',
+      ...(sso.provider === 'microsoft' || sso.provider === 'google' ? { prompt: 'select_account' } : {}),
+    }).toString();
+    return url.toString();
+  }
+
+  route('GET', '/api/auth/sso', async ({ req, res }) => {
+    if (!isSsoReady(settings)) return redirect(res, '/login?sso=off');
+    const doc = await providerNow();
+    return redirect(res, doc ? startAt(doc, req, res) : '/login?sso=failed');
+  }, { feature: 'sso', public: true });
+
+  route('POST', '/api/auth/sso/link', async ({ req, res, user, body }) => {
+    if (!isSsoReady(settings)) throw new HttpError(404, 'not_available');
+    if (user.ssoSubject) throw new HttpError(409, 'university_account_linked');
+    await proof.prove(req, user, body);
+    const doc = await providerNow();
+    if (!doc) throw new HttpError(503, 'university_sign_in_down');
+    return { url: startAt(doc, req, res, user.id) };
+  }, { feature: 'sso' });
+
+  route('GET', '/api/auth/sso/callback', async ({ req, res, query, user: signedIn }) => {
+    const fail = (code) => {
+      setStateCookie(res, '', 0);
+      return redirect(res, `/login?sso=${code}`);
+    };
+    if (!isSsoReady(settings)) return fail('off');
+
+    const state = query.get('state') || '';
+    const entry = state ? pending.take(state) : null;
+    if (query.get('error')) return fail(query.get('error') === 'access_denied' ? 'cancelled' : 'failed');
+    const cookieState = readAuthCookie(req, COOKIE, secureNow());
+    if (!entry || !cookieState || cookieState !== state) return fail('expired');
+    const owner = signedIn && entry.linkFor === signedIn.id ? signedIn : null;
+    const code = query.get('code');
+    if (!code || code.length > 4096) return fail('failed');
+
+    const sso = ssoOf(settings);
+    let claims;
+    try {
+      const local = !isLive(settings);
+      const doc = await oidc.discover(oidc.issuerFor(sso), { local });
+      const tokens = await oidc.exchangeCode({
+        local,
+        tokenEndpoint: doc.token_endpoint,
+        code,
+        redirectUri: entry.redirectUri,
+        clientId: sso.clientId,
+        clientSecret: settings.secret(SECRET_NAME),
+        verifier: entry.verifier,
+      });
+      if (typeof tokens.id_token !== 'string') throw new oidc.OidcError('bad_response', 'No ID token in the answer');
+      claims = await oidc.verifyIdToken(tokens.id_token, {
+        jwksUri: doc.jwks_uri,
+        issuer: doc.issuer,
+        clientId: sso.clientId,
+        nonce: entry.nonce,
+        local,
+      });
+    } catch (err) {
+      console.warn(`[sso] sign-in refused: ${logText(`${err.code || ''} ${err.message}`)}`);
+      return fail('failed');
+    }
+
+    const email = trustedEmail(sso, claims);
+    const domains = Array.isArray(sso.allowedDomains) ? sso.allowedDomains : [];
+    // An address is needed (to match by, or for the allowed domains) but the provider does not vouch for it.
+    const offered = [claims.email, claims.preferred_username, claims.upn].some((v) => typeof v === 'string' && v.trim());
+    if (!email && offered && (sso.matchBy !== 'studentId' || domains.length)) {
+      console.warn('[sso] sign-in refused: the provider does not vouch for the email address (not verified, or a guest account)');
+      return fail('failed');
+    }
+    // Exactly one "@": "x@uni.ac.th@evil.com" must not pass as an address at uni.ac.th.
+    const at = email.split('@');
+    if (domains.length && (at.length !== 2 || !at[0] || !domains.includes(at[1]))) return fail('domain_not_allowed');
+
+    const studentId = sso.studentIdClaim ? String(claims[sso.studentIdClaim] || '').trim() : '';
+    // findUserByLogin matches a student number OR an email, so each kind of match only accepts its own
+    // shape: a user name with no "@" sent as the email must not open the account with that student number.
+    const lookup = sso.matchBy === 'studentId'
+      ? (studentId.includes('@') ? '' : studentId)
+      : (email.includes('@') ? email : '');
+    const subject = ssoSubjectOf(sso, claims);
+    if (!subject || subject.length > 1000) {
+      console.warn('[sso] sign-in refused: the token names no person (sub)');
+      return fail('failed');
+    }
+    if (typeof db.findUserBySsoSubject !== 'function' || typeof db.updateUser !== 'function') {
+      console.warn('[sso] sign-in refused: the database adapter cannot remember university accounts (findUserBySsoSubject, updateUser)');
+      return fail('failed');
+    }
+
+    // Someone who signed in before: their account, whatever their email or student number is now.
+    let user = await db.findUserBySsoSubject(subject);
+    if (!user && !lookup) return fail('no_account');
+    if (!user) user = await db.findUserByLogin(lookup);
+    if (user && user.ssoSubject !== subject) {
+      if (user.active === false) {
+        note(req, user, { ok: false, reason: 'account_disabled' });
+        return fail('account_disabled');
+      }
+      const why = linkProblem(user, subject, owner, sso.matchBy === 'studentId' ? 'studentId' : 'email',
+        (u) => access.holdsRole(u, 'student') && access.heldPermissions({ ...u, active: true }).every((p) => p === 'requests.own'),
+        access.holdsPrivileged);
+      if (why) {
+        settings.audit({ action: 'sso_account_conflict', userId: user.id, why });
+        note(req, user, { ok: false, reason: 'account_conflict' });
+        return fail(why === 'privileged_account' ? 'privileged_account' : 'account_conflict');
+      }
+      if (protectedHolds && !(owner && owner.id === user.id) && (await usedBefore(db, user))) {
+        await protectedHolds.hold(user.id, { reason: 'sso_linked', by: null, before: user });
+      }
+      try {
+        const found = user;
+        user = await serial(db, async () => {
+          const linked = (await db.updateUser(found.id, { ssoSubject: subject })) || found;
+          forgetResetLinks(settings, found.id);
+          return linked;
+        });
+      } catch (err) {
+        if (!(err instanceof ConflictError) && err.code !== 'SCX_CONFLICT') throw err;
+        return fail('account_conflict');
+      }
+    }
+    if (!user) return fail('no_account');
+    if (user.active === false) {
+      note(req, user, { ok: false, reason: 'account_disabled' });
+      return fail('account_disabled');
+    }
+
+    setStateCookie(res, '', 0);
+    // Two-step sign-in on: ask for the code too, unless the university's own sign-in is trusted for it.
+    const tf = (config.app.security || {}).twoFactor || {};
+    if (user.twoFactor && user.twoFactor.enabled && tf.trustSso !== true) {
+      secondStep.begin(res, user);
+      return redirect(res, '/login?step=2fa');
+    }
+    await auth.startSession(res, user, req);
+    note(req, user, { ok: true });
+    return redirect(res, access.homePath(user)); // each role's own start page
+  }, { feature: 'sso', public: true });
+}
+
+module.exports = { register, isSsoReady, isSsoConfigured, isSsoUsable, forgetSsoHealth, testConnection, redirectUriFor, ssoSubjectOf, trustedEmail, linkProblem, SECRET_NAME };

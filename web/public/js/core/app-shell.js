@@ -1,0 +1,44 @@
+export const APP_PAGES = ['/login', '/forgot', '/reset', '/invite', '/verify', '/home', '/hub', '/request', '/status', '/profile', '/sign-ins', '/console', '/staff', '/sign', '/teacher', '/inbox', '/academics', '/teaching-timetables', '/class-timetable', '/certificates', '/record', '/grade-entry', '/grade-office', '/grades', '/registration', '/registration-office', '/exam-office', '/assistance', '/absences', '/graduation', '/standing', '/competency', '/class-lists', '/credit-transfer', '/thesis', '/integrity', '/attendance', '/attend', '/assignments', '/evaluation', '/evaluation-office', '/advisor', '/advisees', '/feedback-send', '/feedback-office', '/issues', '/issues-office', '/bookings', '/bookings-office', '/fees', '/fees-office', '/scholarships', '/scholarships-office', '/activities', '/activities-office', '/internships', '/internships-office', '/intern-evaluate', '/privacy', '/access-log', '/announcements', '/calendar-links', '/data-quality', '/system-health', '/dashboard', '/privacy-office', '/stats-export', '/integrations', '/backups', '/admissions-office'];
+
+export const inApp = /\bScholaryxApp\/\d/.test(navigator.userAgent) || document.documentElement.hasAttribute('data-app');
+
+export const appHeaders = () => (inApp ? { 'X-Scholaryx-App': '1' } : {});
+
+export function opensInApp(href) {
+  let url;
+  try {
+    url = new URL(href, location.href);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;
+  if (url.origin !== location.origin) return false;
+  const path = url.pathname;
+  return APP_PAGES.includes(path) || path.startsWith('/api/') || /\/[^/]+\.[a-z0-9]{1,8}$/i.test(path);
+}
+
+export function openOutside(href) {
+  const url = new URL(href, location.href).href;
+  const cap = window.Capacitor;
+  const plugins = (cap && cap.PluginHeaders) || [];
+  if (cap && typeof cap.nativePromise === 'function' && plugins.some((p) => p && p.name === 'AppLauncher')) {
+    return cap.nativePromise('AppLauncher', 'openUrl', { url }).catch(() => window.open(url, '_blank', 'noopener'));
+  }
+  window.open(url, '_blank', 'noopener');
+  return Promise.resolve();
+}
+
+let ready = false;
+
+export function setUpApp() {
+  if (!inApp || ready) return;
+  ready = true;
+  document.documentElement.setAttribute('data-app', '');
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0) return;
+    const link = e.target.closest && e.target.closest('a[href]');
+    if (!link || link.hasAttribute('download') || opensInApp(link.href)) return;
+    e.preventDefault();
+    openOutside(link.href);
+  });
+}

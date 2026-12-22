@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Scholaryx</title>
+  <link rel="stylesheet" href="offline.css">
+</head>
+<body>
+  <!-- Shown when the server cannot be reached (capacitor.config.json → server.errorPath). -->
+  <main class="box">
+    <img src="logo.svg" alt="" width="96" height="96">
+    <h1>Can't reach the system</h1>
+    <p>Check your internet connection and try again.</p>
+    <p lang="th">เชื่อมต่อระบบไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ต แล้วลองใหม่อีกครั้ง</p>
+    <button class="btn" type="button" id="retry">Try again · <span lang="th">ลองอีกครั้ง</span></button>
+  </main>
+  <script src="server-address.js"></script>
+  <script src="offline.js"></script>
+</body>
+</html>

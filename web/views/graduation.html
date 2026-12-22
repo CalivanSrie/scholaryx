@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/card.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/case-timeline.css">
+  <link rel="stylesheet" href="/css/components/table.css">
+  <link rel="stylesheet" href="/css/pages/staff.css">
+  <link rel="stylesheet" href="/css/pages/inbox.css">
+  <link rel="stylesheet" href="/css/pages/grade-staff.css">
+  <link rel="stylesheet" href="/css/pages/graduation.css">
+  <script type="module" src="/js/core/lazy.js?page=graduation"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="graduation.pageTitle"></h1>
+            <span></span>
+          </div>
+          <div class="staff-tabs" id="gd-tabs" role="tablist" data-i18n-label="graduation.pageTitle" hidden>
+            <button type="button" role="tab" data-view="check" aria-selected="false" data-i18n="graduation.tab.check" hidden></button>
+            <button type="button" role="tab" data-view="applications" aria-selected="false" data-i18n="graduation.tab.applications" hidden></button>
+            <button type="button" role="tab" data-view="student" aria-selected="false" data-i18n="graduation.tab.student" hidden></button>
+            <button type="button" role="tab" data-view="rules" aria-selected="false" data-i18n="graduation.tab.rules" hidden></button>
+            <button type="button" role="tab" data-view="status" aria-selected="false" data-i18n="graduation.tab.status" hidden></button>
+          </div>
+        </div>
+      </header>
+
+      <div class="container gd-page">
+        <p class="gd-message" id="gd-message" role="status" hidden></p>
+        <p class="gd-links"><a class="btn btn--soft btn--sm" id="gd-standing-link" href="/standing" data-i18n="graduation.office.standing" hidden></a></p>
+        <section class="gd-view" id="gd-view-check" hidden></section>
+        <section class="gd-view" id="gd-view-applications" hidden></section>
+        <section class="gd-view" id="gd-view-student" hidden></section>
+        <section class="gd-view" id="gd-view-rules" hidden></section>
+        <section class="gd-view" id="gd-view-status" hidden></section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/card.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/import-panel.css">
+  <link rel="stylesheet" href="/css/components/table.css">
+  <link rel="stylesheet" href="/css/pages/staff.css">
+  <link rel="stylesheet" href="/css/pages/academics.css">
+  <script type="module" src="/js/core/lazy.js?page=academics"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" id="ac-title" data-i18n="academics.pageTitle"></h1>
+            <span></span>
+          </div>
+          <div class="staff-tabs" id="ac-tabs" role="tablist" data-i18n-label="academics.pageTitle" hidden>
+            <button type="button" role="tab" id="tab-mine" aria-controls="view-mine" data-view="mine" aria-selected="false" hidden></button>
+            <button type="button" role="tab" id="tab-terms" aria-controls="view-terms" data-view="terms" aria-selected="false" data-i18n="academics.tab.terms" hidden></button>
+            <button type="button" role="tab" id="tab-courses" aria-controls="view-courses" data-view="courses" aria-selected="false" data-i18n="academics.tab.courses" hidden></button>
+            <button type="button" role="tab" id="tab-curricula" aria-controls="view-curricula" data-view="curricula" aria-selected="false" data-i18n="academics.tab.curricula" hidden></button>
+            <button type="button" role="tab" id="tab-sections" aria-controls="view-sections" data-view="sections" aria-selected="false" data-i18n="academics.tab.sections" hidden></button>
+          </div>
+        </div>
+      </header>
+
+      <div class="container staff academics">
+        <section class="ac-view" id="view-mine" role="tabpanel" aria-labelledby="tab-mine" hidden></section>
+        <section class="ac-view" id="view-terms" role="tabpanel" aria-labelledby="tab-terms" hidden></section>
+        <section class="ac-view" id="view-courses" role="tabpanel" aria-labelledby="tab-courses" hidden></section>
+        <section class="ac-view" id="view-curricula" role="tabpanel" aria-labelledby="tab-curricula" hidden></section>
+        <section class="ac-view" id="view-sections" role="tabpanel" aria-labelledby="tab-sections" hidden></section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

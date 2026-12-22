@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/pages/data-quality.css">
+  <script type="module" src="/js/core/lazy.js?page=data-quality"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="quality.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container dq-page">
+        <p class="dq-message" id="dq-message" role="status" hidden></p>
+        <section class="dq-panel" aria-labelledby="dq-intro-title">
+          <h2 class="dq-title" id="dq-intro-title" data-i18n="quality.introTitle"></h2>
+          <p class="dq-hint" data-i18n="quality.intro"></p>
+          <div class="dq-row">
+            <div class="field">
+              <label class="field__label" for="dq-unit" data-i18n="quality.unit"></label>
+              <select class="field__input" id="dq-unit"></select>
+            </div>
+            <div class="dq-scan">
+              <p class="dq-hint" id="dq-scanned" aria-live="polite"></p>
+              <button type="button" class="btn btn--outline btn--sm" id="dq-scan" data-i18n="quality.scanNow"></button>
+            </div>
+          </div>
+        </section>
+        <div class="dq-groups" id="dq-groups" aria-live="polite"></div>
+        <section class="dq-panel" id="dq-detail" aria-labelledby="dq-detail-title" hidden>
+          <div class="dq-actions">
+            <button type="button" class="btn btn--outline btn--sm" id="dq-back" data-i18n="quality.back"></button>
+          </div>
+          <h2 class="dq-title" id="dq-detail-title" tabindex="-1"></h2>
+          <p class="dq-hint" id="dq-detail-meta"></p>
+          <label class="dq-check">
+            <input type="checkbox" id="dq-show-ignored">
+            <span data-i18n="quality.showIgnored"></span>
+          </label>
+          <ul class="dq-items" id="dq-items"></ul>
+          <div class="dq-actions" id="dq-pager"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

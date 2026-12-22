@@ -1,0 +1,80 @@
+/* Error pages (server/lib/error-page.js). One screen at any size or zoom (skill responsive-ui):
+   sizes in rem follow zoom, the card sits in the middle of the window, nothing scrolls sideways. */
+
+.err-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: clip;
+  background: var(--grad-hero);
+  background-color: var(--c-navy);
+  color: var(--c-on-dark);
+}
+.err {
+  flex: 1 0 auto;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: .875rem;
+  width: 100%;
+  max-width: max(40rem, 33vw);
+  margin-inline: auto;
+  padding: calc(env(safe-area-inset-top) + 2rem) 1.25rem 2rem;
+  text-align: center;
+}
+.err__brand { display: inline-flex; align-items: center; gap: .625rem; margin-bottom: .5rem; font-weight: 600; color: var(--c-on-dark-2); }
+.err__brand img { width: 3rem; height: 3rem; }
+.err__brand:hover { color: #fff; }
+.err__code {
+  font-family: var(--font-display);
+  font-size: clamp(4.5rem, 3rem + 6vmin, 8rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -.04em;
+  background: linear-gradient(135deg, #5EE0C8, #3FA2FF 50%, #7B5CFF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 .75rem 2rem rgb(70 150 255 / .35));
+}
+.err__title { font-size: clamp(1.5rem, 1.2rem + 1.2vmin, 2.25rem); font-weight: 700; line-height: 1.3; color: #fff; overflow-wrap: anywhere; }
+.err__text { max-width: 40ch; font-size: 1.0625rem; line-height: 1.7; color: var(--c-on-dark-2); overflow-wrap: anywhere; }
+.err__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; margin-top: .5rem; }
+.err__actions .btn { min-height: 3rem; padding-inline: 1.5rem; border-radius: 999rem; font-size: 1rem; white-space: normal; }
+.err__ref { margin-top: .5rem; font-size: .8125rem; color: var(--c-on-dark-2); opacity: .8; overflow-wrap: anywhere; }
+
+.err-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem 1rem;
+  padding: 1rem 1rem calc(env(safe-area-inset-bottom) + 1rem);
+  font-size: .8125rem;
+  color: var(--c-on-dark-2);
+}
+.err-foot strong { color: #fff; }
+.err-foot__lang { display: flex; gap: .25rem; }
+.err-foot__lang a { padding: .25rem .625rem; border-radius: 999rem; font-weight: 600; color: var(--c-on-dark-2); }
+.err-foot__lang a[aria-current] { background: rgb(255 255 255 / .14); color: #fff; }
+.err-page a:focus-visible { outline: .1875rem solid var(--c-focus); outline-offset: .125rem; }
+
+/* Very short windows (phone on its side, big zoom): tighter. */
+@media (max-height: 26em) {
+  .err { gap: .5rem; padding-block: 1rem; }
+  .err__brand { display: none; }
+  .err__code { font-size: 3.5rem; }
+  .err__title { font-size: 1.375rem; }
+  .err__text { font-size: .9375rem; }
+  .err__actions .btn { min-height: 2.5rem; }
+}
+@media (max-width: 59.99em) {
+  .err__ref, .err-foot { font-size: .875rem; }
+}
+@media (pointer: coarse) {
+  .err-foot__lang a { display: inline-flex; align-items: center; min-width: 2.75rem; min-height: 2.75rem; justify-content: center; }
+}
+@media (pointer: coarse) and (max-height: 26em) {
+  .err__actions .btn { min-height: 2.75rem; }
+}

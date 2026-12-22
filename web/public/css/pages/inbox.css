@@ -1,0 +1,44 @@
+.inbox { overflow-x: clip; }
+.inbox-bulk, .inbox-demo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--r-lg);
+  background: var(--c-surface);
+  box-shadow: var(--shadow-1);
+}
+.inbox-bulk[hidden], .inbox-demo[hidden], .inbox-more[hidden] { display: none; }
+.inbox-demo p { flex: 1 1 16rem; min-width: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.inbox-more { display: flex; justify-content: center; }
+.inbox .job__head { grid-template-columns: auto minmax(0, 1fr) auto; }
+.inbox .job__pick:empty { display: none; }
+.inbox .job__head:has(.job__pick:empty) { grid-template-columns: minmax(0, 1fr) auto; }
+
+.sheet--case { max-width: min(46rem, 100%); max-height: min(92dvh, 100%); overflow-y: auto; }
+.case-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.75rem; align-items: start; }
+.case-head__main { display: grid; gap: 0.375rem; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
+.case-facts { display: grid; gap: 0; border: 1px solid var(--c-line); border-radius: var(--r-md); overflow: hidden; }
+.case-facts__row {
+  display: grid;
+  grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--c-line);
+  font-size: var(--fs-sm);
+}
+.case-facts__row:last-child { border-bottom: 0; }
+.case-facts dt { color: var(--c-text-2); overflow-wrap: anywhere; }
+.case-facts dd { font-weight: 500; overflow-wrap: anywhere; white-space: pre-wrap; }
+.case-decide { display: grid; gap: 0.625rem; padding-top: 0.75rem; border-top: 1px solid var(--c-line); }
+.case-decide__title { font-size: var(--fs-md); font-weight: 600; }
+.case-decide__note { padding: 0.5rem 0.75rem; border-radius: var(--r-sm); background: var(--c-info-bg); color: var(--c-primary-strong); font-size: var(--fs-sm); }
+
+@media (max-width: 30em) {
+  .case-facts__row { grid-template-columns: minmax(0, 1fr); gap: 0.125rem; }
+}
+@media (min-width: 60em) {
+  .sheet--case { margin: auto; border-radius: var(--r-xl); }
+}

@@ -1,0 +1,83 @@
+/* Staff back office */
+
+.staff { display: grid; gap: 1rem; padding-top: 1.125rem; }
+.staff-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; }
+
+select.field__input { appearance: auto; }
+
+/* One student request */
+.job {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: var(--r-lg);
+  background: var(--c-surface);
+  box-shadow: var(--shadow-1);
+}
+.job__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.25rem 0.75rem; align-items: start; }
+.job__main { display: grid; gap: 0.125rem; min-width: 0; overflow-wrap: anywhere; }
+.job__pick { display: grid; place-items: center; min-width: 1.5rem; min-height: 1.5rem; }
+.job__pick input { width: 1.25rem; height: 1.25rem; }
+@media (pointer: coarse) {
+  .job__pick { min-width: 2.75rem; min-height: 2.75rem; }
+}
+.job__badges { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.25rem; }
+.job__badges:empty { display: none; }
+.job--late { box-shadow: var(--shadow-1), inset 0.25rem 0 0 var(--c-warn); }
+.job .btn--soft .msg-count { margin-left: 0.375rem; }
+.job__title { font-weight: 600; line-height: 1.35; }
+.job__who { font-size: var(--fs-sm); color: var(--c-text-2); }
+.job__meta { font-size: var(--fs-xs); color: var(--c-text-3); }
+
+.job__work { display: grid; gap: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--c-line); }
+.job__work[hidden] { display: none; }
+.job__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.staff-scope { margin-top: 0.375rem; text-align: center; font-size: var(--fs-sm); color: var(--c-on-dark-2); }
+.job__own {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.625rem 0.75rem; border-radius: var(--r-md);
+  background: var(--c-info-bg); color: var(--c-primary-strong); font-size: var(--fs-sm);
+}
+
+/* Which teachers a document needs */
+.needs { display: grid; gap: 0.375rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+.row-card__needs { color: var(--c-primary-strong); }
+
+/* Cancelled requests; list tools (sort, mine only, export); doing one thing to several requests */
+.req-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem 1rem; }
+.req-tools__sort { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; max-width: 100%; font-size: var(--fs-sm); }
+.req-tools__sort .field__input { width: auto; max-width: 100%; min-width: 0; min-height: 2.5rem; padding-block: 0; }
+.req-tools__export { margin-left: auto; }
+.bulk {
+  position: sticky; top: 0.5rem; z-index: 5;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+  padding: 0.625rem 0.75rem; border-radius: var(--r-md);
+  background: var(--c-navy); color: #fff; box-shadow: var(--shadow-2);
+}
+.bulk__count { font-weight: 600; margin-right: auto; }
+.bulk .btn--outline { background: transparent; color: #fff; border-color: rgb(255 255 255 / .4); }
+@media (max-width: 40em) { .req-tools__export { margin-left: 0; } }
+
+/* Questions of an online form (components/field-builder.js) */
+.fb-wrap { display: grid; gap: 0.625rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+.fb { display: grid; gap: 0.625rem; }
+.fb > .btn { justify-self: start; }
+.fb__list { display: grid; gap: 0.625rem; counter-reset: q; }
+.fb__row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.625rem;
+  padding: 0.75rem; border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface-2);
+  counter-increment: q;
+}
+.fb__row::before { content: counter(q) "."; grid-column: 1; grid-row: 1; align-self: center; font-weight: 700; color: var(--c-text-3); font-size: var(--fs-sm); }
+.fb__grid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0.625rem; align-items: end; }
+.fb__req { min-height: 2.75rem; }
+.fb__options { grid-column: 1 / -1; }
+.fb__tools { grid-column: 2; grid-row: 1; display: flex; gap: 0.25rem; }
+.icon-btn--light { color: var(--c-text-2); }
+.icon-btn--light:hover { background: var(--c-info-bg); color: var(--c-primary-strong); }
+.icon--flip { transform: rotate(180deg); }
+.fb__list:empty { display: none; }
+@media (pointer: coarse) {
+  .req-tools__sort .field__input { min-height: 3rem; }
+}

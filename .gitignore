@@ -1,0 +1,53 @@
+# Scholaryx repository.
+# This file works as an allow-list: everything in this folder is ignored except the items named below.
+# That keeps the private folder (keys, secrets, sessions), local notes and other projects off GitHub.
+/*
+!/.gitignore
+!/.gitattributes
+!/.gitleaks.toml
+!/.github/
+!/.env.example
+!/README.md
+!/LICENSE
+!/NOTICE
+!/SECURITY.md
+!/CONTRIBUTING.md
+!/CHANGELOG.md
+!/THIRD_PARTY_LICENSES.md
+!/docs/
+!/web/
+!/app/
+
+# Never published, wherever they are
+.env
+.env.*
+!.env.example
+scholaryx-private/
+# Database backups (npm run db:backup): personal data, never on GitHub.
+scholaryx-backups/
+secrets.env
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ecdsa*
+id_ed25519*
+.npmrc
+*.enc
+*.dump
+*.bak
+*.sql.gz
+*.heapsnapshot
+_scratch/
+_*_history/
+node_modules/
+*.log
+*.tmp
+reports/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

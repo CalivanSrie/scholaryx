@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <title>Scholaryx</title>
+  <meta name="description" content="ระบบเอกสารและคำร้องออนไลน์ของมหาวิทยาลัย เข้าสู่ระบบเพื่อขอเอกสาร ยื่นคำร้อง และติดตามสถานะได้ในที่เดียว">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/pages/auth.css">
+  <link rel="stylesheet" href="/css/components/two-factor.css">
+  <link rel="stylesheet" href="/css/components/demo-try.css">
+  <script type="module" src="/js/core/lazy.js?page=login"></script>
+</head>
+<body class="auth-page">
+  <div class="lang-corner" id="lang-switch"></div>
+
+  <main class="auth">
+    <section class="auth__hero">
+      <a class="auth__home" href="/" data-site-home data-i18n-label="error.home"><img class="auth__logo" src="/assets/logo.svg" alt="" width="104" height="104" data-brand="logo"></a>
+      <h1 class="wordmark wordmark--xl" data-brand="wordmark">Scholaryx</h1>
+      <p class="auth__tagline" data-i18n="app.tagline"></p>
+      <p class="auth__institution" data-brand="institution"></p>
+    </section>
+
+    <section class="auth__panel">
+      <form method="post" class="auth__form" id="login-form" novalidate>
+        <h2 class="visually-hidden" data-i18n="login.pageTitle"></h2>
+
+        <div class="field">
+          <label class="field__label" for="identifier" data-i18n="login.identifier"></label>
+          <input class="field__input" id="identifier" name="identifier" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+        </div>
+
+        <div class="field field--with-action">
+          <label class="field__label" for="password" data-i18n="login.password"></label>
+          <input class="field__input" id="password" name="password" type="password" autocomplete="current-password" required>
+          <button class="field__action" type="button" id="toggle-password" data-i18n-label="login.showPassword">
+            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#eye"/></svg>
+          </button>
+        </div>
+
+        <p class="auth__forgot" id="forgot-row" hidden><a href="/forgot" data-i18n="login.forgot"></a></p>
+
+        <p class="form-error" id="login-error" role="alert" hidden></p>
+
+        <button class="btn btn--primary btn--lg btn--block" type="submit" id="login-submit" data-i18n="login.submit"></button>
+
+        <p class="divider" id="login-or" hidden><span data-i18n="login.or"></span></p>
+
+        <button class="alt-btn alt-btn--wide" type="button" id="btn-passkey" hidden>
+          <span class="alt-btn__icons" aria-hidden="true">
+            <svg class="icon"><use href="/assets/icons.svg#fingerprint"/></svg>
+            <svg class="icon"><use href="/assets/icons.svg#face-scan"/></svg>
+          </span>
+          <span id="passkey-label" data-i18n="login.passkey"></span>
+        </button>
+
+        <!-- Hidden until the admin has switched on and finished the university sign-in (Admin → University account);
+             login.js shows it only then. Off by default, so nothing half-set-up is ever offered. -->
+        <button class="alt-btn alt-btn--wide" type="button" id="btn-university" hidden>
+          <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#building"/></svg>
+          <span data-i18n="login.university"></span>
+        </button>
+
+        <section class="demo-try" id="demo-try" aria-labelledby="demo-try-title" hidden>
+          <h2 class="demo-try__title" id="demo-try-title" data-i18n="sitemode.try.title"></h2>
+          <p class="demo-try__hint" data-i18n="sitemode.try.hint"></p>
+          <div class="demo-try__buttons" id="demo-try-buttons"></div>
+        </section>
+      </form>
+    </section>
+    <div class="auth__links" data-web-only>
+      <p class="auth__forgot" id="privacy-notice-link" hidden><a href="/privacy-notice" data-i18n="privacy.public.link"></a></p>
+      <p class="auth__forgot auth__legal" id="legal-links" hidden><a href="/terms" data-i18n="legal.terms.link"></a><a href="/cookies" data-i18n="legal.cookies.link"></a></p>
+    </div>
+    <p class="auth__powered">Scholaryx · Powered by <strong>ArkadianHaus</strong></p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,89 @@
+.admin[data-view="dirsync"] > [data-group="dirsync"] { display: grid !important; }
+.admin > #dirsync[hidden] { display: none !important; }
+
+.dirsync { gap: 1.25rem; min-width: 0; }
+.dirsync__form { display: grid; gap: 1.25rem; min-width: 0; }
+.dirsync__group {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 1rem max(1rem, 1.2vw);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+}
+.dirsync__legend { padding: 0 0.25rem; font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
+.dirsync__choices { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+.dirsync__choice, .dirsync__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.dirsync__choice input, .dirsync__check input { width: 1.125rem; height: 1.125rem; margin: 0; flex: none; accent-color: var(--c-primary); }
+.dirsync__fields, .dirsync__numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0.75rem max(1rem, 1.2vw);
+  min-width: 0;
+}
+.dirsync__fields[hidden] { display: none; }
+.dirsync__fields .field, .dirsync__numbers .field { min-width: 0; }
+.dirsync__wide { grid-column: 1 / -1; }
+.dirsync__key { min-height: 7rem; padding-block: 0.75rem; font-family: ui-monospace, monospace; font-size: var(--fs-sm); resize: vertical; }
+
+.dirsync__mappings { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.dirsync__mapping {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: end;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+  min-width: 0;
+}
+.dirsync__mapping .field { min-width: 0; }
+.dirsync__remove { justify-self: start; }
+.dirsync__actions { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; }
+
+.dirsync__run { display: grid; gap: 0.75rem; min-width: 0; padding-top: 1rem; border-top: 1px solid var(--c-line); }
+.dirsync__status { font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.dirsync__preview { display: grid; gap: 0.75rem; min-width: 0; }
+.dirsync__preview:empty { display: none; }
+.dirsync__counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dirsync__count {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  min-width: 0;
+}
+.dirsync__count strong { font-size: var(--fs-lg); }
+.dirsync__count span { font-size: var(--fs-xs); color: var(--c-text-2); overflow-wrap: anywhere; }
+.dirsync__count--deactivate strong { color: var(--c-danger); }
+.dirsync__count--conflicts strong { color: var(--c-warn-text); }
+.dirsync__held {
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--r-md);
+  background: var(--c-warn-bg);
+  color: var(--c-warn-text);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.dirsync__list { min-width: 0; border: 1px solid var(--c-line); border-radius: var(--r-md); }
+.dirsync__list summary { min-height: 2.75rem; display: flex; align-items: center; padding: 0 0.875rem; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.dirsync__list ul { display: grid; gap: 0.25rem; margin: 0; padding: 0 0.875rem 0.75rem 1.75rem; font-size: var(--fs-sm); max-height: 24rem; overflow-y: auto; }
+.dirsync__list li { overflow-wrap: anywhere; }

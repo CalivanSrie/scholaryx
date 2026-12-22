@@ -1,0 +1,15 @@
+{
+  "_readme": "Defaults that come with each update: leave this file as it is. Choose the database with SCX_DB_ADAPTER in .env, or in config/database.json of the private folder: json (built in, for trying it out), postgres (run `npm ci` first), or a path to your own adapter file such as ./adapters/my-university.js. SCX_DB_ADAPTER wins over 'adapter'. Put passwords in SCX_DB_URL, never in a config file. See server/db/CONTRACT.md.",
+  "adapter": "json",
+  "json": {
+    "file": "data/db.json",
+    "seed": "data/seed.json"
+  },
+  "postgres": {
+    "connectionString": "",
+    "ssl": true,
+    "sslRejectUnauthorized": true,
+    "poolSize": 10
+  },
+  "custom": {}
+}

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/pages/bookings.css">
+  <script type="module" src="/js/core/lazy.js?page=bookings"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="bookings.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container bk-page">
+        <p class="bk-message" id="bk-message" role="status" hidden></p>
+        <section class="bk-panel" id="bk-finder" aria-labelledby="bk-finder-title">
+          <h2 class="bk-title" id="bk-finder-title" data-i18n="bookings.findTitle"></h2>
+          <form class="bk-bar" id="bk-search" role="search">
+            <div class="field">
+              <label class="field__label" for="bk-kind" data-i18n="bookings.kind"></label>
+              <select class="field__input" id="bk-kind">
+                <option value="" data-i18n="bookings.kindAll"></option>
+                <option value="room" data-i18n="bookings.kind.room"></option>
+                <option value="equipment" data-i18n="bookings.kind.equipment"></option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field__label" for="bk-q" data-i18n="bookings.search"></label>
+              <input class="field__input" id="bk-q" type="search" maxlength="60" autocomplete="off">
+            </div>
+            <button type="submit" class="btn btn--primary" data-i18n="bookings.searchButton"></button>
+          </form>
+          <ul class="bk-results" id="bk-results"></ul>
+          <div class="bk-actions" id="bk-results-pager"></div>
+        </section>
+        <section class="bk-panel" id="bk-pick" aria-labelledby="bk-pick-title" hidden>
+          <h2 class="bk-title" id="bk-pick-title"></h2>
+          <dl class="bk-facts" id="bk-pick-facts"></dl>
+          <div class="bk-actions" id="bk-week-nav"></div>
+          <div id="bk-grid"></div>
+          <form class="bk-form" id="bk-form" novalidate></form>
+        </section>
+        <section class="bk-panel" id="bk-mine" aria-labelledby="bk-mine-title">
+          <h2 class="bk-title" id="bk-mine-title" data-i18n="bookings.mineTitle"></h2>
+          <div class="bk-bar">
+            <div class="field">
+              <label class="field__label" for="bk-mine-status" data-i18n="bookings.show"></label>
+              <select class="field__input" id="bk-mine-status">
+                <option value="upcoming" data-i18n="bookings.mine.upcoming"></option>
+                <option value="past" data-i18n="bookings.mine.past"></option>
+                <option value="all" data-i18n="bookings.mine.all"></option>
+              </select>
+            </div>
+          </div>
+          <div id="bk-mine-one"></div>
+          <ul class="bk-list" id="bk-mine-list"></ul>
+          <div class="bk-actions" id="bk-mine-pager"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

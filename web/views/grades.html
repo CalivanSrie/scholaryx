@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/card.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/doc-list.css">
+  <link rel="stylesheet" href="/css/pages/staff.css">
+  <link rel="stylesheet" href="/css/pages/grades.css">
+  <script type="module" src="/js/core/lazy.js?page=grades"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="gradepage.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container gp-page">
+        <p class="gp-message" id="gp-message" role="status" hidden></p>
+
+        <div class="gp-lock" id="gp-lock" role="note" hidden>
+          <p class="gp-lock__text" data-i18n="gradepage.lock.text"></p>
+          <a class="gp-lock__link" id="gp-lock-link" hidden></a>
+        </div>
+
+        <section class="gp-card gp-overview" id="gp-overview" aria-labelledby="gp-overview-title" hidden>
+          <h2 class="gp-card__title" id="gp-overview-title" data-i18n="gradepage.overview.title"></h2>
+          <dl class="gp-tiles" id="gp-tiles"></dl>
+          <p class="gp-note" id="gp-asof" hidden></p>
+        </section>
+
+        <section class="gp-card" id="gp-trend" aria-labelledby="gp-trend-title" hidden>
+          <h2 class="gp-card__title" id="gp-trend-title" data-i18n="gradepage.trend.title"></h2>
+          <ul class="gp-legend" id="gp-trend-legend"></ul>
+          <div class="gp-chart" id="gp-chart"></div>
+        </section>
+
+        <section class="gp-terms" id="gp-terms" aria-labelledby="gp-terms-title" hidden>
+          <h2 class="gp-section-title" id="gp-terms-title" data-i18n="gradepage.terms.title"></h2>
+          <div class="gp-terms__list" id="gp-terms-list"></div>
+        </section>
+
+        <section class="gp-card" id="gp-scores" aria-labelledby="gp-scores-title" hidden>
+          <h2 class="gp-card__title" id="gp-scores-title" data-i18n="gradepage.scores.title"></h2>
+          <p class="gp-note" data-i18n="gradepage.scores.intro"></p>
+          <div class="gp-scores__list" id="gp-scores-list"></div>
+        </section>
+
+        <section class="gp-card" id="gp-whatif" aria-labelledby="gp-whatif-title" hidden>
+          <h2 class="gp-card__title" id="gp-whatif-title" data-i18n="gradepage.whatif.title"></h2>
+          <p class="gp-note" data-i18n="gradepage.whatif.intro"></p>
+          <div class="gp-whatif__tools" id="gp-whatif-tools"></div>
+          <div class="gp-whatif__list" id="gp-whatif-list"></div>
+          <div class="gp-whatif__result" id="gp-whatif-result" aria-live="polite"></div>
+        </section>
+
+        <section class="gp-card" id="gp-target" aria-labelledby="gp-target-title" hidden>
+          <h2 class="gp-card__title" id="gp-target-title" data-i18n="gradepage.target.title"></h2>
+          <p class="gp-note" data-i18n="gradepage.target.intro"></p>
+          <form class="gp-target__form" id="gp-target-form" novalidate>
+            <div class="field">
+              <label class="field__label" for="gp-target-remaining" data-i18n="gradepage.target.remaining"></label>
+              <input class="field__input" id="gp-target-remaining" type="number" inputmode="decimal" min="0.5" max="400" step="0.5" required>
+            </div>
+            <div class="field">
+              <label class="field__label" for="gp-target-gpax" data-i18n="gradepage.target.gpax"></label>
+              <input class="field__input" id="gp-target-gpax" type="number" inputmode="decimal" min="0" step="0.01" required>
+            </div>
+            <button type="submit" class="btn btn--primary gp-target__go" data-i18n="gradepage.target.calculate"></button>
+          </form>
+          <div class="gp-target__result" id="gp-target-result" aria-live="polite"></div>
+        </section>
+
+        <section class="gp-card" id="gp-transcript" aria-labelledby="gp-transcript-title" hidden>
+          <h2 class="gp-card__title" id="gp-transcript-title" data-i18n="gradepage.transcript.title"></h2>
+          <div class="field gp-transcript__lang" id="gp-transcript-lang-box">
+            <label class="field__label" for="gp-transcript-lang" data-i18n="gradepage.transcript.lang"></label>
+            <select class="field__input" id="gp-transcript-lang"></select>
+          </div>
+          <div class="gp-transcript__options">
+            <div class="gp-transcript__option">
+              <h3 class="gp-transcript__name" data-i18n="gradepage.transcript.unofficial"></h3>
+              <p class="gp-note" data-i18n="gradepage.transcript.unofficialIntro"></p>
+              <button type="button" class="btn btn--outline" id="gp-unofficial" data-i18n="gradepage.transcript.download"></button>
+            </div>
+            <div class="gp-transcript__option">
+              <h3 class="gp-transcript__name" data-i18n="gradepage.transcript.official"></h3>
+              <p class="gp-note" data-i18n="gradepage.transcript.officialIntro"></p>
+              <p class="gp-note gp-note--warn" id="gp-official-locked" data-i18n="gradepage.transcript.lockedNote" hidden></p>
+              <button type="button" class="btn btn--primary" id="gp-official" data-i18n="gradepage.transcript.request"></button>
+              <p class="gp-note" id="gp-official-sent" role="status" hidden></p>
+            </div>
+          </div>
+          <ul class="doc-list gp-transcript__docs" id="gp-transcript-docs" hidden></ul>
+        </section>
+
+        <details class="gp-card gp-views" id="gp-views" hidden>
+          <summary class="gp-views__summary" data-i18n="gradepage.views.title"></summary>
+          <p class="gp-note" data-i18n="gradepage.views.intro"></p>
+          <ul class="gp-views__list" id="gp-views-list"></ul>
+        </details>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

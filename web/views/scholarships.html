@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/pages/scholarships.css">
+  <script type="module" src="/js/core/lazy.js?page=scholarships"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="scholarships.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container sch-page">
+        <p class="sch-message" id="sch-message" role="status" hidden></p>
+        <section class="sch-panel" id="sch-calls" aria-labelledby="sch-calls-title">
+          <h2 class="sch-title" id="sch-calls-title" data-i18n="scholarships.callsTitle"></h2>
+          <form class="sch-bar" id="sch-search" role="search">
+            <div class="field">
+              <label class="field__label" for="sch-q" data-i18n="scholarships.search"></label>
+              <input class="field__input" id="sch-q" type="search" maxlength="60" autocomplete="off">
+            </div>
+            <button type="submit" class="btn btn--primary" data-i18n="scholarships.searchButton"></button>
+          </form>
+          <ul class="sch-cards" id="sch-call-list"></ul>
+          <div class="sch-actions" id="sch-call-pager"></div>
+        </section>
+        <section class="sch-panel" id="sch-detail" aria-labelledby="sch-detail-title" hidden>
+          <h2 class="sch-title" id="sch-detail-title"></h2>
+          <div id="sch-detail-body"></div>
+        </section>
+        <section class="sch-panel" id="sch-mine" aria-labelledby="sch-mine-title">
+          <h2 class="sch-title" id="sch-mine-title" data-i18n="scholarships.mineTitle"></h2>
+          <ul class="sch-list" id="sch-mine-list"></ul>
+          <div class="sch-actions" id="sch-mine-pager"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

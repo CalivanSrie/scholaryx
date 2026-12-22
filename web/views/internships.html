@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/pages/internships.css">
+  <script type="module" src="/js/core/lazy.js?page=internships"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="internships.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container in-page">
+        <p class="in-message" id="in-message" role="status" hidden></p>
+        <section class="in-panel" id="in-mine" aria-labelledby="in-mine-title">
+          <h2 class="in-title" id="in-mine-title" data-i18n="internships.mineTitle"></h2>
+          <ul class="in-list" id="in-mine-list"></ul>
+          <div id="in-mine-pager"></div>
+        </section>
+        <section class="in-panel" id="in-detail" aria-live="polite" hidden></section>
+        <form class="in-panel in-form" id="in-form" novalidate hidden></form>
+        <section class="in-panel" id="in-find" aria-labelledby="in-find-title">
+          <h2 class="in-title" id="in-find-title" data-i18n="internships.findTitle"></h2>
+          <form class="in-bar" id="in-search" role="search">
+            <div class="field">
+              <label class="field__label" for="in-q" data-i18n="internships.search"></label>
+              <input class="field__input" id="in-q" type="search" maxlength="60" autocomplete="off">
+            </div>
+            <button type="submit" class="btn btn--primary" data-i18n="internships.searchButton"></button>
+          </form>
+          <ul class="in-list in-list--cards" id="in-find-list"></ul>
+          <div id="in-find-pager"></div>
+          <p class="in-hint" data-i18n="internships.ownHint"></p>
+          <div class="in-actions"><button type="button" class="btn btn--outline" id="in-own" data-i18n="internships.applyOwn"></button></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

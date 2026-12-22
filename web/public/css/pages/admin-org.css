@@ -1,0 +1,32 @@
+.org-tree { min-width: 0; }
+.org-tree__list { display: grid; gap: 0.5rem; min-width: 0; }
+.org-tree__list .org-tree__list { margin-top: 0.5rem; padding-left: max(0.75rem, 1.5vw); border-left: 0.125rem solid var(--c-line); }
+.org-tree__item { min-width: 0; }
+
+.org-row {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+}
+@media (min-width: 45em) { .org-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } }
+.org-row--off { background: var(--c-surface-2); }
+.org-row--off .org-row__name { color: var(--c-text-2); }
+.org-row__main { min-width: 0; }
+.org-row__name { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; font-weight: 600; overflow-wrap: anywhere; }
+.org-row__meta { margin-top: 0.125rem; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+
+.role-id { font-size: var(--fs-xs); color: var(--c-text-2); overflow-wrap: anywhere; }
+.perm-boxes { max-height: none; }
+.perm-note { color: var(--c-text-3); }
+
+.assign-list { display: grid; gap: 0.5rem; min-width: 0; margin-bottom: 0.5rem; }
+.assign-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; min-width: 0; }
+.assign-row select { min-width: 0; }
+.assign-row select:first-child { grid-column: 1 / -1; }
+@media (min-width: 40em) {
+  .assign-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; }
+  .assign-row select:first-child { grid-column: auto; }
+}

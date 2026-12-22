@@ -1,0 +1,27 @@
+.rg-page { display: grid; gap: 1rem; align-content: start; overflow-x: clip; min-width: 0; padding-block: 1rem 2rem; }
+.rg-card { display: grid; gap: 0.75rem; min-width: 0; padding: 1rem; background: var(--c-surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1); }
+.rg-card__title { font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; }
+.rg-sub { font-size: var(--fs-md, 1rem); font-weight: 600; }
+.rg-form, .rg-row { display: grid; gap: 0.75rem; min-width: 0; }
+.rg-row { padding: 0.75rem; border: 1px solid var(--c-line); border-radius: var(--r-md, 0.5rem); }
+.rg-row legend { font-size: var(--fs-sm); font-weight: 600; padding: 0 0.25rem; }
+.rg-rows { display: grid; gap: 0.75rem; }
+.rg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.rg-inline { display: grid; gap: 0.5rem; min-width: 12rem; }
+.rg-wrap { min-width: 0; }
+.rg-caption { text-align: start; font-weight: 600; padding-bottom: 0.5rem; }
+.rg-sort { font: inherit; font-weight: 600; color: var(--c-primary); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.rg-notice { padding: 0.75rem 1rem; border-radius: var(--r-md, 0.5rem); background: var(--c-info-bg); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rg-notice--bad { background: var(--c-danger-bg); color: var(--c-danger-text); }
+.rg-chip { color: var(--c-primary-strong); }
+.rg-muted { color: var(--c-text-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rg-text { overflow-wrap: anywhere; }
+.rg-list { display: grid; gap: 0.25rem; padding-inline-start: 1.25rem; list-style: disc; overflow-wrap: anywhere; }
+.rg-details { display: grid; gap: 0.75rem; padding: 0.75rem; border: 1px solid var(--c-line); border-radius: var(--r-md, 0.5rem); }
+.rg-details summary { cursor: pointer; font-weight: 600; }
+.rg-check { display: flex; align-items: center; gap: 0.5rem; font-size: var(--fs-sm); }
+.rg-tabs { flex-wrap: wrap; }
+@media (max-width: 36em) {
+  .rg-card { padding: 0.75rem; }
+  .rg-table th, .rg-table td { padding: 0.5rem; }
+}

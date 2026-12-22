@@ -1,0 +1,70 @@
+'use strict';
+
+/**
+ * The signed-in person's own account: change password.
+ * Needs the current password (also when an admin has just set a temporary one).
+ * After a change, every other session of this person is signed out, and "forgot password" links still out stop working.
+ */
+
+const { HttpError } = require('../lib/http');
+const { hashPassword, verifyPassword, passwordProblem } = require('../lib/password');
+const { createRateLimiter } = require('../lib/rate-limit');
+const { publicUser } = require('../lib/auth');
+const { forgetResetLinks } = require('./reset');
+const { createProof } = require('../lib/proof');
+
+function register(route, { db, auth, settings, mail = null, demoGuard = null }) {
+  const shownSessions = async (req, user) => {
+    const list = await auth.listSessions(req, user.id);
+    return demoGuard && demoGuard.isProtected(user) ? list.filter((s) => s.current) : list;
+  };
+  const proveItIsYou = createProof({ db, auth, mail, audit: (user, req, entry) => settings.audit({ ...entry, by: user.id, byName: user.name }) }).prove;
+  const wrongTries = createRateLimiter({ max: 5, windowMinutes: 15 });
+
+  route('POST', '/api/me/password', async ({ req, res, user, body }) => {
+    if (typeof db.updateUser !== 'function') throw new HttpError(404, 'not_available');
+    if (!user.passwordHash) throw new HttpError(409, 'no_password'); // signs in with the university account only
+    if (wrongTries.take(user.id)) throw new HttpError(429, 'too_many_attempts');
+
+    const current = typeof body.current === 'string' ? body.current.slice(0, 256) : '';
+    const next = typeof body.next === 'string' ? body.next : '';
+    if (!(await verifyPassword(current, user.passwordHash))) throw new HttpError(400, 'wrong_password');
+    wrongTries.reset(user.id);
+    const problem = passwordProblem(next, user) || (next === current ? 'same_as_before' : null);
+    if (problem) {
+      const err = new HttpError(400, 'weak_password');
+      err.detail = problem;
+      throw err;
+    }
+    const updated = await db.updateUser(user.id, { passwordHash: await hashPassword(next), mustChangePassword: false });
+    await auth.endAllSessions(user.id);
+    forgetResetLinks(settings, user.id);
+    await auth.startSession(res, updated, req);
+    settings.audit({ action: 'password_changed', name: user.studentId, by: user.id, byName: user.name });
+    return { user: publicUser(updated) };
+  }, { feature: 'accounts' });
+
+  // "Sign out on all other devices": ends every session, then starts a fresh one for this browser.
+  route('POST', '/api/me/sessions/end-others', async ({ req, res, user, body }) => {
+    await proveItIsYou(req, user, body);
+    await auth.endAllSessions(user.id);
+    await auth.startSession(res, user, req);
+    settings.audit({ action: 'signed_out_everywhere', name: user.studentId, by: user.id, byName: user.name });
+    return { ok: true };
+  }, { feature: 'accounts' });
+
+  // The devices where this person is signed in (a short label, when they started, last used).
+  route('GET', '/api/me/sessions', async ({ req, user }) => ({ sessions: await shownSessions(req, user) }), { feature: 'accounts' });
+
+  // Sign out one of them (for example a library computer). This device: use the sign-out button.
+  route('POST', '/api/me/sessions/:id/end', async ({ req, user, params }) => {
+    const mine = (await auth.listSessions(req, user.id)).find((s) => s.id === params.id);
+    if (!mine) throw new HttpError(404, 'not_found');
+    if (mine.current) throw new HttpError(409, 'current_session');
+    await auth.endSessionById(user.id, params.id);
+    settings.audit({ action: 'signed_out_device', name: `${user.studentId}: ${mine.device || '-'}`, by: user.id, byName: user.name });
+    return { sessions: await shownSessions(req, user) };
+  }, { feature: 'accounts' });
+}
+
+module.exports = { register };

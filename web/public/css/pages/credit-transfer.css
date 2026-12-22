@@ -1,0 +1,1 @@
+.credit-transfer .rg-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }

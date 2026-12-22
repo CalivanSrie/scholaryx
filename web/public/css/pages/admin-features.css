@@ -1,0 +1,43 @@
+.admin[data-view="systems"] > [data-group="systems"] { display: grid !important; }
+
+.systems__groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: max(1rem, 1.2vw);
+  align-items: start;
+}
+.systems__group { display: grid; gap: 0.5rem; min-width: 0; }
+.systems__group-title { font-size: var(--fs-md); font-weight: 600; color: var(--c-text-2); overflow-wrap: anywhere; }
+.systems__list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border: 1px solid var(--c-line); border-radius: var(--r-md); }
+.systems__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0.875rem;
+  min-width: 0;
+}
+.systems__row + .systems__row { border-top: 1px solid var(--c-line); }
+.systems__text { display: grid; gap: 0.25rem; min-width: 0; justify-items: start; }
+.systems__name { font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
+.systems__desc { font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.systems__row--off .systems__name { color: var(--c-text-2); }
+.systems__chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.125rem 0.625rem;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  background: var(--c-warn-bg);
+  color: var(--c-warn-text);
+  overflow-wrap: anywhere;
+}
+.systems__chip--core { background: var(--c-info-bg); color: var(--c-primary-strong); }
+.systems__chip--locked { background: var(--c-danger-bg); color: var(--c-danger-text); }
+.systems__switch input:disabled + .switch__track { opacity: 0.5; cursor: not-allowed; }
+.systems .save-bar { position: static; padding: 0; background: none; box-shadow: none; backdrop-filter: none; }
+.systems .save-bar--pending { position: sticky; padding: .75rem; background: rgb(255 255 255 / .92); box-shadow: var(--shadow-2); backdrop-filter: blur(8px); }
+@media (max-height: 26em) {
+  .systems .save-bar--pending { position: static; box-shadow: none; backdrop-filter: none; }
+}

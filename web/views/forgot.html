@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/pages/auth.css">
+  <script type="module" src="/js/core/lazy.js?page=forgot"></script>
+</head>
+<body class="auth-page">
+  <div class="lang-corner" id="lang-switch"></div>
+
+  <!-- /forgot asks for the account; /reset?token=… (the link in the email) sets the new password. -->
+  <main class="auth">
+    <section class="auth__hero">
+      <a class="auth__home" href="/" data-site-home data-i18n-label="error.home"><img class="auth__logo" src="/assets/logo.svg" alt="" width="104" height="104" data-brand="logo"></a>
+      <h1 class="wordmark wordmark--xl" data-brand="wordmark">Scholaryx</h1>
+      <p class="auth__institution" data-brand="institution"></p>
+    </section>
+
+    <section class="auth__panel">
+      <form method="post" class="auth__form" id="forgot-form" novalidate hidden>
+        <h2 class="auth__title" data-i18n="forgot.pageTitle"></h2>
+        <p class="auth__lead" data-i18n="forgot.intro"></p>
+        <div class="field">
+          <label class="field__label" for="identifier" data-i18n="login.identifier"></label>
+          <input class="field__input" id="identifier" name="identifier" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+        </div>
+        <div class="bot-check" id="bot-check" hidden></div>
+        <p class="form-error" id="forgot-error" role="alert" hidden></p>
+        <button class="btn btn--primary btn--lg btn--block" type="submit" id="forgot-submit" data-i18n="forgot.send"></button>
+        <p class="auth__done" id="forgot-done" role="status" hidden data-i18n="forgot.sent"></p>
+        <p class="auth__switch"><a href="/login" data-i18n="forgot.back"></a></p>
+      </form>
+
+      <form method="post" class="auth__form" id="reset-form" novalidate hidden>
+        <h2 class="auth__title" id="reset-title" data-i18n="forgot.resetTitle"></h2>
+        <p class="auth__lead" id="invite-lead" data-i18n="invite.intro" hidden></p>
+        <div class="field">
+          <label class="field__label" for="pw-new" data-i18n="password.new"></label>
+          <input class="field__input" id="pw-new" type="password" autocomplete="new-password" minlength="10" maxlength="256" required>
+          <p class="field__hint" data-i18n="password.hint"></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="pw-again" data-i18n="password.again"></label>
+          <input class="field__input" id="pw-again" type="password" autocomplete="new-password" maxlength="256" required>
+        </div>
+        <p class="form-error" id="reset-error" role="alert" hidden></p>
+        <button class="btn btn--primary btn--lg btn--block" type="submit" id="reset-submit" data-i18n="password.save"></button>
+        <p class="auth__switch" id="reset-again"><a href="/forgot" data-i18n="forgot.again"></a></p>
+        <p class="auth__switch" id="invite-back" hidden><a href="/login" data-i18n="forgot.back"></a></p>
+      </form>
+    </section>
+    <p class="auth__powered">Scholaryx · Powered by <strong>ArkadianHaus</strong></p>
+  </main>
+</body>
+</html>

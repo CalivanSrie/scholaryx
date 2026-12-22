@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/card.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/table.css">
+  <link rel="stylesheet" href="/css/pages/staff.css">
+  <link rel="stylesheet" href="/css/pages/admissions-office.css">
+  <link rel="stylesheet" href="/css/components/import-panel.css">
+  <link rel="stylesheet" href="/css/pages/admissions-review.css">
+  <link rel="stylesheet" href="/css/pages/admissions-enrol.css">
+  <script type="module" src="/js/core/lazy.js?page=admissions-office"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="admissions.office.title"></h1>
+            <span></span>
+          </div>
+          <div class="staff-tabs" id="ao-tabs" role="tablist" data-i18n-label="admissions.office.title">
+            <button type="button" role="tab" data-view="rounds" data-module="./admissions-office-rounds.js" aria-selected="false" data-i18n="admissions.office.tab.rounds" hidden></button>
+            <button type="button" role="tab" data-view="settings" data-module="./admissions-office-settings.js" aria-selected="false" data-i18n="admissions.office.tab.settings" hidden></button>
+            <button type="button" role="tab" data-view="review" data-module="./admissions-office-review.js" aria-selected="false" data-i18n="admissions.review.tab" hidden></button>
+            <button type="button" role="tab" data-view="enrol" data-module="./admissions-office-enrol.js" aria-selected="false" data-i18n="admissions.enrol.tab" hidden></button>
+          </div>
+        </div>
+      </header>
+
+      <div class="container ao-page ae-page">
+        <p class="ao-message ae-message" id="ao-message" role="status" hidden></p>
+        <div class="ao-views ae-views" id="ao-views"></div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

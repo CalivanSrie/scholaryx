@@ -1,0 +1,3 @@
+﻿course_code,course_name,faculty,section,teacher_ids,day,start,end,room
+CPE101,การเขียนโปรแกรมคอมพิวเตอร์,คณะวิศวกรรมศาสตร์,001,teacher-001;teacher-003,จ,09:00,12:00,EN-301
+CPE101,การเขียนโปรแกรมคอมพิวเตอร์,คณะวิศวกรรมศาสตร์,002,teacher-003,พ,13:00,16:00,EN-302

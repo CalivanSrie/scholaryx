@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/card.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/pages/admin.css">
+  <link rel="stylesheet" href="/css/pages/site-public.css">
+  <link rel="stylesheet" href="/css/pages/site-edit.css">
+  <script type="module" src="/js/core/lazy.js?page=site-edit"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="siteEdit.pageTitle"></h1>
+            <span></span>
+          </div>
+          <p class="admin-sub" data-i18n="siteEdit.intro"></p>
+        </div>
+      </header>
+
+      <div class="container admin se">
+        <!-- Inbox: messages from /contact, /qa and /feedback (components/site-inbox.js) -->
+        <section class="card" id="inbox" aria-labelledby="mb-title" hidden>
+          <div class="card__head">
+            <h2 class="card__title" id="mb-title" data-i18n="inbox.title"></h2>
+          </div>
+          <div class="field-grid mb-filters">
+            <div class="field">
+              <label class="field__label" for="mb-kind" data-i18n="inbox.kind"></label>
+              <select class="field__input" id="mb-kind"></select>
+            </div>
+            <div class="field">
+              <label class="field__label" for="mb-status" data-i18n="inbox.status"></label>
+              <select class="field__input" id="mb-status"></select>
+            </div>
+          </div>
+          <ul class="se-list" id="mb-list" aria-live="polite"></ul>
+          <nav class="mb-pager" id="mb-pager" hidden>
+            <button class="btn btn--outline btn--sm" type="button" id="mb-prev" data-i18n="inbox.prev"></button>
+            <span class="mb-pager__at" id="mb-at"></span>
+            <button class="btn btn--outline btn--sm" type="button" id="mb-next" data-i18n="inbox.next"></button>
+          </nav>
+        </section>
+
+        <!-- One message -->
+        <form method="post" class="card se-editor" id="mb-detail" aria-labelledby="mb-detail-title" novalidate hidden>
+          <div class="card__head">
+            <h2 class="card__title" id="mb-detail-title"></h2>
+            <button class="btn btn--outline btn--sm" type="button" id="mb-close" data-i18n="inbox.close"></button>
+          </div>
+          <dl class="mb-facts" id="mb-facts"></dl>
+          <div class="field">
+            <label class="field__label" for="mb-set-status" data-i18n="inbox.status"></label>
+            <select class="field__input" id="mb-set-status"></select>
+            <p class="field__error" data-error-for="status" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="mb-answer" data-i18n="inbox.answer"></label>
+            <textarea class="field__input mb-area" id="mb-answer" rows="6" maxlength="3000"></textarea>
+            <p class="field__hint" data-i18n="inbox.answerHint"></p>
+            <p class="field__hint" id="mb-answered" hidden></p>
+            <p class="field__error" data-error-for="answer" hidden></p>
+          </div>
+          <label class="switch switch--row" id="mb-notify-row" hidden>
+            <input type="checkbox" id="mb-notify">
+            <span class="switch__track" aria-hidden="true"></span>
+            <span><span data-i18n="inbox.notify"></span></span>
+          </label>
+          <label class="switch switch--row" id="mb-publish-row">
+            <input type="checkbox" id="mb-published">
+            <span class="switch__track" aria-hidden="true"></span>
+            <span><span data-i18n="inbox.publish"></span><small data-i18n="inbox.publishHint"></small></span>
+          </label>
+          <p class="field__error" data-error-for="published" hidden></p>
+          <div class="save-bar">
+            <button class="btn btn--danger-soft btn--sm" type="button" id="mb-delete" data-i18n="inbox.delete"></button>
+            <p class="form-error" id="mb-error" role="alert" hidden></p>
+            <button class="btn btn--primary" type="submit" id="mb-save" data-i18n="inbox.save"></button>
+          </div>
+        </form>
+
+        <!-- Each faculty's own pages. Staff of one faculty see only theirs; adding one needs the university pages' permission. -->
+        <section class="card" id="fc-card" aria-labelledby="fc-card-title" hidden>
+          <div class="card__head">
+            <h2 class="card__title" id="fc-card-title" data-i18n="faculty.adminTitle"></h2>
+          </div>
+          <p class="field__hint" data-i18n="faculty.adminIntro"></p>
+          <ul class="se-list" id="fc-list" aria-live="polite"></ul>
+          <form class="fc-add" id="fc-add" novalidate hidden>
+            <div class="field-grid">
+              <div class="field">
+                <label class="field__label" for="fc-add-kind" data-i18n="faculty.kind"></label>
+                <select class="field__input" id="fc-add-kind"></select>
+              </div>
+              <div class="field" id="fc-add-pick">
+                <label class="field__label" for="fc-add-name" data-i18n="faculty.pick"></label>
+                <select class="field__input" id="fc-add-name"></select>
+              </div>
+            </div>
+            <div class="field-grid">
+              <div class="field" data-lang="th">
+                <label class="field__label" for="fc-add-th" data-i18n-field="langpolish.name" data-need="required"></label>
+                <input class="field__input" id="fc-add-th" maxlength="120" autocomplete="off">
+                <p class="field__error" data-error-for="faculty.th" hidden></p>
+              </div>
+              <div class="field" data-lang="en">
+                <label class="field__label" for="fc-add-en" data-i18n-field="langpolish.name" data-need="required"></label>
+                <input class="field__input" id="fc-add-en" maxlength="120" autocomplete="off">
+                <p class="field__error" data-error-for="faculty.en" hidden></p>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field__label" for="fc-add-code" data-i18n="faculty.code"></label>
+              <input class="field__input" id="fc-add-code" maxlength="30" autocomplete="off" spellcheck="false" placeholder="eng">
+              <p class="field__hint" id="fc-add-hint"></p>
+              <p class="field__error" data-error-for="code" hidden></p>
+            </div>
+            <button class="btn btn--primary btn--sm" type="submit" data-i18n="faculty.addButton"></button>
+          </form>
+        </section>
+
+        <!-- One faculty's page -->
+        <form method="post" class="card se-editor" id="fc-editor" aria-labelledby="fc-editor-title" novalidate hidden>
+          <div class="card__head">
+            <h2 class="card__title" id="fc-editor-title"></h2>
+            <a class="btn btn--outline btn--sm" id="fc-view" href="/" target="_blank" rel="noopener">
+              <span data-i18n="siteEdit.view"></span>
+            </a>
+            <button class="btn btn--outline btn--sm" type="button" id="fc-close" data-i18n="siteEdit.close"></button>
+          </div>
+          <div class="field-grid" id="fc-names">
+            <div class="field" data-lang="th">
+              <label class="field__label" for="fc-name-th" data-i18n-field="langpolish.name" data-need="required"></label>
+              <input class="field__input" id="fc-name-th" maxlength="120" autocomplete="off">
+              <p class="field__error" data-error-for="faculty.th" hidden></p>
+            </div>
+            <div class="field" data-lang="en">
+              <label class="field__label" for="fc-name-en" data-i18n-field="langpolish.name" data-need="required"></label>
+              <input class="field__input" id="fc-name-en" maxlength="120" autocomplete="off">
+              <p class="field__error" data-error-for="faculty.en" hidden></p>
+            </div>
+            <div class="field">
+              <label class="field__label" for="fc-kind" data-i18n="faculty.kind"></label>
+              <select class="field__input" id="fc-kind"></select>
+            </div>
+          </div>
+          <div class="field-grid se-langs">
+            <div class="field" data-lang="en">
+              <label class="field__label" for="fc-intro-en" data-i18n-field="langpolish.shortIntro"></label>
+              <input class="field__input" id="fc-intro-en" maxlength="300" autocomplete="off" lang="en">
+            </div>
+            <div class="field" data-lang="th">
+              <label class="field__label" for="fc-intro-th" data-i18n-field="langpolish.shortIntro"></label>
+              <input class="field__input" id="fc-intro-th" maxlength="300" autocomplete="off" lang="th">
+            </div>
+          </div>
+          <div class="field">
+            <label class="field__label" for="fc-website" data-i18n="faculty.website"></label>
+            <input class="field__input" id="fc-website" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…">
+            <p class="field__error" data-error-for="website" hidden></p>
+          </div>
+          <fieldset class="se-footer" id="fc-contact">
+            <legend class="field__label" data-i18n="faculty.contact"></legend>
+            <p class="field__hint" data-i18n="faculty.contactHint"></p>
+            <div class="field-grid">
+              <div class="field">
+                <label class="field__label" for="fc-contact-phone" data-i18n="faculty.contactPhone"></label>
+                <input class="field__input" id="fc-contact-phone" type="tel" maxlength="60" autocomplete="off" inputmode="tel" placeholder="032-708621 #1102">
+                <p class="field__hint" data-i18n="faculty.contactPhoneHint"></p>
+                <p class="field__error" data-error-for="contact.phone" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="fc-contact-email" data-i18n="faculty.contactEmail"></label>
+                <input class="field__input" id="fc-contact-email" type="email" maxlength="254" autocomplete="off" spellcheck="false" inputmode="email" placeholder="faculty@example.ac.th">
+                <p class="field__error" data-error-for="contact.email" hidden></p>
+              </div>
+            </div>
+            <div class="field-grid">
+              <div class="field">
+                <label class="field__label" for="fc-contact-facebook" data-i18n="faculty.contactFacebook"></label>
+                <input class="field__input" id="fc-contact-facebook" type="url" maxlength="500" autocomplete="off" spellcheck="false" inputmode="url" placeholder="https://www.facebook.com/…">
+                <p class="field__hint" data-i18n="faculty.contactFacebookHint"></p>
+                <p class="field__error" data-error-for="contact.facebook" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="fc-contact-link" data-i18n="faculty.contactLink"></label>
+                <input class="field__input" id="fc-contact-link" type="url" maxlength="500" autocomplete="off" spellcheck="false" inputmode="url" placeholder="https://…">
+                <p class="field__hint" data-i18n="faculty.contactLinkHint"></p>
+                <p class="field__error" data-error-for="contact.link" hidden></p>
+              </div>
+            </div>
+          </fieldset>
+          <div class="field">
+            <span class="field__label" data-i18n="faculty.cover"></span>
+            <div class="se-cover">
+              <div class="se-cover__preview" id="fc-cover-preview"></div>
+              <div class="se-cover__actions">
+                <label class="btn btn--outline btn--sm"><span data-i18n="siteEdit.coverUpload"></span><input type="file" id="fc-cover-file" hidden></label>
+                <button class="btn btn--danger-soft btn--sm" type="button" id="fc-cover-remove" data-i18n="siteEdit.coverRemove"></button>
+              </div>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field__label" id="fc-pages-label" data-i18n="faculty.pages"></span>
+            <p class="field__hint" id="fc-pages-hint"></p>
+            <div class="fc-pages" id="fc-pages" role="tablist" aria-labelledby="fc-pages-label" data-tabpanel="fc-page-fields"></div>
+            <p class="field__error" data-error-for="pages" hidden></p>
+          </div>
+          <div class="fc-page-fields" id="fc-page-fields" hidden>
+            <div class="field-grid se-langs">
+              <div class="field" data-lang="en">
+                <label class="field__label" for="fc-page-title-en" data-i18n-field="langpolish.pageName" data-need="required"></label>
+                <input class="field__input" id="fc-page-title-en" maxlength="120" autocomplete="off" lang="en">
+              </div>
+              <div class="field" data-lang="th">
+                <label class="field__label" for="fc-page-title-th" data-i18n-field="langpolish.pageName" data-need="required"></label>
+                <input class="field__input" id="fc-page-title-th" maxlength="120" autocomplete="off" lang="th">
+              </div>
+            </div>
+            <p class="field__error" id="fc-page-title-error" hidden></p>
+            <label class="switch switch--row">
+              <input type="checkbox" id="fc-page-published">
+              <span class="switch__track" aria-hidden="true"></span>
+              <span><span data-i18n="faculty.pagePublished"></span></span>
+            </label>
+            <button class="btn btn--danger-soft btn--sm" type="button" id="fc-page-remove" data-i18n="faculty.pageRemove"></button>
+          </div>
+          <div class="field">
+            <span class="field__label" id="fc-blocks-label"></span>
+            <div class="bk-editor" id="fc-blocks"></div>
+            <p class="field__error" data-error-for="blocks" hidden></p>
+          </div>
+          <label class="switch switch--row">
+            <input type="checkbox" id="fc-published">
+            <span class="switch__track" aria-hidden="true"></span>
+            <span><span data-i18n="siteEdit.published"></span><small data-i18n="faculty.publishedHint"></small></span>
+          </label>
+          <div class="save-bar">
+            <button class="btn btn--danger-soft btn--sm" type="button" id="fc-delete" data-i18n="faculty.delete" hidden></button>
+            <p class="form-error" id="fc-error" role="alert" hidden></p>
+            <button class="btn btn--primary" type="submit" id="fc-save" data-i18n="faculty.save"></button>
+          </div>
+        </form>
+
+        <!-- Contact pages: intro, map, Q&A topics -->
+        <form method="post" class="card" id="mb-settings" aria-labelledby="mb-settings-title" novalidate hidden>
+          <div class="card__head">
+            <h2 class="card__title" id="mb-settings-title" data-i18n="contactSettings.title"></h2>
+            <a class="btn btn--outline btn--sm" href="/contact" target="_blank" rel="noopener">
+              <span data-i18n="inbox.viewPage"></span>
+            </a>
+          </div>
+          <p class="field__hint" id="mb-settings-intro"></p>
+          <div class="field-grid">
+            <div class="field" data-lang="th">
+              <label class="field__label" for="mb-intro-th" data-i18n-field="langpolish.intro"></label>
+              <textarea class="field__input mb-area" id="mb-intro-th" rows="3" maxlength="600"></textarea>
+            </div>
+            <div class="field" data-lang="en">
+              <label class="field__label" for="mb-intro-en" data-i18n-field="langpolish.intro"></label>
+              <textarea class="field__input mb-area" id="mb-intro-en" rows="3" maxlength="600"></textarea>
+            </div>
+          </div>
+          <p class="field__hint" data-i18n="contactSettings.introHint"></p>
+          <p class="field__error" data-error-for="contact.intro" hidden></p>
+          <div class="field">
+            <label class="field__label" for="mb-map" data-i18n="contactSettings.map"></label>
+            <textarea class="field__input mb-area" id="mb-map" rows="2" spellcheck="false" placeholder="https://www.google.com/maps/embed?pb=…"></textarea>
+            <p class="field__hint" data-i18n="contactSettings.mapHint"></p>
+            <p class="field__error" data-error-for="contact.map" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="mb-map-link" data-i18n="contactSettings.mapLink"></label>
+            <input class="field__input" id="mb-map-link" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://maps.app.goo.gl/…">
+            <p class="field__hint" data-i18n="contactSettings.mapLinkHint"></p>
+            <p class="field__error" data-error-for="contact.mapLink" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="mb-categories" data-i18n="contactSettings.categories"></label>
+            <textarea class="field__input field__input--area landing__programs" id="mb-categories" rows="6" autocomplete="off"></textarea>
+            <p class="field__hint" data-i18n="contactSettings.categoriesHint" data-i18n-lines=""></p>
+            <p class="field__error" data-error-for="contact.categories" hidden></p>
+          </div>
+          <div class="save-bar">
+            <p class="form-error" id="mb-settings-error" role="alert" hidden></p>
+            <button class="btn btn--primary" type="submit" id="mb-settings-save" data-i18n="contactSettings.save"></button>
+          </div>
+        </form>
+
+        <!-- Pages and posts -->
+        <section class="card" id="se-list-card" aria-labelledby="se-list-title" hidden>
+          <div class="card__head">
+            <h2 class="card__title" id="se-list-title" data-i18n="siteEdit.pages"></h2>
+            <a class="btn btn--outline btn--sm" id="se-view" href="/edu/" target="_blank" rel="noopener">
+              <span data-i18n="siteEdit.view"></span>
+            </a>
+          </div>
+          <div class="se-actions">
+            <button class="btn btn--primary btn--sm" type="button" id="se-new">
+              <span data-i18n="siteEdit.newPost"></span>
+            </button>
+            <button class="btn btn--outline btn--sm" type="button" id="se-home">
+              <span data-i18n="siteEdit.editHome"></span>
+            </button>
+          </div>
+          <ul class="se-list" id="se-list" aria-live="polite"></ul>
+        </section>
+
+        <!-- One page or post -->
+        <form method="post" class="card se-editor" id="se-editor" aria-labelledby="se-editor-title" novalidate hidden>
+          <div class="card__head">
+            <h2 class="card__title" id="se-editor-title"></h2>
+            <button class="btn btn--outline btn--sm" type="button" id="se-close" data-i18n="siteEdit.close"></button>
+          </div>
+          <p class="field__hint se-langs__hint" data-i18n="bisite.langHint"></p>
+          <div class="field-grid se-langs">
+            <div class="field" data-lang="en">
+              <label class="field__label" for="se-title-en" data-i18n-field="langpolish.title" data-need="required"></label>
+              <input class="field__input" id="se-title-en" maxlength="150" autocomplete="off" lang="en">
+            </div>
+            <div class="field" data-lang="th">
+              <label class="field__label" for="se-title-th" data-i18n-field="langpolish.title" data-need="required"></label>
+              <input class="field__input" id="se-title-th" maxlength="150" autocomplete="off" lang="th">
+            </div>
+          </div>
+          <p class="field__error" data-error-for="title" hidden></p>
+          <div class="field" id="se-slug-field">
+            <span class="field__label" data-i18n="siteEdit.slug"></span>
+            <p class="se-address" id="se-address"></p>
+          </div>
+          <div class="field-grid se-langs">
+            <div class="field" data-lang="en">
+              <label class="field__label" for="se-summary-en" data-i18n-field="langpolish.summary"></label>
+              <input class="field__input" id="se-summary-en" maxlength="300" autocomplete="off" lang="en">
+            </div>
+            <div class="field" data-lang="th">
+              <label class="field__label" for="se-summary-th" data-i18n-field="langpolish.summary"></label>
+              <input class="field__input" id="se-summary-th" maxlength="300" autocomplete="off" lang="th">
+            </div>
+          </div>
+          <p class="field__hint" data-i18n="siteEdit.summaryHint"></p>
+          <div class="field" id="se-category-field">
+            <label class="field__label" for="se-category" data-i18n="siteEdit.category"></label>
+            <input class="field__input" id="se-category" maxlength="220" autocomplete="off">
+            <p class="field__hint" data-i18n="siteEdit.categoryHint"></p>
+            <p class="se-chips" id="se-category-used"></p>
+          </div>
+
+          <div class="field">
+            <span class="field__label" data-i18n="siteEdit.cover"></span>
+            <div class="se-cover">
+              <div class="se-cover__preview" id="se-cover-preview"></div>
+              <div class="se-cover__actions">
+                <label class="btn btn--outline btn--sm"><span data-i18n="siteEdit.coverUpload"></span><input type="file" id="se-cover-file" hidden></label>
+                <button class="btn btn--danger-soft btn--sm" type="button" id="se-cover-remove" data-i18n="siteEdit.coverRemove"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field__label" data-i18n="siteEdit.body"></span>
+            <div class="bk-editor" id="se-blocks"></div>
+            <p class="field__error" data-error-for="blocks" hidden></p>
+          </div>
+
+          <div class="field" id="se-files-field">
+            <span class="field__label" data-i18n="siteEdit.files"></span>
+            <ul class="se-files" id="se-files"></ul>
+            <label class="btn btn--outline btn--sm se-slide-add"><span data-i18n="siteEdit.fileAdd"></span><input type="file" id="se-file-add" accept=".pdf,application/pdf" hidden></label>
+            <p class="field__hint" data-i18n="siteEdit.fileRules"></p>
+          </div>
+
+          <label class="switch switch--row">
+            <input type="checkbox" id="se-published">
+            <span class="switch__track" aria-hidden="true"></span>
+            <span><span data-i18n="siteEdit.published"></span></span>
+          </label>
+          <label class="switch switch--row" id="se-pinned-row">
+            <input type="checkbox" id="se-pinned">
+            <span class="switch__track" aria-hidden="true"></span>
+            <span><span data-i18n="siteEdit.pinned"></span><small data-i18n="siteEdit.pinnedHint"></small></span>
+          </label>
+
+          <div class="save-bar">
+            <p class="form-error" id="se-error" role="alert" hidden></p>
+            <button class="btn btn--primary" type="submit" id="se-save" data-i18n="siteEdit.save"></button>
+          </div>
+        </form>
+
+        <!-- Look of the pages: menu, highlighted button, slides, folder -->
+        <form method="post" class="card" id="se-settings" aria-labelledby="se-settings-title" novalidate hidden>
+          <div class="card__head">
+            <h2 class="card__title" id="se-settings-title" data-i18n="siteEdit.settings"></h2>
+          </div>
+          <div class="field" id="se-folder-field">
+            <label class="field__label" for="se-folder" data-i18n="siteEdit.folder"></label>
+            <input class="field__input" id="se-folder" maxlength="30" autocomplete="off" spellcheck="false" placeholder="edu">
+            <p class="field__hint" data-i18n="siteEdit.folderHint"></p>
+            <p class="field__error" data-error-for="folder" hidden></p>
+          </div>
+          <div class="field-grid">
+            <div class="field" data-lang="th">
+              <label class="field__label" for="se-cta-th" data-i18n-field="langpolish.ctaButton"></label>
+              <input class="field__input" id="se-cta-th" maxlength="30" autocomplete="off">
+            </div>
+            <div class="field" data-lang="en">
+              <label class="field__label" for="se-cta-en" data-i18n-field="langpolish.ctaButton"></label>
+              <input class="field__input" id="se-cta-en" maxlength="30" autocomplete="off">
+            </div>
+          </div>
+          <div class="field">
+            <label class="field__label" for="se-cta-url" data-i18n="siteEdit.ctaUrl"></label>
+            <input class="field__input" id="se-cta-url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="/login  ·  https://…">
+            <p class="field__error" data-error-for="cta.url" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="se-menu" data-i18n="siteEdit.menu"></label>
+            <textarea class="field__input field__input--area landing__programs" id="se-menu" rows="12" autocomplete="off" spellcheck="false"></textarea>
+            <p class="field__hint" data-i18n="siteEdit.menuHint" data-i18n-lines="langpolish.link"></p>
+            <p class="field__error" data-error-for="menu" hidden></p>
+          </div>
+          <div class="field">
+            <span class="field__label" data-i18n="siteEdit.slides"></span>
+            <ul class="se-slides" id="se-slides"></ul>
+            <label class="btn btn--outline btn--sm se-slide-add"><span data-i18n="siteEdit.slideAdd"></span><input type="file" id="se-slide-file" hidden></label>
+            <p class="field__hint" data-i18n="siteEdit.slidesHint"></p>
+            <p class="field__error" data-error-for="slides" hidden></p>
+          </div>
+          <fieldset class="se-footer">
+            <legend class="field__label" data-i18n="siteEdit.footer"></legend>
+            <p class="field__hint" data-i18n="siteEdit.footerHint"></p>
+            <div class="field-grid">
+              <div class="field" data-lang="th">
+                <label class="field__label" for="se-foot-address-th" data-i18n-field="langpolish.address"></label>
+                <textarea class="field__input field__input--area" id="se-foot-address-th" rows="3" maxlength="300" autocomplete="off"></textarea>
+              </div>
+              <div class="field" data-lang="en">
+                <label class="field__label" for="se-foot-address-en" data-i18n-field="langpolish.address"></label>
+                <textarea class="field__input field__input--area" id="se-foot-address-en" rows="3" maxlength="300" autocomplete="off"></textarea>
+              </div>
+            </div>
+            <div class="field-grid">
+              <div class="field">
+                <label class="field__label" for="se-foot-phone" data-i18n="siteEdit.footerPhone"></label>
+                <input class="field__input" id="se-foot-phone" maxlength="80" autocomplete="off" inputmode="tel">
+              </div>
+              <div class="field">
+                <label class="field__label" for="se-foot-email" data-i18n="siteEdit.footerEmail"></label>
+                <input class="field__input" id="se-foot-email" maxlength="800" autocomplete="off" spellcheck="false" inputmode="email">
+                <p class="field__hint" data-i18n="siteEdit.footerEmailHint"></p>
+                <p class="field__error" data-error-for="footer.email" hidden></p>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field__label" for="se-foot-links" data-i18n="siteEdit.footerLinks"></label>
+              <textarea class="field__input field__input--area landing__programs" id="se-foot-links" rows="4" autocomplete="off" spellcheck="false"></textarea>
+              <p class="field__hint" data-i18n="siteEdit.footerLinksHint" data-i18n-lines="langpolish.link"></p>
+              <p class="field__error" data-error-for="footer.links" hidden></p>
+            </div>
+          </fieldset>
+          <div class="save-bar">
+            <p class="form-error" id="se-settings-error" role="alert" hidden></p>
+            <button class="btn btn--primary" type="submit" id="se-settings-save" data-i18n="siteEdit.saveSettings"></button>
+          </div>
+        </form>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

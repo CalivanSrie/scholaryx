@@ -1,0 +1,26 @@
+node_modules/
+# The json database, under any name or copy (only the demo seed is shared)
+data/*.json
+data/*.json.*
+!data/seed.json
+data/*.tmp
+# Database backups (npm run db:backup), also if SCX_BACKUP_DIR points inside the project
+scholaryx-backups/
+*.dump
+*.log
+.env
+.env.*
+reports/
+
+# Private settings/secrets if SCX_PRIVATE_DIR is ever pointed inside the project
+scholaryx-private/
+*.env
+data/uploads/
+data/site/
+data/files/tpl-*
+# The sample university (npm run sample)
+data/sample/
+
+# Forms folder: each installation's own forms (sample forms for the checks: scripts/fixtures/files)
+data/files/*
+!data/files/.gitkeep

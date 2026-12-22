@@ -1,0 +1,42 @@
+.sch-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; overflow-x: clip; padding-block: 1rem; }
+.sch-panel, .sch-view { display: grid; gap: 0.75rem; min-width: 0; align-content: start; }
+.sch-panel { padding: 1rem; border: 1px solid var(--c-line); border-radius: var(--r-lg); background: var(--c-surface); }
+.sch-title { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.sch-subtitle { margin: 0.5rem 0 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.sch-message, .sch-hint { margin: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.sch-ok { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--c-success-text); overflow-wrap: anywhere; }
+.sch-warn { margin: 0; padding: 0.75rem 1rem; border-radius: var(--r-md); background: var(--c-warn-bg); color: var(--c-warn-text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.sch-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sch-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
+.sch-bar .field { min-width: 0; flex: 1 1 10rem; max-width: 20rem; }
+.sch-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-width: 0; }
+.sch-cards, .sch-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.sch-card { display: grid; gap: 0.375rem; align-content: start; min-width: 0; padding: 0.75rem 1rem; border: 1px solid var(--c-line); border-radius: var(--r-md); background: #fff; }
+.sch-card--focus { border-color: var(--c-primary); box-shadow: 0 0 0 0.125rem var(--c-info-bg); }
+.sch-card__head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; min-width: 0; }
+.sch-card__name { overflow-wrap: anywhere; min-width: 0; }
+.sch-facts { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 0.375rem 1rem; margin: 0; font-size: var(--fs-sm); }
+.sch-facts dt { font-weight: 600; color: var(--c-text-2); overflow-wrap: anywhere; }
+.sch-facts dd { margin: 0; overflow-wrap: anywhere; }
+.sch-bullets { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 0.25rem; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.sch-form { display: grid; gap: 0.75rem; min-width: 0; max-width: 56rem; }
+.sch-form textarea { width: 100%; min-height: 5rem; resize: vertical; }
+.sch-grid-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
+.sch-grid-fields > .field { min-width: 0; flex: 1 1 12rem; max-width: 26rem; }
+.sch-fieldset { display: grid; gap: 0.5rem; margin: 0; padding: 0.75rem 1rem; border: 1px solid var(--c-line); border-radius: var(--r-md); min-width: 0; }
+.sch-fieldset legend { padding: 0 0.25rem; font-weight: 600; overflow-wrap: anywhere; }
+.sch-docs { display: grid; gap: 0.75rem; min-width: 0; }
+.sch-check { display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--fs-sm); overflow-wrap: anywhere; min-width: 0; }
+.sch-check input { width: 1.125rem; height: 1.125rem; flex: none; }
+.sch-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.sch-chip { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.125rem 0.25rem 0.125rem 0.75rem; border: 1px solid var(--c-line); border-radius: 999px; background: var(--c-surface-2); font-size: var(--fs-sm); overflow-wrap: anywhere; min-width: 0; }
+.sch-chip .icon { width: 1rem; height: 1rem; }
+.sch-status { background: var(--c-surface-2); color: var(--c-text-2); }
+.sch-status--awarded, .sch-status--open, .sch-status--announced { background: var(--c-success-bg); color: var(--c-success-text); }
+.sch-status--submitted, .sch-status--in_review, .sch-status--returned, .sch-status--draft { background: var(--c-warn-bg); color: var(--c-warn-text); }
+.sch-status--not_awarded, .sch-status--cancelled, .sch-status--withdrawn { background: var(--c-danger-bg); color: var(--c-danger-text); }
+.sch-cell-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 45em) {
+  .sch-panel { padding: 0.75rem; }
+  .sch-facts { grid-template-columns: minmax(0, 1fr); }
+}

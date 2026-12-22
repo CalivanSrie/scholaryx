@@ -1,0 +1,104 @@
+.db-page {
+  --dv-s1: #257de0;
+  --dv-s2: #f47230;
+  --dv-grid: #e3e8f0;
+  --dv-track: #f1f4f9;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; overflow-x: clip; padding-block: 1rem;
+}
+.db-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; }
+.db-main[hidden] { display: none; }
+.db-panel, .db-card { display: grid; gap: 0.75rem; min-width: 0; align-content: start; padding: 1rem; border: 1px solid var(--c-line); border-radius: var(--r-lg); background: var(--c-surface); }
+.db-panel[hidden] { display: none; }
+.db-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; }
+.db-filters .field { min-width: 0; flex: 1 1 14rem; max-width: 26rem; }
+.db-print-button { margin-inline-start: auto; }
+.db-message, .db-hint { margin: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.db-section-title { margin: 0 0 0.5rem; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.db-card__title { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; min-width: 0; }
+
+.db-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.db-tile { display: grid; gap: 0.25rem; align-content: start; min-width: 0; padding: 0.875rem 1rem; border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface); }
+.db-tile__label { font-size: var(--fs-sm); font-weight: 600; color: var(--c-text-2); overflow-wrap: anywhere; }
+.db-tile__value { font-size: 1.75rem; line-height: 1.2; font-weight: 600; color: var(--c-text); overflow-wrap: anywhere; }
+.db-tile__value--hidden { font-size: var(--fs-md); font-style: italic; color: var(--c-text-2); }
+.db-tile__note { font-size: var(--fs-sm); color: var(--c-text-3); overflow-wrap: anywhere; }
+.dv-spark { display: block; width: 100%; max-width: 8rem; height: 2rem; margin-top: 0.25rem; }
+.dv-spark__path { fill: none; stroke: #8ea0bd; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+
+.db-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1rem; min-width: 0; transition: opacity 0.2s; }
+.db-charts--busy { opacity: 0.55; }
+.db-card--wide { grid-column: 1 / -1; }
+
+.dv-bars, .dv-groups, .dv-group__bars, .dv-legend { margin: 0; padding: 0; list-style: none; min-width: 0; }
+.dv-bars, .dv-groups { display: grid; gap: 0.5rem; }
+.dv-bar { display: grid; grid-template-columns: minmax(3rem, 8rem) minmax(0, 1fr) minmax(4.5rem, auto); align-items: center; gap: 0.5rem 0.75rem; min-width: 0; padding: 0.125rem 0.25rem; border-radius: var(--r-sm, 0.375rem); outline-offset: 2px; }
+.dv-bar:hover, .dv-bar:focus-visible { background: var(--c-surface-2); }
+.dv-bar__label, .dv-bar__series { font-size: var(--fs-sm); color: var(--c-text); overflow-wrap: anywhere; min-width: 0; }
+.dv-bar__series { color: var(--c-text-2); }
+.dv-bar__track { position: relative; display: block; height: 1.25rem; min-width: 0; border-inline-start: 1px solid var(--dv-grid); }
+.dv-bar__fill { position: absolute; inset-block: 0.125rem; inset-inline-start: 0; display: block; max-width: 100%; border-radius: 0 0.25rem 0.25rem 0; }
+.dv-bar__fill--s1 { background: var(--dv-s1); }
+.dv-bar__fill--s2 { background: var(--dv-s2); }
+.dv-bar__value { font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--c-text); text-align: end; overflow-wrap: anywhere; }
+.dv-bar__value--hidden { font-weight: 500; font-style: italic; color: var(--c-text-2); }
+.dv-group { display: grid; gap: 0.25rem; min-width: 0; padding-block: 0.25rem; border-top: 1px solid var(--dv-grid); }
+.dv-group:first-child { border-top: 0; }
+.dv-group__label { font-size: var(--fs-sm); font-weight: 600; overflow-wrap: anywhere; }
+.dv-group__bars { display: grid; gap: 0.25rem; }
+.dv-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-bottom: 0.5rem; }
+.dv-legend__item { display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--fs-sm); color: var(--c-text); }
+.dv-legend__key { display: inline-block; width: 0.875rem; height: 0.875rem; border-radius: 0.1875rem; flex: none; }
+.dv-legend__key--s1 { background: var(--dv-s1); }
+.dv-legend__key--s2 { background: var(--dv-s2); }
+
+.dv-line { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "axis plot" ". days"; gap: 0.25rem 0.5rem; min-width: 0; }
+.dv-line__axis { grid-area: axis; display: flex; flex-direction: column; justify-content: space-between; font-size: var(--fs-xs, 0.75rem); color: var(--c-text-2); font-variant-numeric: tabular-nums; text-align: end; }
+.dv-line__frame { grid-area: plot; position: relative; min-width: 0; height: clamp(9rem, 30vh, 16rem); }
+.dv-line__plot { display: block; width: 100%; height: 100%; overflow: visible; cursor: crosshair; }
+.dv-line__plot:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.dv-line__grid { stroke: var(--dv-grid); stroke-width: 1; }
+.dv-line__path { fill: none; stroke: var(--dv-s1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dv-line__cross { stroke: #8ea0bd; stroke-width: 1; }
+.dv-line__dot { position: absolute; width: 0.625rem; height: 0.625rem; margin: -0.3125rem 0 0 -0.3125rem; border-radius: 50%; background: var(--dv-s1); box-shadow: 0 0 0 2px var(--c-surface); pointer-events: none; }
+.dv-line__days { grid-area: days; display: flex; justify-content: space-between; gap: 1rem; font-size: var(--fs-xs, 0.75rem); color: var(--c-text-2); }
+.db-trend__pick { max-width: 24rem; min-width: 0; }
+.db-trend__body { display: grid; gap: 0.75rem; min-width: 0; }
+
+.dv-tip { position: absolute; z-index: 60; display: grid; gap: 0.125rem; max-width: min(18rem, calc(100vw - 1rem)); padding: 0.375rem 0.625rem; border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface); box-shadow: 0 0.25rem 1rem rgb(14 26 58 / 0.12); pointer-events: none; }
+.dv-tip[hidden] { display: none; }
+.dv-tip__value { font-size: var(--fs-md); color: var(--c-text); }
+.dv-tip__label { font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+
+.dv-details { min-width: 0; }
+.dv-details__summary { cursor: pointer; font-size: var(--fs-sm); font-weight: 600; color: var(--c-primary-strong); }
+.dv-table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; margin-top: 0.5rem; }
+.dv-table-wrap:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.dv-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.dv-table__caption { text-align: start; font-weight: 600; padding-bottom: 0.375rem; overflow-wrap: anywhere; }
+.dv-table th, .dv-table td { padding: 0.375rem 0.5rem; border-bottom: 1px solid var(--dv-grid); text-align: start; overflow-wrap: break-word; }
+.dv-table thead th { color: var(--c-text-2); font-weight: 600; }
+.dv-table .dv-num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.db-explore-form, .db-settings-form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
+.db-explore-form .field, .db-settings-form .field { min-width: 0; flex: 1 1 12rem; max-width: 22rem; }
+.db-x-result { display: grid; gap: 0.75rem; justify-items: start; min-width: 0; }
+.db-x-result > .dv-table-wrap { justify-self: stretch; }
+.db-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.db-checks { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+.db-check { display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--fs-sm); }
+.db-check input { width: 1.125rem; height: 1.125rem; flex: none; }
+
+@media (max-width: 45em) {
+  .db-panel, .db-card { padding: 0.75rem; }
+  .dv-bar { grid-template-columns: minmax(0, 1fr) auto; }
+  .dv-bar__track { grid-column: 1 / -1; grid-row: 2; }
+  .db-print-button { margin-inline-start: 0; }
+}
+
+@media print {
+  .app-nav, .topbar, .db-print-button, #db-explore, #db-settings, .dv-tip { display: none; }
+  .db-page { padding: 0; }
+  .db-panel, .db-card, .db-tile { break-inside: avoid; border-color: #c8cfdb; }
+  .db-charts { grid-template-columns: minmax(0, 1fr); }
+  .dv-bar__fill, .dv-legend__key, .dv-line__dot { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

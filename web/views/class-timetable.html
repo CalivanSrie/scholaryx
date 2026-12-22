@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/card.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/week-grid.css">
+  <link rel="stylesheet" href="/css/components/table.css">
+  <link rel="stylesheet" href="/css/pages/staff.css">
+  <link rel="stylesheet" href="/css/pages/class-timetable.css">
+  <script type="module" src="/js/core/lazy.js?page=class-timetable"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="classtime.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container ct-page">
+        <div class="ct-head">
+          <div class="field">
+            <label class="field__label" for="ct-year" data-i18n="classtime.year"></label>
+            <select class="field__input" id="ct-year"></select>
+          </div>
+          <div class="field">
+            <label class="field__label" for="ct-term" data-i18n="classtime.term"></label>
+            <select class="field__input" id="ct-term"></select>
+          </div>
+          <button type="button" class="btn btn--outline ct-print" id="ct-print" data-i18n="classtime.print" hidden></button>
+        </div>
+        <p class="ct-message" id="ct-message" role="status" hidden></p>
+        <section class="ct-board" id="ct-board" aria-live="polite" hidden></section>
+        <ul class="ct-legend" id="ct-legend" aria-label="" hidden></ul>
+        <section class="ct-exams" id="ct-exams" aria-live="polite" hidden></section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

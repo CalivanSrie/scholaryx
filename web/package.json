@@ -1,0 +1,38 @@
+{
+  "name": "scholaryx-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Scholaryx (SCX) — paperless university document platform. Web is the base; the mobile app displays these pages.",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "forms": "node scripts/make-sample-forms.js",
+    "reset-demo": "node scripts/reset-demo.js",
+    "check": "node scripts/smoke-test.js",
+    "check:postgres": "node scripts/check-postgres.js",
+    "db:postgres": "node scripts/setup-postgres.js",
+    "db:from-json": "node scripts/json-to-postgres.js",
+    "db:backup": "node scripts/backup-postgres.js",
+    "db:restore": "node scripts/restore-backup.js",
+    "db:view": "node scripts/db-viewer.js",
+    "migrate:org-rbac": "node scripts/migrate-org-rbac.js",
+    "create-admin": "node scripts/create-admin.js",
+    "uploads:organize": "node scripts/organize-uploads.js",
+    "demo:university": "node scripts/demo-university.js",
+    "sample": "node scripts/sample-university.js",
+    "sample:contacts": "node scripts/sample-faculty-contacts.js",
+    "site-mode": "node scripts/site-mode.js",
+    "account-holds": "node scripts/account-holds.js",
+    "grant:confirm": "node scripts/grant-confirm.js",
+    "keys:rotate": "node scripts/rotate-keys.js"
+  },
+  "author": "Natthaphak Phongsakhot (ArkadianHaus)",
+  "license": "MIT",
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

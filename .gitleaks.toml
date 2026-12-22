@@ -1,0 +1,19 @@
+title = "Scholaryx secret scan"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Made-up passwords and keys of the automated checks and the sample university"
+paths = [
+  '''^web/scripts/checks/[\w.-]+\.js$''',
+  '''^web/scripts/smoke-test\.js$''',
+  '''^web/scripts/fixtures/seed\.json$''',
+]
+
+[[rules.allowlists]]
+description = "Names of settings, not their values"
+regexes = ['''^SCX_[A-Z0-9_]+_KEY(?:_PREVIOUS)?$''']

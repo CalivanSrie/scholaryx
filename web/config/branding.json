@@ -1,0 +1,23 @@
+{
+  "_readme": "Defaults that come with each update: leave this file as it is. Put the values you change in config/branding.json of the private folder, or in .env (SCX_UNI_NAME, SCX_LOGO, SCX_PRIMARY_COLOR and so on). Colors must be hex values like #1F8FE5.",
+  "appName": "Scholaryx",
+  "wordmark": {
+    "lead": "Sch",
+    "tail": "olaryx"
+  },
+  "institution": {
+    "name": "",
+    "nameLocal": ""
+  },
+  "logo": "/assets/logo.svg",
+  "locale": "en",
+  "supportEmail": "",
+  "colors": {
+    "primary": "#1F8FE5",
+    "primaryStrong": "#1470C0",
+    "accent": "#5EC2FF",
+    "navy": "#0B1640",
+    "navySoft": "#17306B",
+    "violet": "#33287F"
+  }
+}

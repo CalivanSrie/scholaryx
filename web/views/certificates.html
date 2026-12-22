@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/doc-list.css">
+  <link rel="stylesheet" href="/css/pages/certificates.css">
+  <script type="module" src="/js/core/lazy.js?page=certificates"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="docgen.page.title"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container certs">
+        <form method="post" class="certs__card certs__issue" id="issue-form" aria-labelledby="issue-title" novalidate>
+          <h2 class="certs__title" id="issue-title" data-i18n="docgen.issue.title"></h2>
+          <p class="certs__intro" data-i18n="docgen.issue.intro"></p>
+
+          <div class="field" id="student-pick">
+            <label class="field__label" for="student-q" data-i18n="docgen.issue.student"></label>
+            <input class="field__input" id="student-q" type="search" maxlength="80" autocomplete="off" data-i18n-placeholder="docgen.issue.search" aria-describedby="student-hint">
+            <p class="field__hint" id="student-hint" data-i18n="docgen.issue.searchHint"></p>
+            <ul class="certs__found" id="student-found" aria-live="polite"></ul>
+          </div>
+          <div class="certs__chosen" id="student-chosen" hidden>
+            <p class="certs__chosen-name" id="student-chosen-name"></p>
+            <button class="btn btn--outline btn--sm" type="button" id="student-change" data-i18n="docgen.issue.change"></button>
+          </div>
+
+          <div class="certs__grid">
+            <div class="field">
+              <label class="field__label" for="issue-template" data-i18n="docgen.issue.template"></label>
+              <select class="field__input" id="issue-template"></select>
+            </div>
+            <div class="field" id="issue-lang-field">
+              <label class="field__label" for="issue-lang" data-i18n="docgen.issue.lang"></label>
+              <select class="field__input" id="issue-lang"></select>
+            </div>
+          </div>
+          <div class="certs__grid" id="issue-fields"></div>
+
+          <p class="form-error" id="issue-error" role="alert" hidden></p>
+          <div class="certs__actions">
+            <button class="btn btn--primary" type="submit" id="issue-submit" data-i18n="docgen.issue.submit"></button>
+          </div>
+        </form>
+
+        <section class="certs__card" aria-labelledby="list-title">
+          <h2 class="certs__title" id="list-title" data-i18n="docgen.list.title"></h2>
+          <ul class="doc-list" id="doc-list" aria-live="polite"></ul>
+          <button class="btn btn--outline certs__more" type="button" id="doc-more" data-i18n="docgen.list.more" hidden></button>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

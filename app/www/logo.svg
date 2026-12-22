@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Scholaryx">
+  <defs>
+    <linearGradient id="scx-s" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5EE0C8"/>
+      <stop offset=".5" stop-color="#3FA2FF"/>
+      <stop offset="1" stop-color="#7B5CFF"/>
+    </linearGradient>
+    <linearGradient id="scx-x" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8FD8FF"/>
+      <stop offset="1" stop-color="#3B7BFF"/>
+    </linearGradient>
+  </defs>
+  <!-- S -->
+  <path d="M70 46c-6-8-34-9-36 5-2 13 34 12 34 27 0 15-28 17-40 6"
+        fill="none" stroke="url(#scx-s)" stroke-width="15" stroke-linecap="round"/>
+  <!-- X -->
+  <path d="M66 52l40 52M106 52 66 104" fill="none" stroke="url(#scx-x)" stroke-width="13" stroke-linecap="round"/>
+  <!-- Graduation cap -->
+  <path d="M76 22 104 12l20 12-28 10z" fill="#5EE0C8"/>
+  <path d="M86 28v9c6 4 16 3 22-2v-9" fill="none" stroke="#5EE0C8" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M120 24v13" stroke="#5EE0C8" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="120" cy="39" r="3" fill="#5EE0C8"/>
+</svg>

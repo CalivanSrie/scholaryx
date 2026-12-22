@@ -1,0 +1,41 @@
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; min-height: 100dvh; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+img, svg { display: block; max-width: 100%; }
+input, button, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+a { color: inherit; text-decoration: none; }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+[hidden] { display: none !important; }
+html[data-app] [data-web-only] { display: none !important; }
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0;
+}
+
+/* Dark blue ring on light surfaces (WCAG 2.2: at least 3:1), light ring on the dark header and menu */
+:focus-visible { outline: 2px solid var(--c-primary-strong); outline-offset: 2px; }
+.app-nav :focus-visible, .topbar :focus-visible { outline-color: var(--c-accent); }
+
+/* "Skip to content": the first thing a keyboard reaches, shown only when focused */
+.skip-link {
+  position: fixed; top: .5rem; left: .5rem; z-index: 100;
+  padding: .625rem 1rem; border-radius: .625rem;
+  background: var(--c-surface); color: var(--c-primary-strong); font-weight: 600;
+  box-shadow: var(--shadow-2);
+  transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/table.css">
+  <link rel="stylesheet" href="/css/pages/stats-export.css">
+  <script type="module" src="/js/core/lazy.js?page=stats-export"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="stats.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container sx-page">
+        <p class="sx-intro" data-i18n="stats.intro"></p>
+        <p class="sx-message" id="sx-message" role="status" hidden></p>
+
+        <section class="sx-panel" id="sx-run" aria-labelledby="sx-run-title" hidden>
+          <h2 class="sx-title" id="sx-run-title" data-i18n="stats.runTitle"></h2>
+          <form class="sx-run-form" id="sx-run-form">
+            <div class="field">
+              <label class="field__label" for="sx-template" data-i18n="stats.template"></label>
+              <select class="field__input" id="sx-template" required></select>
+            </div>
+            <div class="field">
+              <label class="field__label" for="sx-unit" data-i18n="stats.unit"></label>
+              <select class="field__input" id="sx-unit" required></select>
+            </div>
+            <div class="field" id="sx-term-field" hidden>
+              <label class="field__label" for="sx-term" data-i18n="stats.term"></label>
+              <select class="field__input" id="sx-term"></select>
+            </div>
+            <div class="field" id="sx-year-field" hidden>
+              <label class="field__label" for="sx-year" data-i18n="stats.year"></label>
+              <input class="field__input" id="sx-year" type="number" min="1950" max="2100" step="1" inputmode="numeric">
+            </div>
+            <div class="sx-actions">
+              <button type="submit" class="btn btn--outline btn--sm" id="sx-preview-button" data-i18n="stats.preview"></button>
+              <button type="button" class="btn btn--primary btn--sm" id="sx-download" data-i18n="stats.download"></button>
+            </div>
+          </form>
+          <p class="sx-hint" id="sx-desc"></p>
+          <p class="sx-hint" id="sx-k"></p>
+          <div class="sx-result" id="sx-preview" aria-live="polite"></div>
+        </section>
+
+        <section class="sx-panel" id="sx-templates" aria-labelledby="sx-templates-title" hidden>
+          <div class="sx-head">
+            <h2 class="sx-title" id="sx-templates-title" data-i18n="stats.templatesTitle"></h2>
+            <div class="sx-head__tools" id="sx-manage-tools" hidden>
+              <label class="field__label sx-inline" for="sx-status" data-i18n="stats.showStatus"></label>
+              <select class="field__input sx-inline-select" id="sx-status">
+                <option value="" data-i18n="stats.statusAll"></option>
+                <option value="active" data-i18n="stats.status.active"></option>
+                <option value="retired" data-i18n="stats.status.retired"></option>
+              </select>
+              <button type="button" class="btn btn--primary btn--sm" id="sx-new" data-i18n="stats.newTemplate"></button>
+            </div>
+          </div>
+          <div class="sx-table-wrap" id="sx-list" tabindex="0" role="region" aria-labelledby="sx-templates-title"></div>
+        </section>
+
+        <section class="sx-panel" id="sx-import" aria-labelledby="sx-import-title" hidden>
+          <h2 class="sx-title" id="sx-import-title" data-i18n="stats.importTitle"></h2>
+          <p class="sx-hint" data-i18n="stats.importHint"></p>
+          <form class="sx-run-form" id="sx-import-form">
+            <div class="field">
+              <label class="field__label" for="sx-import-file" data-i18n="stats.importFile"></label>
+              <input class="field__input" id="sx-import-file" type="file" accept="application/json,.json" required>
+            </div>
+            <div class="sx-actions">
+              <button type="submit" class="btn btn--outline btn--sm" id="sx-import-button" data-i18n="stats.importButton"></button>
+            </div>
+          </form>
+        </section>
+
+        <section class="sx-panel" id="sx-editor" aria-labelledby="sx-editor-title" hidden></section>
+
+        <section class="sx-panel" id="sx-runs" aria-labelledby="sx-runs-title" hidden>
+          <h2 class="sx-title" id="sx-runs-title" data-i18n="stats.runsTitle"></h2>
+          <div class="sx-table-wrap" id="sx-runs-list" tabindex="0" role="region" aria-labelledby="sx-runs-title"></div>
+          <div class="sx-pager" id="sx-runs-pager"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

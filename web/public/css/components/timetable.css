@@ -1,0 +1,12 @@
+/* My timetable (account page) */
+
+.tt { display: grid; gap: .625rem; padding: 1.125rem 1rem; }
+.tt__title { display: flex; align-items: center; gap: .5rem; font-size: var(--fs-lg); font-weight: 600; }
+.tt__advisor { font-size: var(--fs-sm); color: var(--c-text-2); }
+.tt__heading { font-size: var(--fs-sm); font-weight: 600; color: var(--c-text-2); }
+.tt__list { display: grid; gap: .5rem; }
+.tt-row { padding: .625rem .75rem; border: 1px solid var(--c-line); border-radius: var(--r-md); }
+.tt-row__title { font-weight: 600; }
+.tt-row__title small { font-weight: 400; color: var(--c-text-3); }
+.tt-row__time { font-size: var(--fs-sm); color: var(--c-primary-strong); }
+.tt-row__who { font-size: var(--fs-xs); color: var(--c-text-3); }

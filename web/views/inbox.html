@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/card.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/hold-notice.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/case-timeline.css">
+  <link rel="stylesheet" href="/css/pages/staff.css">
+  <link rel="stylesheet" href="/css/pages/inbox.css">
+  <link rel="stylesheet" href="/css/pages/record.css">
+  <script type="module" src="/js/core/lazy.js?page=inbox"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="inbox.pageTitle"></h1>
+            <span></span>
+          </div>
+          <div class="staff-tabs" id="inbox-tabs" role="tablist" data-i18n-label="inbox.pageTitle">
+            <button type="button" role="tab" id="tab-waiting" data-view="waiting" aria-selected="true" data-i18n="inbox.tab.waiting"></button>
+            <button type="button" role="tab" id="tab-mine" data-view="mine" aria-selected="false" data-i18n="inbox.tab.mine"></button>
+          </div>
+        </div>
+      </header>
+
+      <div class="container staff inbox" id="inbox-views">
+        <div class="chips" id="inbox-types" role="group" data-i18n-label="inbox.filterType" hidden></div>
+        <div class="inbox-bulk" id="inbox-bulk" hidden>
+          <label class="check"><input type="checkbox" id="inbox-all"><span data-i18n="inbox.selectAll"></span></label>
+          <button class="btn btn--primary btn--sm" type="button" id="inbox-approve" disabled data-i18n="inbox.approve"></button>
+        </div>
+        <div class="inbox-demo" id="inbox-demo" hidden>
+          <p data-i18n="inbox.demo.hint"></p>
+          <button class="btn btn--soft btn--sm" type="button" id="inbox-demo-new">
+            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#send"/></svg>
+            <span data-i18n="inbox.demo.new"></span>
+          </button>
+        </div>
+        <ul class="staff-list" id="inbox-list" aria-live="polite"></ul>
+        <div class="inbox-more" id="inbox-more" hidden>
+          <button class="btn btn--outline btn--sm" type="button" id="inbox-more-btn" data-i18n="inbox.more"></button>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

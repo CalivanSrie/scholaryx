@@ -1,0 +1,57 @@
+{
+  "_readme": "Starting data for a new installation: the document categories only. Make the first admin with npm run create-admin, then add documents, announcements and accounts in the back office. Sample data for tests and try-outs: scripts/fixtures/seed.json.",
+  "users": [],
+  "categories": [
+    {
+      "id": "academic",
+      "icon": "docs",
+      "sort": 1,
+      "name": {
+        "en": "Academic records",
+        "th": "ผลการเรียน"
+      }
+    },
+    {
+      "id": "enrollment",
+      "icon": "calendar",
+      "sort": 2,
+      "name": {
+        "en": "Registration",
+        "th": "ลงทะเบียนเรียน"
+      }
+    },
+    {
+      "id": "graduation",
+      "icon": "cap",
+      "sort": 3,
+      "name": {
+        "en": "Graduation",
+        "th": "จบการศึกษา"
+      }
+    },
+    {
+      "id": "finance",
+      "icon": "coins",
+      "sort": 4,
+      "name": {
+        "en": "Fees and scholarships",
+        "th": "ค่าเทอมและทุนการศึกษา"
+      }
+    },
+    {
+      "id": "general",
+      "icon": "clipboard",
+      "sort": 5,
+      "name": {
+        "en": "General requests",
+        "th": "คำร้องทั่วไป"
+      }
+    }
+  ],
+  "items": [],
+  "announcements": [],
+  "requests": [],
+  "timetable": {
+    "terms": {}
+  }
+}

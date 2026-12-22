@@ -1,0 +1,114 @@
+.field { position: relative; display: block; }
+
+.field__label {
+  display: block;
+  margin-bottom: .375rem;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.field__input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid var(--c-line-control);
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+  font-size: var(--fs-md);
+  transition: border-color .2s var(--ease), box-shadow .2s var(--ease);
+}
+.field__input:focus {
+  outline: none;
+  border-color: var(--c-primary-strong);
+  box-shadow: 0 0 0 1px var(--c-primary-strong), 0 0 0 5px rgb(31 143 229 / .18);
+}
+
+.field--with-action .field__input { padding-right: 3.5rem; }
+.field__action {
+  position: absolute;
+  right: .25rem;
+  bottom: .25rem;
+  width: 2.25rem; height: 2.25rem;
+  display: grid;
+  place-items: center;
+  border-radius: .625rem;
+  color: var(--c-text-3);
+}
+.field__action:hover { background: rgb(127 150 200 / .14); }
+
+.form-error {
+  padding: .625rem .875rem;
+  border-radius: var(--r-sm);
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
+  font-size: var(--fs-sm);
+}
+.form-error:empty { display: none; }
+
+/* The bot check box (Cloudflare Turnstile), shown only when it is set up; space kept so the form does not jump */
+.bot-check:not([hidden]) { min-height: 4.0625rem; max-width: 100%; min-width: 0; }
+
+/* Search box used inside page headers */
+.search {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  min-height: 3rem;
+  padding: 0 1rem;
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+  color: var(--c-text-3);
+  box-shadow: var(--shadow-1);
+  transition: box-shadow .2s var(--ease);
+}
+.search:focus-within { box-shadow: 0 0 0 2px var(--c-primary-strong), 0 0 0 5px rgb(94 194 255 / .55); }
+.search input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 3rem;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--c-text);
+}
+.search input::-webkit-search-cancel-button { cursor: pointer; }
+
+/* Hint and error under a field (shared by every form) */
+.field__hint { margin-top: .375rem; font-size: var(--fs-xs); color: var(--c-text-3); }
+.field__error { margin-top: .375rem; font-size: var(--fs-xs); font-weight: 600; color: var(--c-danger-text); }
+.field__error:empty { display: none; }
+.field__input[aria-invalid="true"] { border-color: var(--c-danger); }
+.field__req { color: var(--c-danger-text); }
+
+.field:has(> select.field__input) { min-width: min(9rem, 100%); }
+
+input[type="file"] { max-width: 100%; font-size: var(--fs-sm); color: var(--c-text-2); }
+.field__input[type="file"] { padding: .3125rem .375rem; line-height: 2rem; }
+input[type="file"]::file-selector-button {
+  min-height: 2rem;
+  margin-inline-end: .75rem;
+  padding: 0 .875rem;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-pill);
+  background: var(--c-info-bg);
+  color: var(--c-primary-strong);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color .2s var(--ease);
+}
+input[type="file"]:hover::file-selector-button { background: #D5E9FC; }
+
+form[role="search"] > .btn,
+form[role="search"] > label:has(> input[type="checkbox"]) { min-height: 2.75rem; }
+
+@media (pointer: coarse) {
+  .field__input { min-height: 3rem; }
+  form[role="search"] > .btn { min-height: 3rem; }
+  .field__action { right: .125rem; bottom: .125rem; width: 2.75rem; height: 2.75rem; }
+  label:has(> input:is([type="checkbox"], [type="radio"])) { min-height: 2.75rem; }
+}
+@media (max-width: 959.98px) {
+  .field__hint, .field__error { font-size: var(--fs-sm); }
+}

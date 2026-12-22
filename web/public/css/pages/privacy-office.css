@@ -1,0 +1,32 @@
+.po-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; overflow-x: clip; padding-block: 1rem; }
+.po-views, .po-view { display: grid; gap: 1rem; min-width: 0; align-content: start; }
+.po-view[hidden] { display: none; }
+.po-panel { display: grid; gap: 0.75rem; min-width: 0; padding: 1rem; border: 1px solid var(--c-line); border-radius: var(--r-lg); background: var(--c-surface); }
+.po-title { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.po-subtitle { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.po-hint, .po-message, .po-count { margin: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.po-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.po-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
+.po-bar .field { min-width: 0; flex: 1 1 10rem; max-width: 18rem; }
+.po-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-width: 0; }
+.po-scroll:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.po-caption { padding: 0.5rem 0.75rem; text-align: start; font-size: var(--fs-xs); color: var(--c-text-3); overflow-wrap: anywhere; }
+.po-table th, .po-table td { min-width: 5rem; }
+.po-ref { font-family: ui-monospace, monospace; font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.po-overdue { color: var(--c-warn-text); font-weight: 600; }
+.po-empty { margin: 0; padding: 1.5rem 1rem; text-align: center; color: var(--c-text-2); background: var(--c-surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow-wrap: anywhere; }
+.po-warn { margin: 0; padding: 0.75rem 1rem; border-radius: var(--r-md); background: var(--c-warn-bg); color: var(--c-warn-text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.po-list { display: grid; gap: 0.25rem; margin: 0; padding-inline-start: 1.25rem; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.po-facts { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 0.375rem 1rem; margin: 0; font-size: var(--fs-sm); }
+.po-facts dt { font-weight: 600; overflow-wrap: anywhere; }
+.po-facts dd { margin: 0; overflow-wrap: anywhere; }
+.po-blocks { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.po-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; min-width: 0; }
+.po-preview-box { display: grid; gap: 1rem; min-width: 0; }
+.po-preview .pv-notice-body { display: grid; gap: 0.5rem; line-height: 1.7; overflow-wrap: anywhere; }
+.po-preview h3, .po-preview p, .po-preview ul { margin: 0; }
+@media (max-width: 36em) {
+  .po-bar .field { max-width: none; }
+  .po-facts { grid-template-columns: minmax(0, 1fr); }
+  .po-table th, .po-table td { padding: 0.5rem; min-width: 4rem; }
+}

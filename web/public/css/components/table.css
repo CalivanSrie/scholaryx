@@ -1,0 +1,17 @@
+.table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface); }
+.data-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.data-table th, .data-table td { padding: .5rem .625rem; border-bottom: 1px solid var(--c-line); text-align: start; vertical-align: top; overflow-wrap: break-word; min-width: 4rem; }
+.data-table th { background: var(--c-surface-2); font-weight: 600; }
+.data-table td:first-child:not(.num, [data-num], :has(input, select)) { min-width: 8rem; }
+.table-scroll > .data-table tr:last-child > * { border-bottom: 0; }
+.data-table .num, .data-table [data-num] { text-align: end; white-space: nowrap; }
+.data-table--compact th, .data-table--compact td { padding: .375rem .5rem; vertical-align: middle; }
+
+@media (max-width: 959.98px) {
+  .table-scroll > .data-table :is(th, td):first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--c-surface); box-shadow: inset -1px 0 0 var(--c-line); }
+  .table-scroll > .data-table th:first-child { background: var(--c-surface-2); }
+}
+
+@media print {
+  .table-scroll { overflow: visible; border: 0; }
+}

@@ -1,0 +1,11 @@
+html:not([data-page-settled]) .app-powered { display: none; }
+
+html:not([data-page-settled]) .app-main[data-hold] > :not(.topbar),
+html:not([data-page-settled]) .app-main[data-hold] .topbar .staff-tabs,
+html:not([data-page-settled]) .app-main[data-hold] .topbar .tab-more,
+html:not([data-page-settled]) [data-hold-from],
+html:not([data-page-settled]) [data-hold-from] ~ * { visibility: hidden; }
+
+@media (max-width: 959.98px) {
+  .app-nav:empty { min-height: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+}

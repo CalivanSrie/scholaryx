@@ -1,0 +1,202 @@
+{
+  "_readme": "Defaults that come with each update: leave this file as it is. The admin back office (/console) saves its changes to the private folder (../scholaryx-private/settings.json), layered on top of this file. Server, session and security values that have no screen there go in config/app.json of the private folder (only the values you change) and need a restart. Environment variables PORT and HOST override server.port and server.host. See SECURITY.md at the top of the repository before going live.",
+  "server": {
+    "host": "127.0.0.1",
+    "port": 3000,
+    "_readme_trustProxy": "false: the visitor is the computer that connects. true: behind your own proxy, the visitor is the entry trustProxyHops from the end of X-Forwarded-For (1 = the last). \"cloudflare\": behind Cloudflare (Tunnel), the visitor is CF-Connecting-IP, believed only when the connection comes from this computer or from trustedProxies. Never turn on without a proxy in front: anyone could then pick their own address.",
+    "trustProxy": false,
+    "trustProxyHops": 1,
+    "trustedProxies": [],
+    "secureCookies": false,
+    "allowedOrigins": []
+  },
+  "site": {
+    "publicUrl": ""
+  },
+  "session": {
+    "_readme": "persist: keep people signed in when the server restarts (saved as hashes in the private folder; delete sessions.json there to sign everyone out).",
+    "ttlHours": 8,
+    "persist": true,
+    "idleMinutes": {
+      "admin": 30,
+      "staff": 30
+    }
+  },
+  "auth": {
+    "_readme_accounts": "There is no self sign-up: admins create accounts (Admin → Accounts) and, when email is set up, send each person an invitation to set a password. The university sign-in only opens accounts that already exist.",
+    "passkey": {
+      "_readme": "Sign in with fingerprint or face. Leave rpId and origins empty to use site.publicUrl, or the address in the browser. Changing rpId later makes existing passkeys stop working.",
+      "enabled": true,
+      "rpId": "",
+      "origins": []
+    },
+    "sso": {
+      "_readme": "Sign in with the university account (OpenID Connect). Fill this in from the back office. The client secret is stored as SCX_SSO_CLIENT_SECRET in the private secrets.env, never here. On the first sign-in a university account is joined to the account with its email (or student number, matchBy) and is known by the university's own ID from then on. An account someone made on the self sign-up page of older versions is not joined that way (anyone could sign up with any email), nor, with matchBy studentId, a teacher, staff or admin account: its owner signs in with its password first, then with the university account. Other providers than Microsoft must mark the email as verified (email_verified).",
+      "enabled": false,
+      "provider": "microsoft",
+      "tenantId": "",
+      "issuer": "",
+      "clientId": "",
+      "scopes": "openid email profile",
+      "matchBy": "email",
+      "studentIdClaim": "",
+      "allowedDomains": []
+    }
+  },
+  "roles": {
+    "_readme": "Who may do what is fixed in server/lib/access.js. adminCanHandleRequests: let admins also do staff work (handle requests, announcements, document list). Off by default, so the person who changes settings and accounts is not the person who approves documents.",
+    "adminCanHandleRequests": false
+  },
+  "security": {
+    "twoFactor": {
+      "_readme": "Two-step sign-in (authenticator app codes). requiredRoles must turn it on before using anything else. trustSso: skip the code after the university sign-in (only if the university already asks for a second step there).",
+      "requiredRoles": [
+        "admin",
+        "staff"
+      ],
+      "trustSso": false
+    },
+    "_readme": "Many students share one campus IP address. Raise the per-address numbers if whole campuses get locked out.",
+    "loginMaxAttempts": 10,
+    "loginMaxAttemptsPerAddress": 100,
+    "loginWindowMinutes": 15,
+    "loginAccountLock": {
+      "_readme": "Wrong passwords for one account from all addresses together within loginWindowMinutes. At maxFailures the account waits firstWaitMinutes, doubling each time it trips again up to maxWaitMinutes. While it waits, only addresses that signed in to that account before (in the last 90 days) may try its password; passkeys and the university sign-in are not affected.",
+      "maxFailures": 20,
+      "firstWaitMinutes": 5,
+      "maxWaitMinutes": 60
+    },
+    "rateLimits": {
+      "_readme": "Requests allowed in a time window. Over the limit the server answers 429 and says how long to wait. Signed-in calls count per account; signed-out calls count per address (raise perAddress if a whole campus shares one address). What each upload accepts is fixed in server/lib/uploads.js.",
+      "api": {
+        "perAccount": 300,
+        "perAddress": 600,
+        "windowMinutes": 1
+      },
+      "uploads": {
+        "maxPerWindow": 60,
+        "windowMinutes": 10
+      },
+      "downloads": {
+        "maxPerWindow": 300,
+        "windowMinutes": 10
+      },
+      "avatarChanges": {
+        "maxPerWindow": 20,
+        "windowMinutes": 60
+      },
+      "passwordResets": {
+        "_readme": "Forgot-password requests from one address, for any account, existing or not (a listed campus address gets 20 times as many). Each account also gets at most 3 emails an hour.",
+        "perAddress": 10,
+        "windowMinutes": 60
+      },
+      "messages": {
+        "_readme": "Messages one address may send from /contact, /qa and /feedback together (a listed campus address gets 20 times as many). Messages that fail the checks do not count.",
+        "maxPerWindow": 5,
+        "windowMinutes": 10
+      }
+    }
+  },
+  "landing": {
+    "_readme": "The public front page at /. Usually changed in /console → Front page (applies at once). enabled false: / goes straight to sign-in as before. Links: https://… or a path on this site such as /news (a path works on any address the site runs on, localhost included). Empty texts fall back to the built-in wording. Banner pictures are uploaded in the back office (saved in data/site, move with SCX_SITE_DIR).",
+    "enabled": true,
+    "hero": {
+      "title": { "th": "", "en": "" },
+      "subtitle": { "th": "", "en": "" },
+      "alt": { "th": "", "en": "" },
+      "link": ""
+    },
+    "buttons": {
+      "news": {
+        "enabled": true,
+        "title": { "th": "ข่าวสาร", "en": "News" },
+        "subtitle": { "th": "ประกาศและกิจกรรมล่าสุด", "en": "Latest announcements and events" },
+        "url": "/news"
+      },
+      "programs": {
+        "enabled": true,
+        "title": { "th": "คณะและสาขา", "en": "Faculties and programs" },
+        "subtitle": { "th": "หลักสูตรที่เปิดสอน", "en": "Programs we offer" },
+        "url": "/programs"
+      }
+    },
+    "social": {
+      "facebook": { "enabled": true, "url": "" },
+      "x": { "enabled": true, "url": "" },
+      "youtube": { "enabled": true, "url": "" },
+      "instagram": { "enabled": true, "url": "" },
+      "tiktok": { "enabled": true, "url": "" },
+      "line": { "enabled": true, "url": "" }
+    },
+    "footer": {
+      "copyright": { "th": "", "en": "" }
+    },
+    "news": {
+      "_readme": "/news on this site lists the announcements staff post. Switch off to keep announcements for signed-in people only.",
+      "enabled": true
+    },
+    "programs": {
+      "_readme": "/programs on this site lists these faculties. Link: optional, https://… or a path on this site.",
+      "list": []
+    }
+  },
+  "sitePages": {
+    "_readme": "The university's own pages at /<folder>/ (home page, posts with pictures and WebM clips, menu, highlighted button, slides). Edited at /site by admins and all-faculty staff; only admins change the folder or switch it off. Files are kept in data/site (move with SCX_SITE_DIR).",
+    "enabled": true,
+    "folder": "edu",
+    "menu": [
+      {
+        "name": { "th": "ข่าวสาร", "en": "News" }, "url": "/news",
+        "children": [
+          { "name": { "th": "ข่าวประชาสัมพันธ์", "en": "Press releases" }, "url": "/news?cat=ข่าวประชาสัมพันธ์" },
+          { "name": { "th": "ประกาศ", "en": "Announcements" }, "url": "/news?cat=ประกาศ" },
+          { "name": { "th": "ข่าวรับสมัครงาน", "en": "Jobs" }, "url": "/news?cat=ข่าวรับสมัครงาน" },
+          { "name": { "th": "ไฮไลต์", "en": "Highlights" }, "url": "/news?pinned=1" }
+        ]
+      },
+      {
+        "name": { "th": "คณะและหน่วยงาน", "en": "Faculties and units" }, "url": "",
+        "children": [
+          { "name": { "th": "คณะภายในมหาวิทยาลัย", "en": "Faculties" }, "url": "/programs" },
+          { "name": { "th": "หน่วยงานภายในมหาวิทยาลัย", "en": "Offices and units" }, "url": "/units" }
+        ]
+      },
+      {
+        "name": { "th": "บริการนักศึกษา", "en": "Student services" }, "url": "",
+        "children": [
+          { "name": { "th": "ยื่นคำร้องออนไลน์", "en": "Online requests" }, "url": "/request" },
+          { "name": { "th": "ติดตามสถานะคำร้อง", "en": "Request status" }, "url": "/status" }
+        ]
+      },
+      {
+        "name": { "th": "ติดต่อเรา", "en": "Contact" }, "url": "",
+        "children": [
+          { "name": { "th": "ติดต่อสอบถาม", "en": "Enquiries" }, "url": "/contact" },
+          { "name": { "th": "ถาม-ตอบ (Q&A)", "en": "Questions and answers (Q&A)" }, "url": "/qa" },
+          { "name": { "th": "แนะนำ ติชม ร้องเรียน", "en": "Suggestions, praise and complaints" }, "url": "/feedback" }
+        ]
+      }
+    ],
+    "cta": { "label": { "th": "สมัครเรียน", "en": "Apply" }, "url": "/programs" },
+    "footer": {
+      "address": { "th": "", "en": "" },
+      "phone": "",
+      "email": [],
+      "links": [
+        { "name": { "th": "ข่าวสารและประกาศ", "en": "News and announcements" }, "url": "/news" },
+        { "name": { "th": "คณะและหน่วยงาน", "en": "Faculties and offices" }, "url": "/programs" },
+        { "name": { "th": "ยื่นคำร้องออนไลน์", "en": "Online requests" }, "url": "/login" }
+      ]
+    },
+    "slides": []
+  },
+  "network": {
+    "_readme": "Allowed network addresses (for example the campus network behind one address). Listed addresses get listedLimits instead of the per-address limits. adminOnlyFromAllowlist: the admin back office answers only to listed addresses. Usually changed in /console → Network and limits (applies at once). Entries: an address (203.0.113.7) or a range (203.0.113.0/24, 2001:db8::/48).",
+    "allowlist": [],
+    "adminOnlyFromAllowlist": false,
+    "listedLimits": {
+      "apiPerAddress": 6000,
+      "loginPerAddress": 1000
+    }
+  }
+}

@@ -1,0 +1,36 @@
+.adv-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; overflow-x: clip; padding-block: 1rem; }
+.adv-view { display: grid; gap: 1rem; min-width: 0; align-content: start; }
+.adv-message, .adv-hint { margin: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.adv-title { font-size: var(--fs-lg); margin: 0; overflow-wrap: anywhere; }
+.adv-subtitle { font-size: var(--fs-md); margin: 0.5rem 0 0; overflow-wrap: anywhere; }
+.adv-card { display: grid; gap: 0.5rem; min-width: 0; padding: 1rem; border: 1px solid var(--c-line); border-radius: var(--r-lg); background: var(--c-surface); }
+.adv-card a { overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .adv-card a { display: inline-flex; align-items: center; justify-self: start; min-height: 2.75rem; }
+}
+.adv-who { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; min-width: 0; }
+.adv-who .icon { width: 1.5rem; height: 1.5rem; flex: none; color: var(--c-text-2); }
+.adv-who__name { font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.adv-section { display: grid; gap: 0.75rem; min-width: 0; }
+.adv-week { display: grid; gap: 0.5rem; min-width: 0; }
+.adv-week__title { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--c-text-2); overflow-wrap: anywhere; }
+.adv-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; min-width: 0; }
+.adv-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; padding: 0.625rem 0.75rem; border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface); min-width: 0; }
+.adv-row__main { display: grid; gap: 0.125rem; min-width: 0; flex: 1 1 14rem; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.adv-row__when { font-weight: 600; font-size: var(--fs-md); }
+.adv-row__form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; min-width: 0; flex: 1 1 16rem; justify-content: flex-end; }
+.adv-row__form .field { min-width: 0; flex: 1 1 10rem; max-width: 20rem; }
+.adv-status { display: inline-flex; align-items: center; gap: 0.25rem; font-weight: 600; white-space: nowrap; font-size: var(--fs-sm); }
+.adv-status .icon { width: 1rem; height: 1rem; flex: none; }
+.adv-status--booked, .adv-status--held { color: var(--c-success-text); }
+.adv-status--missed, .adv-status--cancelled { color: var(--c-danger-text); }
+.adv-status--open { color: var(--c-text-2); }
+.adv-note { display: grid; gap: 0.375rem; min-width: 0; padding: 0.75rem; border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface); }
+.adv-note__meta { margin: 0; font-size: var(--fs-xs); color: var(--c-text-3); overflow-wrap: anywhere; }
+.adv-note__text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.adv-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.adv-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
+.adv-bar .field { min-width: 0; flex: 1 1 10rem; max-width: 18rem; }
+.adv-form { display: grid; gap: 0.75rem; min-width: 0; max-width: 40rem; }
+.adv-check { display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--fs-sm); }
+.adv-scroll:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }

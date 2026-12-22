@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="referrer" content="no-referrer">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/pages/auth.css">
+  <link rel="stylesheet" href="/css/pages/apply.css">
+  <script type="module" src="/js/core/lazy.js?page=apply"></script>
+</head>
+<body class="auth-page">
+  <div class="lang-corner" id="lang-switch"></div>
+  <main class="ap-page">
+    <header class="ap-head">
+      <a class="ap-home" href="/apply" data-i18n-label="apply.pageTitle"><img class="ap-logo" src="/assets/logo.svg" alt="" width="56" height="56" data-brand="logo"></a>
+      <p class="ap-hint" data-brand="institution"></p>
+      <h1 class="ap-title" id="ap-title" tabindex="-1" data-i18n="apply.pageTitle"></h1>
+    </header>
+    <nav class="ap-bar" id="ap-bar" hidden></nav>
+    <div class="ap-body" id="ap-body" aria-live="polite"></div>
+    <p class="auth__powered">Scholaryx · Powered by <strong>ArkadianHaus</strong></p>
+  </main>
+</body>
+</html>

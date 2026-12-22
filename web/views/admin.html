@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/card.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/reveal.css">
+  <link rel="stylesheet" href="/css/pages/admin.css">
+  <link rel="stylesheet" href="/css/pages/admin-users.css">
+  <link rel="stylesheet" href="/css/pages/admin-timetable.css">
+  <link rel="stylesheet" href="/css/pages/admin-org.css">
+  <link rel="stylesheet" href="/css/pages/admin-network.css">
+  <link rel="stylesheet" href="/css/pages/admin-landing.css">
+  <link rel="stylesheet" href="/css/pages/admin-features.css">
+  <link rel="stylesheet" href="/css/pages/admin-flows.css">
+  <link rel="stylesheet" href="/css/components/import-panel.css">
+  <link rel="stylesheet" href="/css/pages/admin-translate.css">
+  <link rel="stylesheet" href="/css/pages/admin-languages.css">
+  <link rel="stylesheet" href="/css/pages/admin-docgen.css">
+  <link rel="stylesheet" href="/css/pages/admin-site-mode.css">
+  <link rel="stylesheet" href="/css/pages/admin-dirsync.css">
+  <link rel="stylesheet" href="/css/pages/admin-reclists.css">
+  <link rel="stylesheet" href="/css/components/grant-note.css">
+  <script type="module" src="/js/core/lazy.js?page=admin"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="admin.pageTitle"></h1>
+            <span></span>
+          </div>
+          <nav class="staff-tabs admin-tabs" id="admin-tabs" data-sections="overview:home users:users org:building roles:user flows:check-square timetable:calendar landing:grid translations:message templates:docs security:shield systems:settings dirsync:refresh reclists:clipboard history:history" data-i18n-label="admin.pageTitle">
+            <a href="#" data-view="overview" data-i18n="admin.tab.overview"></a>
+            <a href="#users" data-view="users" data-i18n="admin.tab.users"></a>
+            <a href="#org" data-view="org" data-i18n="admin.tab.org"></a>
+            <a href="#roles" data-view="roles" data-i18n="admin.tab.roles"></a>
+            <a href="#flows" data-view="flows" data-i18n="workflow.flows.tab"></a>
+            <a href="#timetable" data-view="timetable" data-i18n="admin.tab.timetable"></a>
+            <a href="#landing" data-view="landing" data-i18n="admin.tab.landing"></a>
+            <a href="#translations" data-view="translations" data-i18n="translate.tab"></a>
+            <a href="#templates" data-view="templates" data-i18n="docgen.tab"></a>
+            <a href="#security" data-view="security" data-i18n="admin.tab.security"></a>
+            <a href="#systems" data-view="systems" data-i18n="features.tab"></a>
+            <a href="#dirsync" data-view="dirsync" data-i18n="dirsync.tab"></a>
+            <a href="#reclists" data-view="reclists" data-i18n="reclists.tab"></a>
+            <a href="#history" data-view="history" data-i18n="admin.tab.history"></a>
+          </nav>
+        </div>
+      </header>
+
+      <div class="container admin" id="admin" data-view="overview">
+        <!-- Overview: filled by admin-overview.js -->
+        <section class="overview" id="overview" data-group="overview" aria-labelledby="ov-title">
+          <h2 class="visually-hidden" id="ov-title" data-i18n="admin.tab.overview"></h2>
+        </section>
+        <section class="translate-note" id="translate-note" data-group="overview" aria-live="polite" hidden></section>
+
+        <section class="card status-row" data-group="security" aria-labelledby="status-title">
+          <h2 class="visually-hidden" id="status-title" data-i18n="admin.status"></h2>
+          <div class="status-pill" id="status-sso" hidden></div>
+          <div class="status-pill" id="status-passkey" hidden></div>
+        </section>
+
+        <!-- Public front page (server/lib/landing.js) -->
+        <form method="post" class="card landing" id="landing-form" data-group="landing" aria-labelledby="landing-title" novalidate hidden>
+          <h2 class="card__title" id="landing-title" data-i18n="admin.landing.title"></h2>
+          <p class="card__intro"><span data-i18n="features.landingIntro"></span> <a class="link" href="/" target="_blank" rel="noopener" data-web-only data-i18n="admin.landing.open"></a></p>
+
+          <fieldset class="field landing__group">
+            <legend class="landing__legend" data-i18n="admin.landing.banner"></legend>
+            <div class="landing__banners" id="lp-banners"></div>
+            <p class="field__hint" data-i18n="admin.landing.bannerRules"></p>
+            <div class="field-grid" id="lp-hero-texts"></div>
+            <div class="field">
+              <label class="field__label" for="lp-hero-link" data-i18n="admin.landing.heroLink"></label>
+              <input class="field__input" id="lp-hero-link" data-lp="hero.link" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.university.ac.th">
+              <p class="field__error" data-error-for="hero.link" hidden></p>
+            </div>
+          </fieldset>
+
+          <fieldset class="field landing__group">
+            <legend class="landing__legend" data-i18n="admin.landing.buttons"></legend>
+            <div class="landing__buttons" id="lp-buttons"></div>
+          </fieldset>
+
+          <fieldset class="field landing__group">
+            <legend class="landing__legend" data-i18n="admin.landing.pages"></legend>
+            <label class="switch switch--row">
+              <input type="checkbox" data-lp="news.enabled">
+              <span class="switch__track" aria-hidden="true"></span>
+              <span><span data-i18n="admin.landing.newsPage"></span><small data-i18n="admin.landing.newsPageHint"></small></span>
+            </label>
+            <div class="field">
+              <label class="field__label" for="lp-programs" data-i18n="admin.landing.programsList"></label>
+              <textarea class="field__input landing__programs" id="lp-programs" rows="6" autocomplete="off" spellcheck="false"></textarea>
+              <p class="field__hint" data-i18n="admin.landing.programsHint" data-i18n-lines="langpolish.link"></p>
+              <p class="field__error" data-error-for="programs.list" hidden></p>
+            </div>
+          </fieldset>
+
+          <fieldset class="field landing__group">
+            <legend class="landing__legend" data-i18n="admin.landing.social"></legend>
+            <p class="field__hint" data-i18n="admin.landing.socialHint"></p>
+            <div class="landing__social" id="lp-social"></div>
+          </fieldset>
+
+          <fieldset class="field landing__group">
+            <legend class="landing__legend" data-i18n="admin.landing.footer"></legend>
+            <div class="field-grid" id="lp-footer"></div>
+            <p class="field__hint" data-i18n="admin.landing.footerHint"></p>
+          </fieldset>
+
+          <div class="save-bar">
+            <p class="form-error" id="landing-error" role="alert" hidden></p>
+            <button class="btn btn--primary" type="submit" id="landing-save" data-i18n="admin.landing.save"></button>
+          </div>
+        </form>
+
+        <!-- Class timetable -->
+        <section class="card timetable" id="timetable" data-group="timetable" aria-labelledby="timetable-title" hidden>
+          <h2 class="card__title" id="timetable-title" data-i18n="timetable.adminTitle"></h2>
+          <p class="card__intro" data-i18n="timetable.adminIntro"></p>
+          <div class="field-grid tt-grid">
+            <div class="field">
+              <label class="field__label" for="tt-term" data-i18n="timetable.term"></label>
+              <input class="field__input" id="tt-term" inputmode="numeric" autocomplete="off" placeholder="2569/2" maxlength="6">
+              <p class="field__hint" data-i18n="timetable.termHint"></p>
+            </div>
+            <div class="field">
+              <label class="field__label" for="tt-current" data-i18n="timetable.currentLabel"></label>
+              <select class="field__input" id="tt-current"></select>
+            </div>
+          </div>
+          <div class="tt-imports">
+            <label class="btn btn--outline btn--sm tt-import"><span data-i18n="timetable.importSections"></span><input type="file" id="tt-file-sections" accept=".csv,text/csv" hidden></label>
+            <label class="btn btn--outline btn--sm tt-import"><span data-i18n="timetable.importEnrollments"></span><input type="file" id="tt-file-enrollments" accept=".csv,text/csv" hidden></label>
+            <label class="btn btn--outline btn--sm tt-import"><span data-i18n="timetable.importAdvisors"></span><input type="file" id="tt-file-advisors" accept=".csv,text/csv" hidden></label>
+          </div>
+          <p class="field__hint">
+            <span data-i18n="timetable.templates"></span>
+            <a class="link" href="/templates/sections.csv" download>sections.csv</a> ·
+            <a class="link" href="/templates/enrollments.csv" download>enrollments.csv</a> ·
+            <a class="link" href="/templates/advisors.csv" download>advisors.csv</a>
+          </p>
+          <div class="tt-result" id="tt-result" aria-live="polite"></div>
+          <ul class="tt-terms" id="tt-terms"></ul>
+        </section>
+
+        <!-- Accounts -->
+        <section class="card users" id="users" data-group="users" aria-labelledby="users-title" hidden>
+          <div class="card__head">
+            <h2 class="card__title" id="users-title" data-i18n="admin.users.title"></h2>
+            <div class="card__head-actions">
+              <a class="btn btn--outline btn--sm" id="users-export" href="/api/admin/users.csv" download>
+                <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#download"/></svg>
+                <span data-i18n="staff.export"></span>
+              </a>
+              <button class="btn btn--primary btn--sm" type="button" id="user-add">
+                <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#user"/></svg>
+                <span data-i18n="admin.users.add"></span>
+              </button>
+            </div>
+          </div>
+          <div class="users__filters">
+            <input class="field__input" id="user-search" type="search" autocomplete="off" data-i18n-placeholder="admin.users.search" data-i18n-label="admin.users.search">
+            <select class="field__input" id="user-role" data-i18n-label="admin.users.role">
+              <option value="" data-i18n="admin.users.allRoles"></option>
+              <option value="student" data-i18n="role.student"></option>
+              <option value="teacher" data-i18n="role.teacher"></option>
+              <option value="staff" data-i18n="role.staff"></option>
+              <option value="admin" data-i18n="role.admin"></option>
+            </select>
+            <select class="field__input" id="user-state" data-i18n-label="admin.users.state">
+              <option value="" data-i18n="admin.users.allStates"></option>
+              <option value="active" data-i18n="admin.users.active"></option>
+              <option value="off" data-i18n="admin.users.off"></option>
+            </select>
+          </div>
+          <ul class="users__list" id="user-list" aria-live="polite"></ul>
+        </section>
+
+        <section class="card org" id="org" data-group="org" aria-labelledby="org-title" hidden>
+          <h2 class="card__title" id="org-title" data-i18n="admin.org.title"></h2>
+          <p class="card__intro" data-i18n="admin.org.intro"></p>
+          <div class="org-tree" id="org-tree" aria-live="polite"></div>
+        </section>
+
+        <section class="card roles" id="roles" data-group="roles" aria-labelledby="roles-title" hidden>
+          <div class="card__head">
+            <h2 class="card__title" id="roles-title" data-i18n="admin.roles.title"></h2>
+            <div class="card__head-actions">
+              <button class="btn btn--primary btn--sm" type="button" id="role-add">
+                <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#shield"/></svg>
+                <span data-i18n="admin.roles.add"></span>
+              </button>
+            </div>
+          </div>
+          <p class="card__intro" data-i18n="admin.roles.intro"></p>
+          <ul class="users__list" id="role-list" aria-live="polite"></ul>
+        </section>
+
+        <section class="card flows" id="flows" data-group="flows" aria-labelledby="flows-title" hidden>
+          <h2 class="card__title" id="flows-title" data-i18n="workflow.flows.title"></h2>
+          <p class="card__intro" data-i18n="workflow.flows.intro"></p>
+          <ul class="users__list" id="flow-list" aria-live="polite"></ul>
+        </section>
+
+        <!-- Network addresses and limits (server/lib/network.js) -->
+        <form method="post" class="card network" id="network-form" data-group="security" aria-labelledby="network-title" novalidate hidden>
+          <h2 class="card__title" id="network-title" data-i18n="admin.network.title"></h2>
+          <p class="card__intro" data-i18n="admin.network.intro"></p>
+          <p class="network__you" id="network-you" role="status"></p>
+
+          <div class="field">
+            <label class="field__label" for="net-allowlist" data-i18n="admin.network.allowlist"></label>
+            <textarea class="field__input field__input--area network__list" id="net-allowlist" rows="5" autocomplete="off" spellcheck="false" data-i18n-placeholder="admin.network.allowlistPlaceholder"></textarea>
+            <p class="field__hint" data-i18n="admin.network.allowlistHint"></p>
+            <p class="field__error" data-error-for="network.allowlist" hidden></p>
+            <button class="btn btn--outline btn--sm network__add-me" type="button" id="net-add-me" hidden></button>
+          </div>
+
+          <label class="switch switch--row">
+            <input type="checkbox" id="net-admin-only">
+            <span class="switch__track" aria-hidden="true"></span>
+            <span><span data-i18n="admin.network.adminOnly"></span><small data-i18n="admin.network.adminOnlyHint"></small></span>
+          </label>
+          <p class="field__error" data-error-for="network.adminOnlyFromAllowlist" hidden></p>
+
+          <fieldset class="field network__group">
+            <legend class="field__label" data-i18n="admin.network.listedTitle"></legend>
+            <p class="field__hint" data-i18n="admin.network.listedHint"></p>
+            <div class="network__grid">
+              <div class="field">
+                <label class="field__label" for="lim-listed-apiPerAddress" data-i18n="admin.network.limit.listed-apiPerAddress"></label>
+                <input class="field__input" id="lim-listed-apiPerAddress" data-limit="network.listedLimits.apiPerAddress" type="number" inputmode="numeric" min="30" max="600000" step="1">
+                <p class="field__error" data-error-for="network.listedLimits.apiPerAddress" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="lim-listed-loginPerAddress" data-i18n="admin.network.limit.listed-loginPerAddress"></label>
+                <input class="field__input" id="lim-listed-loginPerAddress" data-limit="network.listedLimits.loginPerAddress" type="number" inputmode="numeric" min="5" max="100000" step="1">
+                <p class="field__error" data-error-for="network.listedLimits.loginPerAddress" hidden></p>
+              </div>
+            </div>
+          </fieldset>
+
+          <details class="advanced">
+            <summary data-i18n="admin.network.generalTitle"></summary>
+            <p class="field__hint" data-i18n="admin.network.generalHint"></p>
+            <div class="network__grid">
+              <div class="field">
+                <label class="field__label" for="lim-apiPerAccount" data-i18n="admin.network.limit.apiPerAccount"></label>
+                <input class="field__input" id="lim-apiPerAccount" data-limit="limits.apiPerAccount" type="number" inputmode="numeric" min="60" max="30000" step="1">
+                <p class="field__error" data-error-for="limits.apiPerAccount" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="lim-apiPerAddress" data-i18n="admin.network.limit.apiPerAddress"></label>
+                <input class="field__input" id="lim-apiPerAddress" data-limit="limits.apiPerAddress" type="number" inputmode="numeric" min="30" max="60000" step="1">
+                <p class="field__error" data-error-for="limits.apiPerAddress" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="lim-uploads" data-i18n="admin.network.limit.uploads"></label>
+                <input class="field__input" id="lim-uploads" data-limit="limits.uploads" type="number" inputmode="numeric" min="5" max="6000" step="1">
+                <p class="field__error" data-error-for="limits.uploads" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="lim-downloads" data-i18n="admin.network.limit.downloads"></label>
+                <input class="field__input" id="lim-downloads" data-limit="limits.downloads" type="number" inputmode="numeric" min="10" max="30000" step="1">
+                <p class="field__error" data-error-for="limits.downloads" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="lim-loginPerAccount" data-i18n="admin.network.limit.loginPerAccount"></label>
+                <input class="field__input" id="lim-loginPerAccount" data-limit="limits.loginPerAccount" type="number" inputmode="numeric" min="3" max="100" step="1">
+                <p class="field__error" data-error-for="limits.loginPerAccount" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="lim-loginPerAddress" data-i18n="admin.network.limit.loginPerAddress"></label>
+                <input class="field__input" id="lim-loginPerAddress" data-limit="limits.loginPerAddress" type="number" inputmode="numeric" min="5" max="10000" step="1">
+                <p class="field__error" data-error-for="limits.loginPerAddress" hidden></p>
+              </div>
+            </div>
+          </details>
+
+          <div class="save-bar">
+            <p class="form-error" id="network-error" role="alert" hidden></p>
+            <button class="btn btn--primary" type="submit" id="network-save" data-i18n="admin.network.save"></button>
+          </div>
+        </form>
+
+        <form method="post" id="settings-form" data-group="security" novalidate>
+          <!-- Public address -->
+          <section class="card" aria-labelledby="site-title">
+            <h2 class="card__title" id="site-title" data-i18n="admin.site.title"></h2>
+            <div class="field">
+              <label class="field__label" for="publicUrl" data-i18n="admin.site.publicUrl"></label>
+              <input class="field__input" id="publicUrl" data-path="site.publicUrl" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://docs.university.ac.th">
+              <p class="field__hint" data-i18n="admin.site.publicUrlHint"></p>
+              <p class="field__error" data-error-for="site.publicUrl" hidden></p>
+            </div>
+          </section>
+
+          <!-- University account -->
+          <section class="card" id="sso-card" aria-labelledby="sso-title" hidden>
+            <h2 class="card__title" id="sso-title" data-i18n="admin.sso.title"></h2>
+            <p class="card__intro" data-i18n="admin.sso.intro"></p>
+
+            <fieldset class="field">
+              <legend class="field__label" data-i18n="admin.sso.provider"></legend>
+              <div class="choice-row">
+                <label class="choice"><input type="radio" name="provider" value="microsoft" data-path="auth.sso.provider"><span>Microsoft 365</span></label>
+                <label class="choice"><input type="radio" name="provider" value="google" data-path="auth.sso.provider"><span>Google Workspace</span></label>
+                <label class="choice"><input type="radio" name="provider" value="other" data-path="auth.sso.provider"><span data-i18n="admin.sso.other"></span></label>
+              </div>
+            </fieldset>
+
+            <div class="field" data-show-for="microsoft">
+              <label class="field__label" for="tenantId" data-i18n="admin.sso.tenantId"></label>
+              <input class="field__input" id="tenantId" data-path="auth.sso.tenantId" autocomplete="off" spellcheck="false" placeholder="university.ac.th">
+              <p class="field__hint" data-i18n="admin.sso.tenantIdHint"></p>
+              <p class="field__error" data-error-for="auth.sso.tenantId" hidden></p>
+            </div>
+
+            <div class="field" data-show-for="other">
+              <label class="field__label" for="issuer" data-i18n="admin.sso.issuer"></label>
+              <input class="field__input" id="issuer" data-path="auth.sso.issuer" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://sso.university.ac.th/realms/students">
+              <p class="field__hint" data-i18n="admin.sso.issuerHint"></p>
+              <p class="field__error" data-error-for="auth.sso.issuer" hidden></p>
+            </div>
+
+            <div class="field">
+              <label class="field__label" for="clientId" data-i18n="admin.sso.clientId"></label>
+              <input class="field__input" id="clientId" data-path="auth.sso.clientId" autocomplete="off" spellcheck="false">
+              <p class="field__error" data-error-for="auth.sso.clientId" hidden></p>
+            </div>
+
+            <div class="field">
+              <label class="field__label" for="clientSecret" data-i18n="admin.sso.clientSecret"></label>
+              <input class="field__input" id="clientSecret" type="password" autocomplete="new-password" spellcheck="false">
+              <p class="field__hint" data-i18n="admin.sso.clientSecretHint"></p>
+              <p class="field__error" data-error-for="auth.sso.clientSecret" hidden></p>
+            </div>
+
+            <div class="field">
+              <span class="field__label" data-i18n="admin.sso.redirectUri"></span>
+              <div class="copy-row">
+                <code class="copy-row__value" id="redirect-uri"></code>
+                <button class="btn btn--outline btn--sm" type="button" id="copy-redirect" data-i18n="admin.copy"></button>
+              </div>
+              <p class="field__hint" data-i18n="admin.sso.redirectUriHint"></p>
+            </div>
+
+            <div class="field">
+              <label class="field__label" for="allowedDomains" data-i18n="admin.sso.domains"></label>
+              <input class="field__input" id="allowedDomains" data-path="auth.sso.allowedDomains" data-list autocomplete="off" spellcheck="false" placeholder="university.ac.th, student.university.ac.th">
+              <p class="field__hint" data-i18n="admin.sso.domainsHint"></p>
+              <p class="field__error" data-error-for="auth.sso.allowedDomains" hidden></p>
+            </div>
+
+            <div class="field-grid">
+              <div class="field">
+                <label class="field__label" for="matchBy" data-i18n="admin.sso.matchBy"></label>
+                <select class="field__input" id="matchBy" data-path="auth.sso.matchBy">
+                  <option value="email" data-i18n="admin.sso.matchEmail"></option>
+                  <option value="studentId" data-i18n="admin.sso.matchStudentId"></option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field__label" for="studentIdClaim" data-i18n="admin.sso.claim"></label>
+                <input class="field__input" id="studentIdClaim" data-path="auth.sso.studentIdClaim" autocomplete="off" spellcheck="false" placeholder="employee_id">
+                <p class="field__error" data-error-for="auth.sso.studentIdClaim" hidden></p>
+              </div>
+            </div>
+
+            <details class="advanced">
+              <summary data-i18n="admin.advanced"></summary>
+              <div class="field">
+                <label class="field__label" for="scopes" data-i18n="admin.sso.scopes"></label>
+                <input class="field__input" id="scopes" data-path="auth.sso.scopes" autocomplete="off" spellcheck="false">
+                <p class="field__error" data-error-for="auth.sso.scopes" hidden></p>
+              </div>
+            </details>
+
+            <div class="test-row">
+              <button class="btn btn--soft" type="button" id="sso-test">
+                <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#refresh"/></svg>
+                <span data-i18n="admin.sso.test"></span>
+              </button>
+              <p class="test-row__result" id="sso-test-result" role="status" hidden></p>
+            </div>
+            <p class="field__error" data-error-for="auth.sso.enabled" hidden></p>
+          </section>
+
+          <!-- Other sign-in options -->
+          <section class="card" aria-labelledby="signin-title">
+            <h2 class="card__title" id="signin-title" data-i18n="admin.signin.title"></h2>
+            <p class="card__intro" id="pk-note" hidden><span data-i18n="admin.signin.passkey"></span> · <span data-i18n="admin.signin.passkeyHint"></span></p>
+            <details class="advanced">
+              <summary data-i18n="admin.advanced"></summary>
+              <div class="field" data-passkey hidden>
+                <label class="field__label" for="rpId" data-i18n="admin.signin.rpId"></label>
+                <input class="field__input" id="rpId" data-path="auth.passkey.rpId" autocomplete="off" spellcheck="false" placeholder="docs.university.ac.th">
+                <p class="field__hint" data-i18n="admin.signin.rpIdHint"></p>
+                <p class="field__error" data-error-for="auth.passkey.rpId" hidden></p>
+              </div>
+              <div class="field" data-passkey hidden>
+                <label class="field__label" for="pkOrigins" data-i18n="admin.signin.origins"></label>
+                <input class="field__input" id="pkOrigins" data-path="auth.passkey.origins" data-list autocomplete="off" spellcheck="false">
+                <p class="field__error" data-error-for="auth.passkey.origins" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="allowedOrigins" data-i18n="admin.signin.allowedOrigins"></label>
+                <input class="field__input" id="allowedOrigins" data-path="server.allowedOrigins" data-list autocomplete="off" spellcheck="false">
+                <p class="field__hint" data-i18n="admin.signin.allowedOriginsHint"></p>
+                <p class="field__error" data-error-for="server.allowedOrigins" hidden></p>
+              </div>
+            </details>
+          </section>
+
+          <div class="save-bar">
+            <p class="form-error" id="save-error" role="alert" hidden></p>
+            <button class="btn btn--primary btn--lg" type="submit" id="save" data-i18n="admin.save"></button>
+          </div>
+        </form>
+
+        <!-- Secrets -->
+        <section class="card" data-group="security" aria-labelledby="secrets-title">
+          <h2 class="card__title" id="secrets-title" data-i18n="admin.secrets.title"></h2>
+          <p class="card__intro" data-i18n="admin.secrets.intro"></p>
+          <p class="path-note"><span data-i18n="admin.secrets.storedAt"></span> <code id="private-dir"></code></p>
+          <ul class="secret-list" id="secret-list"></ul>
+          <form method="post" class="secret-add" id="secret-form" novalidate>
+            <div class="field">
+              <label class="field__label" for="secret-name" data-i18n="admin.secrets.name"></label>
+              <input class="field__input" id="secret-name" autocomplete="off" spellcheck="false" placeholder="SCX_SMTP_URL">
+            </div>
+            <div class="field">
+              <label class="field__label" for="secret-value" data-i18n="admin.secrets.value"></label>
+              <input class="field__input" id="secret-value" type="password" autocomplete="new-password" spellcheck="false">
+            </div>
+            <button class="btn btn--outline" type="submit" data-i18n="admin.secrets.save"></button>
+          </form>
+          <p class="field__hint" data-i18n="admin.secrets.hint"></p>
+        </section>
+
+        <section class="card systems" id="systems" data-group="systems" aria-labelledby="systems-title" hidden>
+          <h2 class="card__title" id="systems-title" data-i18n="features.title"></h2>
+          <p class="card__intro" data-i18n="features.intro"></p>
+          <div class="systems__groups" id="systems-list"></div>
+          <div class="save-bar">
+            <p class="form-error" id="systems-error" role="alert" hidden></p>
+            <button class="btn btn--primary" type="button" id="systems-save" data-i18n="features.save" disabled></button>
+          </div>
+        </section>
+
+        <section class="card systems languages" id="languages" data-group="systems" aria-labelledby="languages-title" hidden>
+          <h2 class="card__title" id="languages-title" data-i18n="languages.title"></h2>
+          <p class="card__intro" data-i18n="languages.intro"></p>
+          <ul class="systems__list languages__list" id="languages-list"></ul>
+          <p class="languages__note" id="languages-note" role="status" hidden></p>
+          <div class="save-bar">
+            <p class="form-error" id="languages-error" role="alert" hidden></p>
+            <button class="btn btn--primary" type="button" id="languages-save" data-i18n="languages.save" disabled></button>
+          </div>
+        </section>
+
+        <section class="card systems site-mode" id="site-mode" data-group="systems" aria-labelledby="site-mode-title" hidden>
+          <h2 class="card__title" id="site-mode-title" data-i18n="sitemode.title"></h2>
+          <p class="card__intro" data-i18n="sitemode.intro"></p>
+          <p class="site-mode__now" id="site-mode-now"></p>
+          <ul class="site-mode__facts" id="site-mode-facts"></ul>
+          <p class="site-mode__note" id="site-mode-note" role="status" hidden></p>
+          <div class="field site-mode__confirm" id="site-mode-confirm-field">
+            <label class="field__label" for="site-mode-confirm" id="site-mode-confirm-label"></label>
+            <input class="field__input" id="site-mode-confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="10">
+          </div>
+          <div class="save-bar">
+            <p class="form-error" id="site-mode-error" role="alert" hidden></p>
+            <button class="btn btn--danger" type="button" id="site-mode-switch" data-i18n="sitemode.switch" disabled></button>
+          </div>
+        </section>
+
+        <section class="card translations" id="translations" data-group="translations" aria-labelledby="translations-title" hidden>
+          <h2 class="card__title" id="translations-title" data-i18n="translate.title"></h2>
+          <p class="card__intro" data-i18n="translate.intro"></p>
+          <p class="translations__note" id="translate-mode"></p>
+          <div class="translations__filters">
+            <div class="field">
+              <label class="field__label" for="translate-lang" data-i18n="translate.missingIn"></label>
+              <select class="field__input" id="translate-lang"></select>
+            </div>
+            <div class="field">
+              <label class="field__label" for="translate-source" data-i18n="translate.source"></label>
+              <select class="field__input" id="translate-source"></select>
+            </div>
+          </div>
+          <p class="translations__count" id="translate-count" aria-live="polite"></p>
+          <ul class="translations__list" id="translate-list"></ul>
+          <button class="btn btn--outline translations__more" type="button" id="translate-more" data-i18n="translate.more" hidden></button>
+        </section>
+
+        <section class="card doc-templates" id="templates" data-group="templates" aria-labelledby="templates-title" hidden>
+          <div class="card__head">
+            <h2 class="card__title" id="templates-title" data-i18n="docgen.templates.title"></h2>
+            <button class="btn btn--outline btn--sm" type="button" id="tpl-new" data-i18n="docgen.templates.new"></button>
+          </div>
+          <div class="tpl-list-wrap" id="tpl-list-wrap">
+            <p class="card__intro" data-i18n="docgen.templates.intro"></p>
+            <ul class="tpl-list" id="tpl-list"></ul>
+          </div>
+          <div class="tpl-editor" id="tpl-editor" aria-labelledby="tpl-editor-title" role="region" hidden></div>
+        </section>
+
+        <section class="card reclists" id="reclists" data-group="reclists" aria-labelledby="reclists-title" hidden>
+          <h2 class="card__title" id="reclists-title" data-i18n="reclists.title"></h2>
+          <p class="card__intro" data-i18n="reclists.intro"></p>
+          <div class="reclists__lists" id="reclists-lists"></div>
+        </section>
+
+        <section class="card dirsync" id="dirsync" data-group="dirsync" aria-labelledby="dirsync-title" hidden>
+          <h2 class="card__title" id="dirsync-title" data-i18n="dirsync.title"></h2>
+          <p class="card__intro" data-i18n="dirsync.intro"></p>
+          <form class="dirsync__form" id="dirsync-form" novalidate>
+            <fieldset class="dirsync__group">
+              <legend class="dirsync__legend" data-i18n="dirsync.provider"></legend>
+              <div class="dirsync__choices">
+                <label class="dirsync__choice"><input type="radio" name="dirsync-provider" value="microsoft"> <span data-i18n="dirsync.microsoft"></span></label>
+                <label class="dirsync__choice"><input type="radio" name="dirsync-provider" value="google"> <span data-i18n="dirsync.google"></span></label>
+              </div>
+              <div class="dirsync__fields" data-dirsync-for="microsoft">
+                <div class="field">
+                  <label class="field__label" for="dirsync-tenant" data-i18n="dirsync.tenantId"></label>
+                  <input class="field__input" id="dirsync-tenant" autocomplete="off" spellcheck="false" maxlength="100">
+                  <p class="field__error" data-error-for="tenantId" hidden></p>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="dirsync-client" data-i18n="dirsync.clientId"></label>
+                  <input class="field__input" id="dirsync-client" autocomplete="off" spellcheck="false" maxlength="100">
+                  <p class="field__error" data-error-for="clientId" hidden></p>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="dirsync-ms-secret" data-i18n="dirsync.clientSecret"></label>
+                  <input class="field__input" id="dirsync-ms-secret" type="password" autocomplete="new-password" spellcheck="false" maxlength="400">
+                  <p class="field__hint" data-i18n="dirsync.msHint"></p>
+                </div>
+              </div>
+              <div class="dirsync__fields" data-dirsync-for="google" hidden>
+                <div class="field dirsync__wide">
+                  <label class="field__label" for="dirsync-google-key" data-i18n="dirsync.serviceKey"></label>
+                  <textarea class="field__input dirsync__key" id="dirsync-google-key" rows="4" autocomplete="off" spellcheck="false"></textarea>
+                  <p class="field__hint" id="dirsync-google-account"></p>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="dirsync-google-admin" data-i18n="dirsync.googleAdmin"></label>
+                  <input class="field__input" id="dirsync-google-admin" type="email" autocomplete="off" spellcheck="false" maxlength="254">
+                  <p class="field__hint" data-i18n="dirsync.googleAdminHint"></p>
+                  <p class="field__error" data-error-for="googleAdmin" hidden></p>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="dirsync-google-customer" data-i18n="dirsync.googleCustomer"></label>
+                  <input class="field__input" id="dirsync-google-customer" autocomplete="off" spellcheck="false" maxlength="40">
+                  <p class="field__error" data-error-for="googleCustomer" hidden></p>
+                </div>
+              </div>
+              <p class="field__error" data-error-for="secret" hidden></p>
+              <label class="dirsync__check" id="dirsync-forget-row" hidden><input type="checkbox" id="dirsync-forget"> <span data-i18n="dirsync.forgetSecret"></span></label>
+            </fieldset>
+
+            <fieldset class="dirsync__group">
+              <legend class="dirsync__legend" data-i18n="dirsync.whoTitle"></legend>
+              <div class="field">
+                <label class="field__label" for="dirsync-domains" data-i18n="dirsync.domains"></label>
+                <input class="field__input" id="dirsync-domains" autocomplete="off" spellcheck="false" placeholder="university.ac.th">
+                <p class="field__hint" data-i18n="dirsync.domainsHint"></p>
+                <p class="field__error" data-error-for="domains" hidden></p>
+              </div>
+              <p class="field__hint" data-i18n="dirsync.mappingsHint"></p>
+              <ol class="dirsync__mappings" id="dirsync-mappings"></ol>
+              <datalist id="dirsync-scopes"></datalist>
+              <p class="field__error" data-error-for="mappings" hidden></p>
+              <div class="dirsync__actions">
+                <button class="btn btn--outline btn--sm" type="button" id="dirsync-add" data-i18n="dirsync.addMapping"></button>
+                <button class="btn btn--soft btn--sm" type="button" id="dirsync-load" data-i18n="dirsync.loadScopes"></button>
+              </div>
+              <p class="field__hint" id="dirsync-load-result" aria-live="polite" hidden></p>
+            </fieldset>
+
+            <fieldset class="dirsync__group">
+              <legend class="dirsync__legend" data-i18n="dirsync.whenTitle"></legend>
+              <label class="switch switch--row">
+                <input type="checkbox" id="dirsync-schedule">
+                <span class="switch__track" aria-hidden="true"></span>
+                <span data-i18n="dirsync.scheduleOn"></span>
+              </label>
+              <p class="field__error" data-error-for="schedule.on" hidden></p>
+              <div class="dirsync__numbers">
+                <div class="field">
+                  <label class="field__label" for="dirsync-hours" data-i18n="dirsync.hours"></label>
+                  <input class="field__input" id="dirsync-hours" type="number" inputmode="numeric" min="1" max="168" step="1">
+                  <p class="field__error" data-error-for="schedule.hours" hidden></p>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="dirsync-share" data-i18n="dirsync.maxShare"></label>
+                  <input class="field__input" id="dirsync-share" type="number" inputmode="numeric" min="1" max="50" step="1">
+                  <p class="field__hint" data-i18n="dirsync.maxShareHint"></p>
+                  <p class="field__error" data-error-for="maxShare" hidden></p>
+                </div>
+              </div>
+            </fieldset>
+
+            <div class="save-bar">
+              <p class="form-error" id="dirsync-error" role="alert" hidden></p>
+              <button class="btn btn--primary" type="submit" id="dirsync-save" data-i18n="dirsync.save"></button>
+            </div>
+          </form>
+
+          <section class="dirsync__run" aria-labelledby="dirsync-run-title">
+            <h3 class="dirsync__legend" id="dirsync-run-title" data-i18n="dirsync.runTitle"></h3>
+            <p class="dirsync__status" id="dirsync-status" aria-live="polite"></p>
+            <div class="dirsync__actions">
+              <button class="btn btn--primary" type="button" id="dirsync-preview-btn" data-i18n="dirsync.preview"></button>
+              <button class="btn btn--outline" type="button" id="dirsync-now" data-i18n="dirsync.runNow"></button>
+            </div>
+            <div class="dirsync__preview" id="dirsync-preview" aria-live="polite"></div>
+          </section>
+        </section>
+
+        <!-- History -->
+        <section class="card" id="history" data-group="history" aria-labelledby="audit-title">
+          <h2 class="card__title" id="audit-title" data-i18n="admin.audit.title"></h2>
+          <p class="audit-integrity" id="audit-integrity" role="status" hidden></p>
+          <div class="audit-tools">
+            <label class="search">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#search"/></svg>
+              <span class="visually-hidden" data-i18n="admin.audit.search"></span>
+              <input type="search" id="audit-q" data-i18n-placeholder="admin.audit.search" autocomplete="off">
+            </label>
+            <select class="field__input" id="audit-action" data-i18n-label="admin.audit.action"></select>
+            <a class="btn btn--outline btn--sm" id="audit-export" href="/api/admin/audit.csv" download>
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#download"/></svg>
+              <span data-i18n="staff.export"></span>
+            </a>
+          </div>
+          <ol class="audit-list" id="audit-list"></ol>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

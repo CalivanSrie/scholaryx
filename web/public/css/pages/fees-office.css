@@ -1,0 +1,8 @@
+.feo-view { display: grid; gap: 0.75rem; min-width: 0; align-content: start; }
+.fee-inline { display: grid; gap: 0.5rem; min-width: 0; }
+.fee-inline:empty { display: none; }
+.fee-inline .fee-form { max-width: 64rem; }
+.feo-view .fee-table td .fee-actions { flex-wrap: nowrap; }
+@media (max-width: 45em) {
+  .feo-view .fee-table td .fee-actions { flex-wrap: wrap; }
+}

@@ -1,0 +1,8 @@
+# Store text with LF line endings in the repository; Git converts them for each computer.
+* text=auto
+*.sh text eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.pdf binary
+*.docx binary

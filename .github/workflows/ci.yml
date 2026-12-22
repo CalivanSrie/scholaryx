@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: npm run check (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Install
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: Check
+        working-directory: web
+        run: npm run check
+
+  postgres:
+    name: npm run check:postgres (PostgreSQL 19)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_USER: scx
+          POSTGRES_PASSWORD: scx
+          POSTGRES_DB: scx_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U scx -d scx_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: scx
+      PGPASSWORD: scx
+      SCX_DB_TEST_URL: postgres://scx:scx@localhost:5432/scx_ci_test
+      SCX_ADMISSIONS_DB_TEST_URL: postgres://scx:scx@localhost:5432/scx_ci_admissions_test
+      SCX_DB_SSL: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Create the admissions test database
+        run: createdb scx_ci_admissions_test
+      - name: Install
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: Check on PostgreSQL
+        working-directory: web
+        run: npm run check:postgres
+
+  gitleaks:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

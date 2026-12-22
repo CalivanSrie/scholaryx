@@ -1,0 +1,13 @@
+Scholaryx
+Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+
+This product includes software developed by Natthaphak Phongsakhot (ArkadianHaus).
+
+Third-party material:
+
+- Thai administrative division data (web/data/geo/th-divisions.json), from
+  https://github.com/kongvut/thai-province-data
+  Copyright (c) 2025 Kongvut Sangkla. MIT License.
+  The full license text is in web/data/geo/LICENSE-th-province-data.
+- Fonts (SIL Open Font License 1.1) and the packages Scholaryx uses, with their
+  copyright lines and license files: see THIRD_PARTY_LICENSES.md.

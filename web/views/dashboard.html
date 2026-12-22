@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/pages/dashboard.css">
+  <script type="module" src="/js/core/lazy.js?page=dashboard"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="dashboard.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container db-page">
+        <p class="db-message" id="db-message" role="status" hidden></p>
+        <div class="db-main" id="db-main">
+          <section class="db-panel db-filters" aria-labelledby="db-filters-title">
+            <h2 class="visually-hidden" id="db-filters-title" data-i18n="dashboard.filters"></h2>
+            <div class="field">
+              <label class="field__label" for="db-unit" data-i18n="dashboard.unit"></label>
+              <select class="field__input" id="db-unit"></select>
+            </div>
+            <div class="field">
+              <label class="field__label" for="db-term" data-i18n="dashboard.term"></label>
+              <select class="field__input" id="db-term"></select>
+            </div>
+            <button type="button" class="btn btn--outline btn--sm db-print-button" id="db-print" data-i18n="dashboard.print"></button>
+          </section>
+          <p class="db-hint" id="db-k"></p>
+          <section aria-labelledby="db-tiles-title">
+            <h2 class="db-section-title" id="db-tiles-title" data-i18n="dashboard.tilesTitle"></h2>
+            <ul class="db-tiles" id="db-tiles" aria-live="polite"></ul>
+            <p class="db-hint" id="db-computed"></p>
+          </section>
+          <div class="db-charts" id="db-charts" aria-live="polite"></div>
+          <section class="db-panel" id="db-explore" aria-labelledby="db-explore-title" hidden>
+            <h2 class="db-card__title" id="db-explore-title" data-i18n="dashboard.exploreTitle"></h2>
+            <p class="db-hint" data-i18n="dashboard.exploreHint"></p>
+            <form class="db-explore-form" id="db-explore-form">
+              <div class="field">
+                <label class="field__label" for="db-x-metric" data-i18n="dashboard.metric"></label>
+                <select class="field__input" id="db-x-metric"></select>
+              </div>
+              <div class="field">
+                <label class="field__label" for="db-x-by" data-i18n="dashboard.by"></label>
+                <select class="field__input" id="db-x-by"></select>
+              </div>
+              <div class="field">
+                <label class="field__label" for="db-x-by2" data-i18n="dashboard.thenBy"></label>
+                <select class="field__input" id="db-x-by2"></select>
+              </div>
+              <button type="submit" class="btn btn--primary btn--sm" id="db-x-show" data-i18n="dashboard.show"></button>
+            </form>
+            <div class="db-x-result" id="db-x-result" aria-live="polite"></div>
+          </section>
+        </div>
+        <section class="db-panel" id="db-settings" aria-labelledby="db-settings-title" hidden>
+          <h2 class="db-card__title" id="db-settings-title" data-i18n="dashboard.settingsTitle"></h2>
+          <p class="db-hint" data-i18n="dashboard.settingsHint"></p>
+          <form class="db-settings-form" id="db-settings-form">
+            <div class="field">
+              <label class="field__label" for="db-s-min" data-i18n="dashboard.minCell"></label>
+              <input class="field__input" id="db-s-min" type="number" min="3" max="20" step="1" required>
+            </div>
+            <fieldset class="db-fieldset">
+              <legend class="field__label" data-i18n="dashboard.retentionAfter"></legend>
+              <div class="db-checks" id="db-s-after"></div>
+            </fieldset>
+            <button type="submit" class="btn btn--primary btn--sm" id="db-s-save" data-i18n="dashboard.save"></button>
+          </form>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

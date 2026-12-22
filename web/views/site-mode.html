@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Scholaryx</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/pages/auth.css">
+  <link rel="stylesheet" href="/css/pages/site-mode.css">
+  <script type="module" src="/js/core/lazy.js?page=site-mode"></script>
+</head>
+<body class="auth-page">
+  <div class="lang-corner" id="lang-switch"></div>
+
+  <main class="auth">
+    <section class="auth__hero">
+      <img class="auth__logo" src="/assets/logo.svg" alt="" width="104" height="104" data-brand="logo">
+      <h1 class="wordmark wordmark--xl" data-brand="wordmark">Scholaryx</h1>
+      <p class="auth__institution" data-brand="institution"></p>
+    </section>
+
+    <section class="auth__panel">
+      <form method="post" class="auth__form site-mode-form" id="site-mode-form" novalidate>
+        <h2 class="auth__title" data-i18n="sitemode.page.title"></h2>
+        <p class="auth__lead" id="site-mode-now"></p>
+        <p class="auth__lead" data-i18n="sitemode.page.intro"></p>
+
+        <fieldset class="field site-mode-form__actions" id="site-mode-actions">
+          <legend class="field__label" data-i18n="sitemode.page.action"></legend>
+          <label class="site-mode-form__choice" id="choice-real">
+            <input type="radio" name="action" value="real">
+            <span data-i18n="sitemode.page.toReal"></span>
+          </label>
+          <label class="site-mode-form__choice" id="choice-reset">
+            <input type="radio" name="action" value="reset">
+            <span data-i18n="sitemode.page.reset"></span>
+          </label>
+        </fieldset>
+
+        <div class="field">
+          <label class="field__label" for="identifier" data-i18n="login.identifier"></label>
+          <input class="field__input" id="identifier" name="identifier" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="254" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="password" data-i18n="login.password"></label>
+          <input class="field__input" id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="code" data-i18n="sitemode.page.code"></label>
+          <input class="field__input" id="code" name="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="20" aria-describedby="code-hint code-note" required>
+          <p class="field__hint" id="code-hint" data-i18n="s4.siteModeBackupHint"></p>
+          <p class="field__hint" id="code-note" data-i18n="s4.siteModeBackupNote"></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="confirm" id="confirm-label"></label>
+          <input class="field__input" id="confirm" name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="10" required>
+        </div>
+
+        <p class="form-error" id="site-mode-error" role="alert" hidden></p>
+        <button class="btn btn--primary btn--lg btn--block" type="submit" id="site-mode-submit" data-i18n="sitemode.page.submit"></button>
+        <p class="auth__done" id="site-mode-done" role="status" hidden></p>
+      </form>
+    </section>
+    <p class="auth__powered">Scholaryx · Powered by <strong>ArkadianHaus</strong></p>
+  </main>
+</body>
+</html>

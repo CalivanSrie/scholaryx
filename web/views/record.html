@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/hold-notice.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/case-timeline.css">
+  <link rel="stylesheet" href="/css/components/record-photo.css">
+  <link rel="stylesheet" href="/css/components/reveal.css">
+  <link rel="stylesheet" href="/css/pages/record.css">
+  <script type="module" src="/js/core/lazy.js?page=record"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <button type="button" class="icon-btn" id="record-back" data-i18n-label="common.back">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-left"/></svg>
+            </button>
+            <h1 class="topbar__title" data-i18n="records.pageTitle"></h1>
+            <span></span>
+          </div>
+          <p class="rec-badge" id="record-badge" role="status" hidden></p>
+        </div>
+      </header>
+
+      <div class="container rec-page" id="record-root"></div>
+      <p class="visually-hidden" id="record-live" role="status" aria-live="polite"></p>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/table.css">
+  <link rel="stylesheet" href="/css/pages/integrations.css">
+  <script type="module" src="/js/core/lazy.js?page=integrations"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="integrations.pageTitle"></h1>
+            <span></span>
+          </div>
+          <div class="staff-tabs" id="ig-tabs" role="tablist" data-i18n-label="integrations.pageTitle">
+            <button type="button" role="tab" data-view="keys" aria-selected="false" data-i18n="integrations.keysTitle" hidden></button>
+            <button type="button" role="tab" data-view="webhooks" aria-selected="false" data-i18n="integrations.webhooksTitle" hidden></button>
+            <button type="button" role="tab" data-view="docs" aria-selected="false" data-i18n="integrations.docsTitle" hidden></button>
+            <button type="button" role="tab" data-view="settings" aria-selected="false" data-i18n="integrations.settingsTitle" hidden></button>
+          </div>
+        </div>
+      </header>
+
+      <div class="container ig-page">
+        <p class="ig-intro" data-i18n="integrations.intro"></p>
+        <p class="ig-message" id="ig-message" role="status" hidden></p>
+
+        <section class="ig-panel ig-secret" id="ig-secret" aria-labelledby="ig-secret-title" hidden>
+          <h2 class="ig-title" id="ig-secret-title" data-i18n="integrations.secretTitle"></h2>
+          <p class="ig-hint" id="ig-secret-hint"></p>
+          <div class="ig-secret__row">
+            <code class="ig-code" id="ig-secret-text"></code>
+            <button type="button" class="btn btn--primary btn--sm" id="ig-secret-copy" data-i18n="integrations.copy"></button>
+          </div>
+          <div class="ig-actions">
+            <button type="button" class="btn btn--outline btn--sm" id="ig-secret-done" data-i18n="integrations.secretDone"></button>
+          </div>
+        </section>
+
+        <section class="ig-panel ig-view" id="ig-view-keys" aria-labelledby="ig-keys-title" hidden>
+          <div class="ig-head">
+            <h2 class="ig-title" id="ig-keys-title" data-i18n="integrations.keysTitle"></h2>
+            <div class="ig-head__tools">
+              <label class="field__label ig-inline" for="ig-key-status" data-i18n="integrations.showStatus"></label>
+              <select class="field__input ig-inline-select" id="ig-key-status">
+                <option value="" data-i18n="integrations.statusAll"></option>
+                <option value="pending" data-i18n="integrations.keyStatus.pending"></option>
+                <option value="active" data-i18n="integrations.keyStatus.active"></option>
+                <option value="revoked" data-i18n="integrations.keyStatus.revoked"></option>
+                <option value="expired" data-i18n="integrations.keyStatus.expired"></option>
+              </select>
+              <button type="button" class="btn btn--primary btn--sm" id="ig-key-new" data-i18n="integrations.newKey"></button>
+            </div>
+          </div>
+          <p class="ig-hint" data-i18n="integrations.keysHint"></p>
+          <div class="ig-case" id="ig-case" hidden></div>
+          <form class="ig-form" id="ig-key-form" hidden></form>
+          <div class="ig-table-wrap" id="ig-key-list" tabindex="0" role="region" aria-labelledby="ig-keys-title"></div>
+          <div class="ig-pager" id="ig-key-pager"></div>
+          <div class="ig-detail" id="ig-key-detail" hidden></div>
+        </section>
+
+        <section class="ig-panel ig-view" id="ig-view-webhooks" aria-labelledby="ig-hooks-title" hidden>
+          <div class="ig-head">
+            <h2 class="ig-title" id="ig-hooks-title" data-i18n="integrations.webhooksTitle"></h2>
+            <div class="ig-head__tools" id="ig-hook-tools" hidden>
+              <button type="button" class="btn btn--primary btn--sm" id="ig-hook-new" data-i18n="integrations.newWebhook"></button>
+            </div>
+          </div>
+          <p class="ig-hint" id="ig-hooks-hint"></p>
+          <form class="ig-form" id="ig-hook-form" hidden></form>
+          <div class="ig-table-wrap" id="ig-hook-list" tabindex="0" role="region" aria-labelledby="ig-hooks-title"></div>
+          <div class="ig-detail" id="ig-hook-detail" hidden></div>
+        </section>
+
+        <section class="ig-panel ig-view" id="ig-view-docs" aria-labelledby="ig-docs-title" hidden>
+          <h2 class="ig-title" id="ig-docs-title" data-i18n="integrations.docsTitle"></h2>
+          <div class="ig-docs" id="ig-docs"></div>
+        </section>
+
+        <section class="ig-panel ig-view" id="ig-view-settings" aria-labelledby="ig-settings-title" hidden>
+          <h2 class="ig-title" id="ig-settings-title" data-i18n="integrations.settingsTitle"></h2>
+          <form class="ig-form ig-form--open" id="ig-settings-form"></form>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

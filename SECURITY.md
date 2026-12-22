@@ -1,0 +1,416 @@
+# Security
+
+Scholaryx is free software under the MIT license, provided **as is, without any warranty**
+(see [LICENSE](LICENSE)). **Whoever installs it is 100% responsible for the security of their server,
+their database and their students' data.** The authors are not liable for any damage, data loss or
+break-in.
+
+This page lists what the code already does, and what **you must check and set yourself** before real
+students use it. It is not a full security review. Paths below are inside `web/` unless they start with `/`, except
+`.env`, `.env.example`, `docs/`, `app/` and the `scholaryx-*` folders: those are in the top folder of the
+repository, next to `web/`. The server also reads `web/.env`; a setting given in both files is taken from `web/.env`.
+
+## Who does what
+
+| The Scholaryx project | The university that runs it |
+|---|---|
+| Safe defaults: no shared passwords or keys ship with it; try-out passwords are refused on a live site | The server, its operating system, firewall and https certificate |
+| Every form field and upload is checked on the server; pages are built only from ready-made blocks, never from typed HTML | Backups of the database, `data/` and the private folder, and a tested restore |
+| No secrets in the code: each installation makes its own keys, and passwords go in `.env` | Who gets admin and staff accounts, and two-step sign-in for them |
+| A private way to report problems (below), and quick releases that fix them | **Installing updates soon after they come out** ([docs/UPDATING.md](docs/UPDATING.md)) |
+
+## Before going live: the short list
+
+Do every item. Each one is explained further down.
+
+- [ ] Delete every demo account, then create your admin with `npm run create-admin`
+- [ ] Use PostgreSQL (or your own adapter), not the json database
+- [ ] Put the site behind https and set `SCX_PUBLIC_URL=https://…` in `.env`, and set `SCX_TRUST_PROXY` to match your proxy (`cloudflare` behind Cloudflare Tunnel)
+- [ ] Start the server once with your live settings and read the start-up log: a live site refuses to start with settings that are only for automated checks (section 4), and prints `[security]` warnings for the rest
+- [ ] Keep `.env` and the private folder off the web server's public files and out of git
+- [ ] Let only the service account read `.env` (`chmod 600`, or `icacls` on Windows; section 5): the server does not close this file itself
+- [ ] Run Scholaryx under its own service account that owns the private folder, `web/data` and `data/uploads`; the server then closes them to every other account at start (check the start-up log for `[private]` warnings)
+- [ ] Back up the database, `data/uploads`, `data/files`, `data/site` **and** the private folder (it holds the keys), encrypted (`SCX_BACKUP_KEY`), and test a restore (Backups page)
+- [ ] Keep a copy of the keys apart from the backups: the private `secrets.env`, and `SCX_ADMISSIONS_KEY` and `SCX_BACKUP_KEY` if you use them
+- [ ] Keep two-step sign-in on for staff and admins, and give admin rights and protected rights to as few people as possible
+- [ ] List your campus networks and open the back office only from them (Admin → Security → Networks and limits)
+- [ ] Set up email (`SCX_SMTP_URL`, `SCX_MAIL_FROM`) so invitations, "forgot password" and security notices reach people
+- [ ] Turn on the bot check (Cloudflare Turnstile keys) if the public forms or "forgot password" get abused
+- [ ] On the real site, set `SCX_SITE_MODE_LOCK=real` unless you want the switch to the demo data set
+- [ ] Set "Only accept emails from" for university-account sign-in
+- [ ] Mobile app: point it at your https address and set `"cleartext": false`
+- [ ] Have someone outside the team test it (penetration test) before real student data goes in
+
+## 1. Default passwords and keys
+
+- **Demo accounts.** The sample university (`scripts/fixtures/seed.json`) and the demo data set hold demo accounts
+  whose passwords are printed in the README, so anyone on the internet knows them; a plain installation
+  (`data/seed.json`) starts with no accounts. The server prints a warning at every start while any of them still
+  works, and **on a live site** (`SCX_PUBLIC_URL` starts with `https://`, or `NODE_ENV=production`) it
+  refuses every sign-in with one of those passwords. Still delete them all before real use, and create your
+  first admin with `npm run create-admin` (it asks for a password of at least 12 characters).
+- **No keys are shipped.** The repository contains no secret keys. On the first start the server makes
+  `SCX_SIGNING_KEY` (seals teacher signatures), `SCX_FILES_KEY` (encrypts uploaded files), `SCX_2FA_KEY`
+  (encrypts two-step sign-in secrets), `SCX_AUDIT_KEY` (seals the change history) and `SCX_RECORDS_KEY` (seals
+  student records, advisor notes and the files of other systems such as payment slips), makes `SCX_FORM_KEY`
+  (seals the contact forms) when the forms are first used, and keeps them in the private folder. Every
+  installation gets its own. `SCX_RECORDS_KEY` is not made again once records sealed with it exist: if it is
+  lost, put it back from the backup. Two keys are never made for you: `SCX_ADMISSIONS_KEY` (admissions) and
+  `SCX_BACKUP_KEY` (encrypted backups).
+  If you copied a private folder from someone else (for example a test machine), delete it before going live
+  so new keys are made.
+- **Your own secrets** (database password, university sign-in client secret) go in `.env` or the admin back
+  office, which writes them to the private folder. Never in `config/*.json`, never in git. `.env.example`
+  shows every setting with empty values.
+- Use a strong, unique admin password and give the admin role to as few people as possible.
+
+## 2. Database and university sign-in: keep people's data apart
+
+- Give the Scholaryx database user only the rights it needs on the `scx_*` tables, from the server only.
+  Use TLS to the database (the default; `SCX_DB_SSL` in `.env` changes it, `off` only for a database on the
+  same computer). A live site does not start when the database is on another computer and the connection is not
+  encrypted (`SCX_DB_SSL=off`, or `sslmode=disable` in the address); `SCX_DB_SSL=on` also checks the
+  certificate, `on-noverify` only encrypts. An admissions database reached that way keeps admissions off.
+- If you write your own database adapter (`server/db/CONTRACT.md`), keep the same checks: a student reads
+  only their own requests and files; a teacher sees only requests they were asked to sign; staff see only
+  their faculties. The automated check (`npm run check`) tests these rules; run it against your adapter.
+- University-account sign-in (OpenID Connect): set "Only accept emails from" to your university domains,
+  especially with Google, where anyone has an account. It only opens accounts that already exist and never
+  creates one. Match people by student number only if the identity
+  provider's value cannot be changed by the person. Matching by student number joins only student accounts
+  by itself: a teacher, staff or admin account is joined to a university account only when its owner, already
+  signed in with its password, then signs in with the university account. An account holding any admin right is
+  never joined by itself, whether it is found by email or by number.
+- Change roles carefully. The permission table is in `server/lib/access.js`; one file, checked on every page
+  and API call.
+
+## 3. Uploaded files
+
+The code already limits what each upload accepts:
+
+| Upload | Accepted | Limit |
+|---|---|---|
+| Student's form or supporting document | PDF, or a photo (converted to WebP in the browser) | 10 MB, 5 files per request |
+| Document the university issues (staff) | PDF | 10 MB, 5 files per request |
+| Blank form for students (staff) | PDF or Word (.docx) | 10 MB |
+| Profile picture | square WebP | 2 MB |
+| Front page banner (admin) | landscape WebP (converted in the browser) | 3 MB |
+| University pages, pictures (admin, all-faculty staff) | WebP (converted in the browser) | 5 MB |
+| University pages, clips (admin, all-faculty staff) | WebM only (VP8, VP9 or AV1; no attachments inside) | 100 MB |
+
+Files are checked by their content, not their name: scripts, programs, hidden attachments, outside links,
+macros, zip bombs and anything glued onto a file are refused. A file name carrying a code or program
+extension anywhere (`photo.jpg.json.js`, `cv.html.pdf`) is refused outright, and stacked extensions are
+dropped from the name that is shown.
+
+HTML written or imported on the university pages (/edu/) is cleaned on the server against an allow-list
+(`server/lib/html-sanitize.js`): scripts, styles, frames, forms, `on…` handlers and `javascript:` links are
+removed, and pictures and clips must be files uploaded to this site. Pictures and clips there are public. To change the sizes or types, edit `POLICIES`
+in `server/lib/uploads.js`; do not widen the accepted types without adding content checks for them.
+
+Also set an upload size limit on your reverse proxy (for example `client_max_body_size 11m;` in nginx, and
+`101m` for the `/api/site/media/video` location only), so very large requests are stopped before they reach
+Scholaryx.
+
+While Scholaryx is restarting or stopped, let the proxy show the ready-made pages in `web/public/errors/`
+(self-contained, both languages, retry every 30 seconds). For nginx:
+
+```nginx
+error_page 502 /errors/502.html;
+error_page 503 /errors/503.html;
+error_page 504 /errors/504.html;
+location ^~ /errors/ { root /path/to/scholaryx/web/public; internal; }
+```
+
+Every other error (404, 403, 429, 500 …) is answered by Scholaryx itself with a page in the visitor's language;
+calls to `/api/` keep getting JSON.
+
+**Not done: virus scanning.** If you need it, scan `data/uploads` and `data/files` with your own scanner
+(for example ClamAV).
+
+## 4. Network and https
+
+1. **https.** Put Scholaryx behind a reverse proxy (nginx, Caddy, IIS) with a valid certificate, and set
+   `SCX_PUBLIC_URL=https://docs.your-university.ac.th` in `.env`. That one setting turns on cookies sent only
+   over https, the browser rule to always use https (HSTS), the allowed address for saving forms, and the
+   domain for fingerprint/face sign-in. An https address typed in the back office (Admin → Security → Site address)
+   does the same at once, without a restart, and the overview shows "Site address (https)" as ready only
+   while it is so. From then on the site is used through that https address: browsers do not keep https-only
+   cookies sent over plain http, so a page opened over plain http from another address (such as
+   `http://192.168.1.20:3000`) is sent on to the same page at the https address (308), and an API call answers
+   `use_https`, which the screens put in words. Only the set address is ever used as the destination.
+   `localhost`, `127.0.0.1` and `::1` keep working over plain http for development. Behind a proxy that ends
+   https, set `SCX_TRUST_PROXY` (below) so its `X-Forwarded-Proto` counts, or let it pass the visitor's `Host`
+   on unchanged: a request for the public name itself is never sent on without word from the proxy, so it
+   cannot loop.
+2. **Proxy.** Behind Cloudflare (Tunnel, also through a web server on the same computer) set
+   `SCX_TRUST_PROXY=cloudflare`: the visitor's address is read from `CF-Connecting-IP`, and only when the
+   request comes from this computer. Behind your own proxy set `SCX_TRUST_PROXY=true` only when it adds the
+   visitor's address to `X-Forwarded-For`; Scholaryx uses the address your proxy added (the last one, or
+   `SCX_TRUST_PROXY_HOPS` from the end when two proxies each add one). Without a proxy, leave it off, or anyone
+   could fake their address. With the wrong setting every visitor looks like one address, and one person's
+   wrong passwords hold back everyone's sign-in.
+3. **Campus networks.** Thousands of students may share one address. In **Admin → Security → Networks and
+   limits**, list your campus addresses; they get their own, higher limits. Every limit can be changed there
+   and applies at once.
+4. **Back office from listed addresses only.** On the same page you can let the back office open only from
+   listed addresses. Your own address must be on the list first. If you lock yourself out, set
+   `network.adminOnlyFromAllowlist` to `false` in `settings.json` in the private folder and restart.
+5. **One or more server processes.** With the json database run one process. With PostgreSQL several processes
+   may serve one site: sessions are kept in the database and each scheduled job runs once. Every process must
+   use the same private folder (the same `secrets.env` keys), or it stops at start. Keep load-balancer affinity:
+   the second step of two-step sign-in and password proofs stay in the process that started them, rate-limit
+   counts live in each process's memory, and the guard that opens only one case when the same request is sent
+   several times at once works inside one process.
+6. **Server clock.** Two-step codes depend on the time. Keep the clock synced (NTP).
+7. **Settings a live site refuses.** On a live site (an https `SCX_PUBLIC_URL`, or `NODE_ENV=production`) the
+   server does not start when `SCX_TWO_FACTOR_ROLES` leaves out `admin` or `staff`; `SCX_SMTP_INSECURE=1`;
+   `SCX_WORKFLOW_DEMO=1`; `SCX_TRANSLATE_API_URL` is not https; `SCX_TRUST_PROXY=true` while it listens on every
+   address with no `server.trustedProxies` (anyone could then choose their own address); or `NODE_ENV=production`
+   without an https address (cookies would not be Secure and there would be no HSTS). It warns when
+   `SCX_TRUST_PROXY=cloudflare` but `HOST` is not 127.0.0.1, when `SCX_IDLE_MINUTES` is set, and when
+   `SCX_ALLOW_PLAIN_STORAGE=1` is set (ignored on a live site). The demo data set is not checked this way.
+8. **Rate limit windows.** A `windowMinutes` (or `loginWindowMinutes`) in `config/app.json` that is not a number
+   of minutes above 0 and at most 7 days falls back to the default, so a typing mistake never turns a limit off.
+9. **Connections the site makes.** University-account sign-in (OpenID Connect) and webhooks, whose addresses an
+   admin can set, reach public addresses only: the name is looked up first, private, loopback, link-local and
+   cloud metadata addresses are refused, the connection goes to the address that was checked, and redirects are
+   not followed. An identity provider on the campus network must be named by the server's operator in
+   `SCX_SSO_PRIVATE_HOSTS` (comma-separated host names).
+
+## 5. Private folder, keys and backups
+
+- The private folder (`../scholaryx-private` next to `web/`, or `SCX_PRIVATE_DIR`) holds the keys, secrets,
+  sessions and the change history. Keep it outside anything a web server serves.
+- **Folder rights.** The server writes the private folder, `sessions.json`, `secrets.env` and the json
+  database (`data/db.json`) readable by its own account only (0700/0600), and closes an existing private
+  folder that others could read at every start. At every start it also closes the folder of the json database
+  while you use it (`web/data` by default, which holds the uploads and site pages too) and the upload folder (`data/uploads`, or
+  `SCX_UPLOAD_DIR`; made private if it is not there yet). Only the top folder is checked at each start, so a
+  start stays quick with many files; when it is open, it and everything in it are closed once (Linux: 0700 for
+  folders and 0600 for files that others could read). Windows ignores those modes, so there the server
+  replaces the access list of these folders and of the private folder (and `npm run db:backup` that of the
+  backup folder) with icacls: nothing taken over from the folder above, full control for the account that
+  runs Scholaryx, SYSTEM and Administrators only, also for everything inside and for every file made there
+  later. Only the Scholaryx process reads these folders (the proxy serves only `web/public/errors/`), so
+  nothing else needs them. A folder that holds more than Scholaryx's data (a drive, a home folder, the
+  temporary folder, or one with the app inside) is left as it is, with a warning. If closing fails it prints a
+  warning (`[private] could not make … readable by this account only`) and goes on: then set it yourself, as
+  administrator, with your own paths and account, for example:
+
+  ```
+  icacls "D:\scholaryx-private" /inheritance:r /grant:r "SCHOLARYX-SVC:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F"
+  icacls "D:\scholaryx\web\data\uploads" /inheritance:r /grant:r "SCHOLARYX-SVC:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F"
+  ```
+
+  On Linux: `chown -R scholaryx: ../scholaryx-private data/uploads && chmod -R go-rwx ../scholaryx-private data/uploads`.
+  The server account must own these folders (`chown`) for it to close them itself.
+- **`.env` rights.** `.env` may hold the database password, and the server never changes who can read it. Close it
+  yourself after you make it (and `web/.env` if you use that one). On Windows, as administrator:
+
+  ```
+  icacls "D:\scholaryx\.env" /inheritance:r /grant:r "SCHOLARYX-SVC:F" "SYSTEM:F" "Administrators:F"
+  ```
+
+  On Linux, in `web/`: `chown scholaryx: ../.env && chmod 600 ../.env`.
+- **Back up** the database, `data/files/`, `data/uploads/`, `data/site/` and the private folder together, on a schedule,
+  encrypted, and test restoring them. Without the keys, uploaded files cannot be opened and old signatures
+  show as not valid. Backups hold everyone's personal data: keep the backup folder (`scholaryx-backups`, or
+  `SCX_BACKUP_DIR`) as private as the uploads. `npm run db:backup` writes each dump into a file only its own
+  account can read from the first byte, and connects with the same encryption as the server (`SCX_DB_SSL`):
+  `on` checks the certificate and host name (`verify-full`) against the system's certificates, which needs
+  pg_dump 16 or newer, or against your own certificate file in `PGSSLROOTCERT`.
+- **Backups page.** Holders of `admin.backups` (menu Administration → Backups) back up on a schedule and test
+  that each backup can be restored, into a temporary folder (json) or the separate database
+  `SCX_RESTORE_TEST_DB_URL` (its name must end in `_restore_test`). With `SCX_BACKUP_KEY` set every backup is
+  encrypted (AES-256-GCM); without it System health warns. Backup files are never downloaded and nothing is
+  restored from the web: stop the server and run `npm run db:restore -- --file <name> --yes-replace-all-data`.
+- **Replacing the data keys.** `npm run keys:rotate` replaces `SCX_FILES_KEY`, `SCX_2FA_KEY` and `SCX_RECORDS_KEY`
+  (for example after a copy of the private folder went astray). Stop the server for each step: `status` shows
+  what each key seals; `start` makes new keys and keeps the old ones as `*_PREVIOUS`, which still read older data
+  (the server may run between steps and seals new data with the new keys); `run` seals every file and stored value
+  again (`--limit N` works in parts; stopping is safe, run it again to go on); `finish` refuses while anything
+  still needs an old key, then retires the old keys to `retired-keys.txt` in the private folder (readable by the
+  server's account only) and checks that everything opens with the new keys alone. `--dry-run` shows what would
+  change, and `--kind files,2fa,records` picks keys. Back up the private folder after `start` and after `finish`.
+  To read a backup made before a change, put the retired key back as `*_PREVIOUS` and run `run` and `finish`
+  again. Not covered: `SCX_SIGNING_KEY` (signatures would have to be made again), `SCX_AUDIT_KEY` (the change
+  history chain), `SCX_FORM_KEY` and `SCX_ADMISSIONS_KEY`. `SCX_BACKUP_KEY` can be changed at any time; keep the
+  old one for older backups. API keys and calendar links are replaced from their own pages.
+- **`npm run db:view`** listens on 127.0.0.1 only and prints a one-time link at start. Only the browser that
+  opened that link can use it; to open it again elsewhere, stop it and start it again.
+
+## 6. Accounts and sign-in
+
+- **Two-step sign-in** stays on for staff and admins, and for any role holding a privileged right.
+  `SCX_TWO_FACTOR_ROLES` exists only for testing on your own computer, and a live site does not start when it
+  leaves out admin or staff. OWASP ASVS level 2 asks for a second step on every account: to require it for more
+  roles, add them to `security.twoFactor.requiredRoles` in `app.json` of the private folder (for example `teacher`), or use a
+  university sign-in that already asks for a second step.
+- **Passwords** follow NIST SP 800-63B: 10 to 256 characters, no required mix of character kinds, no forced
+  change on a schedule, and commonly used passwords are refused from a list kept on the server (no password is
+  sent anywhere to be checked). NIST SP 800-63B-4 suggests 15 characters when the password is the only step; if
+  you want that, it is a change to `MIN_LENGTH` in `server/lib/password.js`. Temporary passwords an admin makes
+  work for 7 days, invitation links for 7 days, and "forgot password" links for 30 minutes and once only.
+  Changing a sign-in method (the password, two-step sign-in, adding or removing a passkey) asks the person to
+  prove who they are again.
+- **Sign one person out everywhere.** **Admin → Users** → **Sign out everywhere** on an account ends every
+  session of that person (with their calendar links and any sign-in waiting for a code) after the admin enters
+  their own password again. It is written to the change history and locked on a demo site. Turning an account
+  off, resetting its password or changing its roles does the same.
+- **No self sign-up.** Admins create accounts; with email set up the person gets a single-use link to set a
+  password (7 days; it stops working once used, when the email changes, when the account is turned off, or when
+  a new invitation is sent). The university sign-in never creates accounts. Accounts people made on the
+  sign-up page of older versions keep working, and are still not joined to a university account by email alone.
+- **Fingerprint or face (passkeys).** `SCX_PUBLIC_URL` sets the domain. Changing the domain later stops
+  existing passkeys from working.
+
+## 7. Admissions
+
+- Applicants' data is kept in a database of its own (`SCX_ADMISSIONS_DB_URL`, or `admissions.json` with the json
+  database), never in the main one; the server refuses the main or the demo database there. Give it its own
+  database user.
+- Applicants' details and documents are sealed with `SCX_ADMISSIONS_KEY` (32 random bytes as base64url). Keep it in
+  the private `secrets.env` and a copy apart from the backups: without it nothing an applicant sent can be read.
+  Without the database or the key the system stays off and every `/api/apply/...` and `/api/admissions/...`
+  address answers 404.
+- Applicants sign in with a 6-digit code mailed to them (so email must work), into a session of their own
+  (`scx_apply`) that opens only the apply pages. Admissions are always off in the demo data set.
+
+## 8. Demo data set (site mode)
+
+- **Admin → Systems → Site mode** switches the whole site to a separate demo data set: its own private folder,
+  json file or PostgreSQL database (`SCX_DEMO_DB_URL`), uploads and history; the real data is not touched.
+- Only a holder of `system.mode` with two-step sign-in switches to it, with the password. Nobody inside the demo can
+  switch back, because the demo passwords are public: use `npm run site-mode -- real` on the server, or `/site-mode`
+  with a real `system.mode` holder's password and code.
+- In the demo, settings, secrets, sign-in setup, networks, backups, roles, the public pages and the demo accounts
+  are locked for everyone; the university sign-in, directory sync, translations and admissions are off; email goes
+  only to `SCX_DEMO_EMAIL_DOMAIN` (none when it is empty); uploads are smaller (`SCX_DEMO_UPLOAD_MB`,
+  `SCX_DEMO_QUOTA_MB`).
+- `SCX_SITE_MODE_LOCK=real` (or `demo`) fixes the mode and hides every switch.
+
+## 9. Email and the bot check
+
+- Email (`SCX_SMTP_URL`, `SCX_MAIL_FROM`, in `.env` or Admin → Security → Secrets) needs TLS:
+  `smtps://…:465` or `smtp://…:587` with STARTTLS. `SCX_SMTP_INSECURE=1` is for automated checks only. Hourly
+  limits (`SCX_MAIL_MAX_*` in `.env.example`) keep one person from using up the mail.
+- Cloudflare Turnstile (`SCX_TURNSTILE_SITE_KEY`, `SCX_TURNSTILE_SECRET_KEY`) adds a bot check to the contact
+  forms, "forgot password", the applicants' sign-in and the internship mentor's evaluation page. Without the keys
+  it is off and nothing of it is shown.
+
+## 10. Mobile app
+
+`app/capacitor.config.json` points at a computer on your desk (`http://10.0.2.2:3000`) with
+`"cleartext": true`, for trying it out on an emulator. Before publishing the app, change `server.url` to your
+https address and set `"cleartext": false`; `npm run release` in `app/` stops until both are done.
+
+## 11. Other
+
+- **Fonts** are served by the site itself (`public/assets/fonts`, SIL Open Font License). Pages load nothing from
+  other hosts, except the bot check and a faculty page's map on the pages that use them.
+- **Keep Node.js updated**, and the `pg` package if you use PostgreSQL.
+- **Packages.** The web server has one outside package (`pg`); the mobile app pins its Capacitor versions.
+  Install with `npm ci` (exactly the lock file, checked by sha512) and run `npm audit` in `web/` and `app/` before
+  every update. The automated checks confirm that every package comes from the npm registry with a sha512.
+- **Logs.** Server logs and the change history never hold passwords, tokens or secret values. Send the server log
+  and the change history to another computer as well (syslog or a log service), so someone who takes over the
+  server cannot wipe their tracks.
+- **Personal data.** What the system keeps about people, where, for how long and who else receives it is listed
+  in [docs/DATA-INVENTORY.md](docs/DATA-INVENTORY.md).
+
+## What the code already does
+
+- Passwords are stored as scrypt hashes (N=2^14, r=8, p=5, a 16-byte salt, 64 bytes out; OWASP Password Storage
+  Cheat Sheet), never in plain text; older hashes are moved to these settings at the next sign-in. At least 10
+  characters, not common, not containing the student number or email name. New or reset passwords must be
+  changed first.
+- Session cookie is `HttpOnly` and `SameSite=Lax` (and with https `Secure` and named `__Host-…`, so another
+  site under the same domain cannot set it; a cookie name sent twice counts as none). At most 10 open sessions
+  per person. Sessions are saved as SHA-256 hashes of the tokens, never the tokens themselves.
+- Two-step sign-in (authenticator app code, RFC 6238) required for staff and admins. A code works once
+  only; 5 wrong codes start the sign-in again; wrong codes are logged with the address; 10 one-time backup
+  codes stored as scrypt hashes with a salt; the authenticator secrets are encrypted with `SCX_2FA_KEY`. A
+  passkey counts as both steps. Only an admin can clear it for someone else.
+- Staff and admins are signed out after 30 minutes without use. Anyone can sign out every other device, and an
+  admin can sign one person out on every device. Signing out sends `Clear-Site-Data: "storage"`.
+- Failed sign-ins limited per account and per address (each try is counted before the password is checked, so
+  many at once get no more tries); a new address may fail on only so many different accounts an hour. Wrong
+  passwords from strangers make the account wait for new addresses; an address the person signed in from before
+  has its own, larger allowance. The change history and `login-locks.json` keep a typed name only when it is an
+  account. Rate limits on every API call, upload, download and
+  profile picture change, answered with 429 and how long to wait. Listed network addresses get their own
+  limits; all limits can be changed from the back office.
+- Writes must be JSON from this site (blocks cross-site form posts). Strict Content-Security-Policy on every
+  answer (`script-src 'self'` and `style-src 'self'` with nothing inline, `object-src 'none'`, `base-uri 'none'`,
+  `frame-ancestors 'none'`), with `X-Content-Type-Options: nosniff`, `Referrer-Policy`,
+  `Cross-Origin-Opener-Policy`, `Permissions-Policy` and, with https, HSTS. API answers also carry
+  `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: no-store`. Pages build text with `textContent`
+  only.
+- Permissions in one file (`server/lib/access.js`): admins do not do staff work; staff see only their
+  faculties; nobody handles their own request; teachers see only requests they were asked to sign.
+- Teacher signatures are sealed (HMAC-SHA256) together with the file fingerprints; later changes show.
+- Two-step secrets and uploaded files are encrypted at rest (AES-256-GCM), except assignment hand-ins,
+  problem-report photos and final thesis files: protect the upload folder and its backups with disk or backup
+  encryption. Every upload is stored outside `public/` under a random name.
+- Every opening of someone else's file is recorded with who and from which address. The change history is a
+  hash chain, and each line is sealed (HMAC-SHA256) with `SCX_AUDIT_KEY`; a sealed note of the last line
+  (`admin-audit.head` in the private folder) shows when lines were cut from the end or added at the start.
+  The admin page says whether it is complete or from which line it is not. Lines written before the seal
+  existed still check, as older lines. For a stronger seal, set `SCX_AUDIT_KEY` (the same value) in the
+  server's real environment and remove it from `secrets.env`, so someone who can change the private folder
+  cannot read the key there. While the key is kept in the private folder, the admin overview says so.
+- Refused requests are written to the history at most once a minute per address (an IPv6 address counts per
+  /64) with how many more came, and at most 60 such lines a minute in all; the request limit applies before
+  the back office's network lock. At 20 MB the history file is renamed `admin-audit.<time>.log` and a new
+  one carries the chain on (its first line names the old file and its last hash); the 25 newest old files
+  are kept. Copy them elsewhere if you must keep more.
+- A university home page, faculty site or faculty page that is not published opens only for its editors,
+  and is sent with `Cache-Control: private, no-store`. Pictures, clips and PDFs of the university pages are
+  served only while a page, slide or faculty site uses them (editors still see what they just uploaded):
+  the files of a deleted post, or a picture taken off a page, are removed at once, and files no page has
+  used for a day are removed at the next start. Public files are sent with
+  `Cache-Control: public, max-age=300, must-revalidate` and a tag and date, so browsers and a CDN (Cloudflare)
+  ask again after 5 minutes and mostly hear "not changed" (304); a deleted file disappears from their caches
+  within about 5 minutes.
+- The server warns at start-up while demo accounts still work, or when a live https site uses the json
+  database.
+- Admins only use the systems: they cannot change the code or skip the approval steps and rules, and they do not
+  do staff work. Protected rights (`PROTECTED` in `server/lib/permissions.js`) are given only after someone who
+  already holds the right confirms it with their password (a first holder on the server, with
+  `npm run grant:confirm`), and are paused for 24 hours after someone else changes a sign-in of that account
+  (`npm run account-holds` on the server shows and ends pauses).
+- A system switched off in Admin → Systems answers 404 to every method on its addresses and shows nothing.
+- `SCX_FILES_KEY` and `SCX_2FA_KEY` have stored check values: a missing or wrong key stops start-up and never
+  replaces the key over existing data. Always back up the private folder with its `secrets.env`.
+- Any role holding a privileged right, custom roles included, has the admin rules: two-step sign-in and sign-out
+  after 30 idle minutes. The back-office network lock covers every admin-level right.
+- With PostgreSQL, sessions are kept in the database as SHA-256 hashes, so sign-out, a role change or a closed
+  account applies to every process at once. Scheduled jobs hold a lease, so a job runs once across processes, and
+  automatic reminder mails are recorded (as key hashes) before they are sent, so they are never sent twice.
+- Client addresses are read from `X-Forwarded-For` or `CF-Connecting-IP` only from configured proxies; headers
+  from any other source are ignored and logged once.
+- Small counts on the executive dashboard and in statistics files are hidden with one institution-wide pattern,
+  so a hidden count cannot be found from totals minus visible counts.
+- Back-office people search finds a person only by a full ID, a full email or the start of their first and last
+  name, filters by the searcher's rights in the database, and returns 20 rows at most.
+- Advisors approve and see a student's data only after the link is confirmed by a `records.manage` holder.
+- The public news page shows only announcements their announcer marked for it. Applicants who enrolled are made
+  anonymous in the admissions database when its retention period ends.
+- Opening another person's personal data on the office pages is written to the personal data access log, which
+  everyone can read for their own data. Data retention can delete logs and temporary data after a set period, and
+  remove the sender's details from messages sent through the public pages. Its rules start switched off and need a
+  second person's approval; what is removed without them is listed in [docs/DATA-INVENTORY.md](docs/DATA-INVENTORY.md).
+- A live site does not start with settings meant only for automated checks (section 4), and a rate limit window
+  set to a wrong value falls back to its default instead of switching the limit off.
+
+## Reporting a security problem
+
+Report privately, never in a public issue, so the fix can go out before the problem is widely known:
+
+- on GitHub: the repository's **Security** tab → **Report a vulnerability** (a private advisory only the
+  maintainers see), or
+- by email to **edu@arkadianhaus.com** with "Security" in the subject.
+
+Say what you found, how to repeat it, and what it lets someone do. We answer, fix it, release a new version and
+credit you in the release notes if you want. This project has no bug bounty.

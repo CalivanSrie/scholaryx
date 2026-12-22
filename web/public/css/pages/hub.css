@@ -1,0 +1,26 @@
+.hub { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.375rem; padding-top: 1.25rem; }
+.hub__cats { min-width: 0; }
+.hub__main { display: grid; gap: 1.75rem; min-width: 0; }
+
+@media (min-width: 960px) {
+  .hub { grid-template-columns: 15.5rem minmax(0, 1fr); align-items: start; }
+  .hub__cats {
+    position: sticky;
+    top: 1.25rem;
+    padding: 1.125rem .75rem;
+    border-radius: var(--r-lg);
+    background: var(--c-surface);
+    box-shadow: var(--shadow-1);
+  }
+  .hub__cats .section-title { padding-inline: .5rem; }
+  .hub__cats .chips { flex-direction: column; overflow: visible; padding: 0; margin: 0; }
+  .hub__cats .chip {
+    justify-content: flex-start;
+    width: 100%;
+    border: 0;
+    border-radius: .625rem;
+    background: transparent;
+  }
+  .hub__cats .chip[aria-pressed="true"] { background: var(--c-info-bg); box-shadow: none; }
+}
+.hub .section-head > .link { display: inline-block; padding-block: 0.25rem; }

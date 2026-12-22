@@ -1,0 +1,55 @@
+import { h } from '../core/dom.js';
+import { t } from '../core/i18n.js';
+import { api, ApiError } from '../core/api.js';
+import { proofForm } from './proof-form.js';
+
+const PROOF_ERRORS = new Set(['wrong_password', 'wrong_code', 'two_factor_locked', 'too_many_attempts', 'proof_needed']);
+
+export const ROLE_CHANGE = { intro: 'admin.proof.intro' };
+
+export async function withProof(send, { intro = '' } = {}) {
+  try {
+    return await send({});
+  } catch (err) {
+    if (!err || err.code !== 'proof_needed') throw err;
+    const how = (err.data && err.data.detail) === 'code' ? 'code' : 'password';
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const dialog = h('dialog', { class: 'sheet', 'aria-labelledby': 'proof-title' });
+      const form = proofForm({
+        how,
+        run: async (proof) => {
+          let result;
+          try {
+            result = await send(proof);
+          } catch (e) {
+            if (PROOF_ERRORS.has(e && e.code)) throw e;
+            done = true;
+            dialog.close();
+            reject(e);
+            return;
+          }
+          done = true;
+          dialog.close();
+          resolve(result);
+        },
+        onCancel: () => dialog.close(),
+      });
+      dialog.append(h('div', { class: 'sheet__body' },
+        h('h2', { class: 'sheet__title', id: 'proof-title' }, t('admin.proof.title')),
+        intro || how === 'password' ? h('p', { class: 'sheet__intro' }, t(intro || 'passkey.confirmPassword')) : null,
+        form));
+      dialog.addEventListener('close', () => {
+        dialog.remove();
+        if (!done) reject(new ApiError(0, 'cancelled'));
+      });
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+}
+
+export async function withProofToken(purpose, send) {
+  const { token } = await withProof((proof) => api('/proof/token', { method: 'POST', body: { purpose, ...proof } }));
+  return send({ 'X-Scholaryx-Proof-Token': token });
+}

@@ -1,0 +1,83 @@
+.profile-head { display: grid; justify-items: center; gap: .375rem; margin-top: .5rem; text-align: center; }
+.avatar--xl { width: 5.5rem; height: 5.5rem; font-size: 2rem; }
+.avatar-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-top: .5rem; }
+.avatar-tools__note { width: 100%; font-size: var(--fs-xs); color: var(--c-on-dark-2); }
+.profile-head__name { font-size: var(--fs-xl); font-weight: 600; }
+.profile-head__sub { font-size: var(--fs-sm); color: var(--c-on-dark-2); }
+
+.profile { display: grid; gap: 1rem; max-width: 42.5rem; padding-top: 1.25rem; }
+
+/* Wide windows (1280 px and up, zoomed out, 4K): the panels flow into two columns that fill the app
+   column, so the page keeps its share of the screen instead of a narrow strip. Same order as on phones. */
+@media (min-width: 80em) {
+  .profile { display: block; max-width: max(70rem, 58.33vw); columns: 2; column-gap: max(1rem, .83vw); }
+  .profile > * { break-inside: avoid; margin-bottom: max(1rem, .83vw); }
+}
+
+.panel { overflow: hidden; border-radius: var(--r-lg); background: var(--c-surface); box-shadow: var(--shadow-1); }
+.panel__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.5rem;
+  padding: .75rem 1rem;
+  border-bottom: 1px solid var(--c-line);
+}
+.panel__row:last-child { border-bottom: 0; }
+.panel > li + li { border-top: 1px solid var(--c-line); }
+.panel__row dt { color: var(--c-text-2); }
+.panel__row dd { font-weight: 600; text-align: right; word-break: break-word; }
+
+.panel__link { display: flex; align-items: center; gap: .875rem; transition: background-color .2s var(--ease); }
+.panel__link:hover { background: var(--c-surface-2); }
+.panel__link > span { flex: 1; display: grid; }
+.panel__link--danger { color: var(--c-danger); width: 100%; text-align: left; }
+
+/* Sign in with fingerprint or face */
+.passkeys { padding: 1rem; display: grid; gap: .875rem; }
+.passkeys__head { display: grid; gap: .25rem; }
+.passkeys__title { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; }
+.passkeys__intro { font-size: var(--fs-sm); color: var(--c-text-2); }
+.passkeys__list { display: grid; gap: .5rem; }
+.passkeys__list:empty { display: none; }
+.passkey {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .75rem .875rem;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+}
+.passkey > div { flex: 1; min-width: 0; }
+.passkey__label { font-weight: 600; }
+.passkey__meta { font-size: var(--fs-xs); color: var(--c-text-3); }
+.passkeys__actions { display: grid; gap: .5rem; justify-items: start; }
+.passkeys__note { font-size: var(--fs-sm); color: var(--c-text-2); }
+.passkeys__confirm { display: grid; gap: 0.75rem; justify-self: stretch; width: 100%; max-width: 28rem; min-width: 0; }
+.passkeys__buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.password { display: grid; gap: .75rem; padding: 1.125rem 1rem; }
+.password__title { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; }
+.password__required {
+  padding: .625rem .75rem; border-radius: var(--r-md);
+  background: var(--c-warn-bg); color: var(--c-warn-text); font-size: var(--fs-sm); font-weight: 600;
+}
+.password__form { display: grid; gap: .75rem; }
+.password__form .btn { justify-self: start; }
+
+/* Signed-in devices */
+.devices { padding: 1rem; display: grid; gap: .625rem; }
+.devices__title { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; }
+.devices__intro { font-size: var(--fs-sm); color: var(--c-text-2); }
+.devices__list { display: grid; gap: .5rem; }
+.devices__more { justify-self: start; padding-block: 0.25rem; font-size: var(--fs-sm); }
+.devices__more[hidden] { display: none; }
+.device { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; gap: .75rem; align-items: center; padding: .625rem .75rem; border: 1px solid var(--c-line); border-radius: var(--r-md); }
+.device__icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .75rem; background: var(--c-info-bg); color: var(--c-primary-strong); }
+.device__body { display: grid; gap: .125rem; min-width: 0; }
+.device__body strong { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; overflow-wrap: anywhere; }
+.device__body small { font-size: var(--fs-xs); color: var(--c-text-2); }
+.badge-soft { background: var(--c-surface-2); color: var(--c-text-2); }
+.badge-soft--mine { background: var(--c-success-bg); color: var(--c-success-text); }
+@media (max-width: 30em) { .device { grid-template-columns: 2.5rem minmax(0, 1fr); } .device .btn { grid-column: 2; justify-self: start; } }

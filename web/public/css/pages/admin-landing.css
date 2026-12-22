@@ -1,0 +1,52 @@
+/* Admin back office → Front page */
+
+.landing__group { display: grid; gap: .875rem; padding-top: 1rem; border-top: 1px solid var(--c-line); }
+.landing__legend { padding: 0; font-size: var(--fs-md); font-weight: 600; }
+
+.landing__banners { display: grid; gap: .75rem; }
+.landing__banner {
+  display: grid;
+  gap: .625rem;
+  padding: .75rem;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+}
+.landing__banner[aria-busy="true"] { opacity: .6; pointer-events: none; }
+.landing__banner-lang { font-size: var(--fs-sm); font-weight: 600; }
+.landing__preview {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  min-height: 6rem;
+  border-radius: var(--r-sm);
+  background: var(--c-surface-2);
+}
+.landing__preview img { display: block; width: 100%; height: auto; }
+.landing__empty { padding: 1rem; font-size: var(--fs-xs); color: var(--c-text-3); text-align: center; }
+.landing__banner-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.landing__banner-actions label { cursor: pointer; }
+.landing__banner-actions [hidden] { display: none; }
+
+.landing__buttons { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; min-width: 0; }
+.landing__button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: .875rem;
+  padding: .875rem;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+}
+.landing__button-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; min-width: 0; overflow-wrap: anywhere; }
+
+.landing__programs { min-height: 9rem; padding: .75rem 1rem; line-height: 1.6; resize: vertical; font-family: inherit; }
+
+.landing__social { display: grid; gap: .75rem; }
+.landing__social-row { display: grid; gap: .5rem; }
+.landing__social-row .switch { min-width: 8.75rem; }
+.landing__social-row .field__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (min-width: 720px) {
+  .landing__banners { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .landing__social-row { grid-template-columns: 10rem minmax(0, 1fr); align-items: center; }
+}

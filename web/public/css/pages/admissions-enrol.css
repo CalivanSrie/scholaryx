@@ -1,0 +1,21 @@
+.ae-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; overflow-x: clip; padding-block: 1rem; }
+.ae-views, .ae-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; align-content: start; }
+.ae-view[hidden] { display: none; }
+.ae-panel { display: grid; gap: 0.75rem; min-width: 0; padding: 1rem; border: 1px solid var(--c-line); border-radius: var(--r-lg); background: var(--c-surface); }
+.ae-title { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.ae-hint, .ae-message { margin: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.ae-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
+.ae-bar .field { min-width: 0; flex: 1 1 12rem; max-width: 32rem; }
+.ae-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-width: 0; }
+.ae-scroll:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.ae-caption { padding: 0.5rem 0.75rem; text-align: start; font-size: var(--fs-xs); color: var(--c-text-3); overflow-wrap: anywhere; }
+.ae-table input[type="checkbox"] { width: 1.25rem; height: 1.25rem; }
+.ae-ref { font-family: ui-monospace, monospace; font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.ae-empty { margin: 0; padding: 1.5rem 1rem; text-align: center; color: var(--c-text-2); background: var(--c-surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow-wrap: anywhere; }
+.ae-warn { margin: 0; padding: 0.75rem 1rem; border-radius: var(--r-md); background: var(--c-warn-bg); color: var(--c-warn-text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ae-done { margin: 0; padding: 0.75rem 1rem; border-radius: var(--r-md); background: var(--c-success-bg); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ae-done[hidden], .ae-warn[hidden], .ae-message[hidden] { display: none; }
+@media (max-width: 36em) {
+  .ae-bar .field { max-width: none; }
+  .ae-table th, .ae-table td { padding: 0.5rem; }
+}

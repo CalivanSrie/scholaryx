@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/tabs.css">
+  <link rel="stylesheet" href="/css/components/card.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/week-grid.css">
+  <link rel="stylesheet" href="/css/pages/staff.css">
+  <link rel="stylesheet" href="/css/pages/teaching-timetables.css">
+  <script type="module" src="/js/core/lazy.js?page=teaching-timetables"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="teachtime.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container tt-page">
+        <section class="tt-intro" aria-labelledby="tt-how-title">
+          <h2 class="section-title" id="tt-how-title" data-i18n="teachtime.howTitle"></h2>
+          <ol class="tt-howto">
+            <li data-i18n="teachtime.how1"></li>
+            <li data-i18n="teachtime.how2"></li>
+            <li data-i18n="teachtime.how3"></li>
+            <li data-i18n="teachtime.how4"></li>
+          </ol>
+        </section>
+
+        <form class="tt-search" id="tt-form" novalidate>
+          <div class="field">
+            <label class="field__label" for="tt-q" data-i18n="teachtime.searchLabel"></label>
+            <input class="field__input" id="tt-q" type="search" maxlength="60" autocomplete="off" data-i18n-placeholder="teachtime.searchPlaceholder">
+          </div>
+          <div class="field">
+            <label class="field__label" for="tt-limit" data-i18n="teachtime.limitLabel"></label>
+            <select class="field__input" id="tt-limit">
+              <option value="10">10</option>
+              <option value="25" selected>25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn--primary" data-i18n="teachtime.searchButton"></button>
+        </form>
+
+        <p class="tt-message" id="tt-message" role="status" hidden></p>
+        <ul class="tt-results" id="tt-results" hidden></ul>
+        <section class="tt-detail" id="tt-detail" aria-live="polite" hidden></section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

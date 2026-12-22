@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/pages/calendar-links.css">
+  <script type="module" src="/js/core/lazy.js?page=calendar-links"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="calendar.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container cal-page">
+        <p class="cal-intro" data-i18n="calendar.intro"></p>
+        <p class="cal-message" id="cal-message" role="status" hidden></p>
+
+        <section class="cal-panel cal-panel--new" id="cal-new" aria-labelledby="cal-new-title" hidden>
+          <h2 class="cal-title" id="cal-new-title" data-i18n="calendar.newTitle"></h2>
+          <p class="cal-warn" data-i18n="calendar.warning"></p>
+          <div class="field">
+            <label class="field__label" for="cal-new-url" data-i18n="calendar.urlLabel"></label>
+            <div class="cal-copy">
+              <input class="field__input" id="cal-new-url" type="text" readonly autocomplete="off" spellcheck="false">
+              <button class="btn btn--primary" type="button" id="cal-copy" data-i18n="calendar.copy"></button>
+            </div>
+            <p class="field__hint" data-i18n="calendar.onceHint"></p>
+          </div>
+          <div class="cal-actions">
+            <button class="btn btn--outline" type="button" id="cal-new-done" data-i18n="calendar.done"></button>
+          </div>
+        </section>
+
+        <section class="cal-panel" aria-labelledby="cal-mine-title">
+          <h2 class="cal-title" id="cal-mine-title" data-i18n="calendar.mineTitle"></h2>
+          <ul class="cal-list" id="cal-list" aria-live="polite"></ul>
+        </section>
+
+        <section class="cal-panel" id="cal-create" aria-labelledby="cal-create-title">
+          <h2 class="cal-title" id="cal-create-title" data-i18n="calendar.createTitle"></h2>
+          <form class="cal-form" id="cal-form" novalidate>
+            <div class="field">
+              <label class="field__label" for="cal-name" data-i18n="calendar.name"></label>
+              <input class="field__input" id="cal-name" type="text" maxlength="60" required autocomplete="off">
+            </div>
+            <fieldset class="cal-sources">
+              <legend class="field__label" data-i18n="calendar.sourcesLabel"></legend>
+              <div class="cal-checks" id="cal-sources"></div>
+            </fieldset>
+            <div class="field">
+              <label class="field__label" for="cal-lang" data-i18n="calendar.language"></label>
+              <select class="field__input" id="cal-lang"></select>
+            </div>
+            <p class="cal-error" id="cal-form-error" role="alert" hidden></p>
+            <div class="cal-actions">
+              <button class="btn btn--primary" type="submit" id="cal-submit" data-i18n="calendar.create"></button>
+              <span class="cal-hint" id="cal-limit"></span>
+            </div>
+          </form>
+        </section>
+
+        <section class="cal-panel" aria-labelledby="cal-help-title">
+          <h2 class="cal-title" id="cal-help-title" data-i18n="calendar.helpTitle"></h2>
+          <dl class="cal-help">
+            <dt data-i18n="calendar.help.google.title"></dt>
+            <dd data-i18n="calendar.help.google.text"></dd>
+            <dt data-i18n="calendar.help.outlook.title"></dt>
+            <dd data-i18n="calendar.help.outlook.text"></dd>
+            <dt data-i18n="calendar.help.apple.title"></dt>
+            <dd data-i18n="calendar.help.apple.text"></dd>
+          </dl>
+          <p class="cal-hint" data-i18n="calendar.help.refresh"></p>
+        </section>
+
+        <section class="cal-panel" id="cal-admin" aria-labelledby="cal-admin-title" hidden>
+          <h2 class="cal-title" id="cal-admin-title" data-i18n="calendar.adminTitle"></h2>
+          <form class="cal-form" id="cal-settings" novalidate>
+            <fieldset class="cal-sources">
+              <legend class="field__label" data-i18n="calendar.adminSources"></legend>
+              <div class="cal-checks" id="cal-admin-sources"></div>
+            </fieldset>
+            <div class="cal-fields" id="cal-admin-numbers"></div>
+            <p class="cal-error" id="cal-settings-error" role="alert" hidden></p>
+            <div class="cal-actions">
+              <button class="btn btn--primary" type="submit" data-i18n="calendar.save"></button>
+            </div>
+          </form>
+          <div class="cal-danger">
+            <p class="cal-hint" data-i18n="calendar.revokeAllHint"></p>
+            <button class="btn btn--danger" type="button" id="cal-revoke-all" data-i18n="calendar.revokeAll"></button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

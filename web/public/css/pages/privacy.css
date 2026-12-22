@@ -1,0 +1,24 @@
+.pv-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; overflow-x: clip; padding-block: 1rem; }
+.pv-views, .pv-view { display: grid; gap: 1rem; min-width: 0; align-content: start; }
+.pv-view[hidden] { display: none; }
+.pv-panel { display: grid; gap: 0.5rem; min-width: 0; padding: 1rem; border: 1px solid var(--c-line); border-radius: var(--r-lg); background: var(--c-surface); }
+.pv-title { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.pv-notice-body { min-width: 0; line-height: var(--lh-body); overflow-wrap: anywhere; }
+.pv-hint, .pv-message, .pv-count { margin: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.pv-legal { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+.pv-more summary { cursor: pointer; padding-block: 0.25rem; font-size: var(--fs-sm); font-weight: 600; overflow-wrap: anywhere; }
+.pv-more summary:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.pv-list { display: grid; gap: 0.25rem; margin: 0.5rem 0 0; padding-inline-start: 1.25rem; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.pv-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
+.pv-bar .field { min-width: 0; flex: 1 1 10rem; max-width: 16rem; }
+.pv-results { display: grid; gap: 0.75rem; min-width: 0; }
+.pv-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-width: 0; }
+.pv-scroll:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.pv-caption { padding: 0.5rem 0.75rem; text-align: start; font-size: var(--fs-xs); color: var(--c-text-3); overflow-wrap: anywhere; }
+.pv-table th, .pv-table td { min-width: 6rem; }
+.pv-empty { margin: 0; padding: 1.5rem 1rem; text-align: center; color: var(--c-text-2); background: var(--c-surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow-wrap: anywhere; }
+.pv-warn { margin: 0; padding: 0.75rem 1rem; border-radius: var(--r-md); background: var(--c-warn-bg); color: var(--c-warn-text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+@media (max-width: 36em) {
+  .pv-bar .field { max-width: none; }
+  .pv-table th, .pv-table td { padding: 0.5rem; min-width: 5rem; }
+}

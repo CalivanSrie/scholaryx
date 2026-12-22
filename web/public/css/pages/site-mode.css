@@ -1,0 +1,28 @@
+.site-mode-form__actions {
+  display: grid;
+  gap: .5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.site-mode-form__actions[hidden],
+.site-mode-form__choice[hidden] { display: none; }
+
+.site-mode-form__choice {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  min-height: 2.75rem;
+  padding: .5rem .75rem;
+  border: 1px solid var(--c-line-dark);
+  border-radius: var(--r-md);
+  color: var(--c-on-dark);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.site-mode-form__choice input { flex: none; width: 1.125rem; height: 1.125rem; accent-color: var(--c-accent); }
+.site-mode-form__choice:has(input:checked) { border-color: var(--c-accent); background: rgb(255 255 255 / .06); }

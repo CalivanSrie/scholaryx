@@ -1,0 +1,21 @@
+{
+  "appId": "org.scholaryx.app",
+  "appName": "Scholaryx",
+  "webDir": "www",
+  "appendUserAgent": "ScholaryxApp/1",
+  "server": {
+    "url": "http://10.0.2.2:3000",
+    "appStartPath": "/login",
+    "cleartext": true,
+    "allowNavigation": [
+      "login.microsoftonline.com"
+    ],
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "never"
+  }
+}

@@ -1,0 +1,19 @@
+.signins { overflow-x: clip; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; align-content: start; }
+.signins__intro { font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.signins__bar { display: flex; align-items: center; justify-content: center; gap: 1rem; }
+.signins__month { min-width: 0; flex: 0 1 14rem; text-align: center; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.signins__wrap { min-width: 0; overflow-x: auto; background: var(--c-surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1); }
+.signins__table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.signins__table th, .signins__table td { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--c-line); text-align: start; vertical-align: top; overflow-wrap: break-word; }
+.signins__table th { font-size: var(--fs-xs); font-weight: 600; color: var(--c-text-3); }
+.signins__table td:first-child, .signins__table th:first-child { width: 3rem; }
+.signins__table tr:last-child td { border-bottom: 0; }
+.signins__table td[data-ok="false"] { color: var(--c-danger-text); }
+.signins__table td[data-ok="true"] { color: var(--c-success-text); }
+.signins__empty { padding: 1.5rem 1rem; text-align: center; color: var(--c-text-2); background: var(--c-surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1); }
+@media (max-width: 36em) {
+  .signins__table th, .signins__table td { padding: 0.5rem; }
+}
+@media (max-width: 959.98px) {
+  .signins__table th, .signins__table td { white-space: nowrap; }
+}

@@ -1,0 +1,26 @@
+.ao-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; overflow-x: clip; padding-block: 1rem; }
+.ao-views, .ao-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; align-content: start; }
+.ao-view[hidden] { display: none; }
+.ao-panel { display: grid; gap: 0.75rem; min-width: 0; padding: 1rem; border: 1px solid var(--c-line); border-radius: var(--r-lg); background: var(--c-surface); }
+.ao-title { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.ao-subtitle { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.ao-hint, .ao-message, .ao-count { margin: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.ao-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
+.ao-bar .field { min-width: 0; flex: 1 1 10rem; max-width: 18rem; }
+.ao-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.75rem 1rem; min-width: 0; }
+.ao-grid .field { min-width: 0; }
+.ao-rows { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.ao-row { display: grid; gap: 0.5rem; min-width: 0; padding: 0.75rem; border: 1px solid var(--c-line); border-radius: var(--r-md); background: #fff; }
+.ao-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-width: 0; }
+.ao-scroll:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.ao-caption { padding: 0.5rem 0.75rem; text-align: start; font-size: var(--fs-xs); color: var(--c-text-3); overflow-wrap: anywhere; }
+.ao-table th, .ao-table td { min-width: 5rem; }
+.ao-ref { font-family: ui-monospace, monospace; font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.ao-empty { margin: 0; padding: 1.5rem 1rem; text-align: center; color: var(--c-text-2); background: var(--c-surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow-wrap: anywhere; }
+.ao-warn { margin: 0; padding: 0.75rem 1rem; border-radius: var(--r-md); background: var(--c-warn-bg); color: var(--c-warn-text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ao-list { display: grid; gap: 0.25rem; margin: 0; padding-inline-start: 1.25rem; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ao-check { display: flex; gap: 0.5rem; align-items: center; font-size: var(--fs-sm); }
+@media (max-width: 36em) {
+  .ao-bar .field { max-width: none; }
+  .ao-table th, .ao-table td { padding: 0.5rem; min-width: 4rem; }
+}

@@ -1,0 +1,14 @@
+.ab-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; overflow-x: clip; padding-block: 1rem; }
+.ab-view { display: grid; gap: 1rem; min-width: 0; }
+.ab-message { margin: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.ab-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
+.ab-bar .field { min-width: 0; flex: 1 1 10rem; max-width: 18rem; }
+.ab-scroll:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.ab-table th, .ab-table td { min-width: 4.5rem; }
+.ab-form { display: grid; gap: 0.75rem; min-width: 0; max-width: 40rem; }
+.ab-form fieldset { display: grid; gap: 0.5rem; margin: 0; padding: 0.75rem; border: 1px solid var(--c-line); border-radius: var(--r-md); min-width: 0; }
+.ab-checks { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+.ab-checks label { display: inline-flex; align-items: center; gap: 0.375rem; }
+.ab-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ab-list { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 0.25rem; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ab-title { font-size: var(--fs-lg); margin: 0; overflow-wrap: anywhere; }

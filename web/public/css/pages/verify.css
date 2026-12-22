@@ -1,0 +1,57 @@
+/* /verify: check an issued document. Built on the sign-in layout (auth.css). */
+
+.vf-title {
+  font-size: var(--fs-2xl);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+.vf-hint { color: var(--c-on-dark-2); }
+
+.vf-result { display: grid; gap: .875rem; margin-top: 1.25rem; }
+.vf-badge {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  padding: .75rem 1rem;
+  border-radius: var(--r-md);
+  font-weight: 600;
+}
+.vf-badge .icon { width: 1.5rem; height: 1.5rem; }
+.vf-badge--ok { background: rgb(19 138 92 / .2); color: #9EF0C8; }
+.vf-badge--bad { background: rgb(210 58 68 / .22); color: #FFC2C7; }
+.vf-note { font-size: var(--fs-sm); color: var(--c-on-dark-2); }
+
+.vf-facts {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: .5rem 1rem;
+  font-size: var(--fs-sm);
+}
+.vf-facts dt { color: var(--c-on-dark-2); }
+.vf-facts dd { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.vf-hash { font-size: var(--fs-xs); font-weight: 500; word-break: break-all; }
+
+.vf-file {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .875rem 1rem;
+  border: 2px dashed var(--c-line-dark);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.vf-file:hover { border-color: var(--c-accent); }
+.vf-file span { display: grid; min-width: 0; }
+.vf-file small { font-size: var(--fs-xs); color: var(--c-on-dark-2); }
+.vf-file__input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.vf-file__input:focus-visible + .vf-file { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+
+.vf-compare { display: flex; align-items: center; gap: .5rem; font-size: var(--fs-sm); font-weight: 600; }
+.vf-compare--ok { color: #9EF0C8; }
+.vf-compare--bad { color: #FFC2C7; }
+
+@media (max-width: 30em) {
+  .vf-facts { grid-template-columns: minmax(0, 1fr); gap: .125rem; }
+  .vf-facts dd { margin-bottom: .5rem; }
+}

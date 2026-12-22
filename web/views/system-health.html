@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/table.css">
+  <link rel="stylesheet" href="/css/components/reveal.css">
+  <link rel="stylesheet" href="/css/pages/system-health.css">
+  <script type="module" src="/js/core/lazy.js?page=system-health"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="health.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container sh-page">
+        <p class="sh-message" id="sh-message" role="status" hidden></p>
+        <section class="sh-panel" aria-labelledby="sh-overall-title">
+          <h2 class="sh-title" id="sh-overall-title" data-i18n="health.overallTitle"></h2>
+          <p class="sh-overall" id="sh-overall" aria-live="polite"></p>
+          <p class="sh-hint" id="sh-at"></p>
+          <div class="sh-actions">
+            <button type="button" class="btn btn--outline btn--sm" id="sh-check" data-i18n="health.checkNow"></button>
+            <button type="button" class="btn btn--soft btn--sm" id="sh-reload" data-i18n="health.reload"></button>
+          </div>
+          <p class="sh-hint" data-i18n="health.checkNowHint"></p>
+        </section>
+        <div class="sh-cards" id="sh-cards" aria-live="polite"></div>
+        <section class="sh-panel" id="sh-jobs-panel" aria-labelledby="sh-jobs-title" hidden>
+          <h2 class="sh-title" id="sh-jobs-title" data-i18n="health.jobsTitle"></h2>
+          <div class="table-scroll sh-table-wrap" tabindex="0">
+            <table class="data-table sh-table" id="sh-jobs">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="health.job.name"></th>
+                  <th scope="col" data-i18n="health.job.every"></th>
+                  <th scope="col" data-i18n="health.job.lastRun"></th>
+                  <th scope="col" data-i18n="health.job.result"></th>
+                  <th scope="col" data-i18n="health.job.nextRun"></th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="sh-panel" aria-labelledby="sh-trends-title">
+          <h2 class="sh-title" id="sh-trends-title" data-i18n="health.trendsTitle"></h2>
+          <p class="sh-hint" data-i18n="health.trendsHint"></p>
+          <ul class="sh-sparks" id="sh-sparks"></ul>
+          <details class="sh-details">
+            <summary data-i18n="health.trendsTable"></summary>
+            <div class="table-scroll sh-table-wrap" tabindex="0">
+              <table class="data-table sh-table" id="sh-trend-table">
+                <thead>
+                  <tr>
+                    <th scope="col" data-i18n="health.trend.metric"></th>
+                    <th scope="col" data-i18n="health.trend.latest"></th>
+                    <th scope="col" data-i18n="health.trend.lowest"></th>
+                    <th scope="col" data-i18n="health.trend.highest"></th>
+                    <th scope="col" data-i18n="health.trend.samples"></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

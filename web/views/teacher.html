@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/timetable.css">
+  <link rel="stylesheet" href="/css/components/reveal.css">
+  <link rel="stylesheet" href="/css/pages/home.css">
+  <link rel="stylesheet" href="/css/pages/teacher.css">
+  <script type="module" src="/js/core/lazy.js?page=teacher"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <!-- The teacher's own start page: what waits for their signature, what they teach, news. -->
+      <header class="topbar topbar--home">
+        <div class="container">
+          <div class="topbar__row">
+            <a class="wordmark mobile-only" href="/teacher" data-brand="wordmark">Scholaryx</a>
+            <span class="topbar__slot" aria-hidden="true"></span>
+          </div>
+          <div class="greeting">
+            <span class="avatar" id="avatar" aria-hidden="true"></span>
+            <div>
+              <h1 class="greeting__hello" id="hello"></h1>
+              <p class="greeting__sub" id="hello-sub"></p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="container home">
+        <section class="home__summary">
+          <a class="stat-card" href="/sign">
+            <span class="stat-card__icon"><svg class="icon icon--lg" aria-hidden="true"><use href="/assets/icons.svg#pen"/></svg></span>
+            <span class="stat-card__label" data-i18n="teacher.waiting"></span>
+            <span class="tc-count" id="waiting-count">0</span>
+          </a>
+          <a class="stat-card" href="/sign?state=done">
+            <span class="stat-card__icon"><svg class="icon icon--lg" aria-hidden="true"><use href="/assets/icons.svg#check"/></svg></span>
+            <span class="stat-card__label" data-i18n="teacher.done"></span>
+            <span class="tc-count" id="done-count">0</span>
+          </a>
+        </section>
+
+        <section aria-labelledby="tc-shortcuts">
+          <h2 class="section-title" id="tc-shortcuts" data-i18n="home.shortcuts"></h2>
+          <div class="quick-grid">
+            <a class="quick-tile" href="/sign">
+              <span class="quick-tile__icon quick-tile__icon--sign"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#pen"/></svg></span>
+              <strong data-i18n="teacher.go.sign"></strong>
+              <small data-i18n="teacher.go.signSub"></small>
+            </a>
+            <a class="quick-tile" href="#teaching" id="go-teaching" hidden>
+              <span class="quick-tile__icon quick-tile__icon--status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#calendar"/></svg></span>
+              <strong data-i18n="teacher.go.teaching"></strong>
+              <small data-i18n="teacher.go.teachingSub"></small>
+            </a>
+            <a class="quick-tile" href="/request">
+              <span class="quick-tile__icon quick-tile__icon--request"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#docs"/></svg></span>
+              <strong data-i18n="teacher.go.request"></strong>
+              <small data-i18n="teacher.go.requestSub"></small>
+            </a>
+            <a class="quick-tile" href="/status">
+              <span class="quick-tile__icon quick-tile__icon--files"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#clock"/></svg></span>
+              <strong data-i18n="home.go.status"></strong>
+              <small data-i18n="teacher.go.statusSub"></small>
+            </a>
+          </div>
+        </section>
+
+        <section aria-labelledby="tc-waiting-title">
+          <div class="tc-head">
+            <h2 class="section-title" id="tc-waiting-title" data-i18n="teacher.latestWaiting"></h2>
+            <a class="tc-all" href="/sign" data-i18n="teacher.seeAll"></a>
+          </div>
+          <ul class="tc-list" id="tc-waiting"></ul>
+        </section>
+
+        <section id="teaching" data-i18n-label="teacher.teaching" hidden>
+          <div class="panel tt" id="tc-timetable" hidden></div>
+        </section>
+
+        <section id="announcements" aria-labelledby="ann-title">
+          <h2 class="section-title" id="ann-title" data-i18n="home.latest"></h2>
+          <ul class="ann-list" id="ann-list"></ul>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

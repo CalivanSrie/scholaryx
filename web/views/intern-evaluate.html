@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/pages/auth.css">
+  <link rel="stylesheet" href="/css/pages/internships.css">
+  <link rel="stylesheet" href="/css/pages/intern-evaluate.css">
+  <script type="module" src="/js/core/lazy.js?page=intern-evaluate"></script>
+</head>
+<body class="auth-page">
+  <div class="lang-corner" id="lang-switch"></div>
+  <main class="ie-page">
+    <header class="ie-head">
+      <img class="ie-logo" src="/assets/logo.svg" alt="" width="64" height="64" data-brand="logo">
+      <h1 class="ie-title" data-i18n="internships.evaluateTitle"></h1>
+      <p class="in-hint" data-brand="institution"></p>
+    </header>
+    <form class="ie-panel in-form" id="ie-form" novalidate hidden></form>
+    <section class="ie-panel" id="ie-done" role="status" hidden>
+      <h2 class="in-title" data-i18n="internships.thanksTitle"></h2>
+      <p class="in-hint" data-i18n="internships.thanksText"></p>
+    </section>
+    <section class="ie-panel" id="ie-gone" role="status" hidden>
+      <h2 class="in-title" data-i18n="internships.linkGoneTitle"></h2>
+      <p class="in-hint" data-i18n="internships.linkGoneText"></p>
+    </section>
+    <p class="auth__powered">Scholaryx · Powered by <strong>ArkadianHaus</strong></p>
+  </main>
+</body>
+</html>

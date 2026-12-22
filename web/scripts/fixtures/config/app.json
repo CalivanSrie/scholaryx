@@ -1,0 +1,211 @@
+{
+  "languages": {
+    "enabled": [
+      "en",
+      "th"
+    ],
+    "default": "th"
+  },
+  "landing": {
+    "programs": {
+      "list": [
+        {
+          "name": {
+            "th": "คณะวิศวกรรมศาสตร์",
+            "en": "Faculty of Engineering"
+          },
+          "url": ""
+        },
+        {
+          "name": {
+            "th": "คณะบริหารธุรกิจ",
+            "en": "Faculty of Business Administration"
+          },
+          "url": ""
+        },
+        {
+          "name": {
+            "th": "คณะเทคโนโลยีสารสนเทศ",
+            "en": "Faculty of Information Technology"
+          },
+          "url": ""
+        },
+        {
+          "name": {
+            "th": "คณะศิลปศาสตร์",
+            "en": "Faculty of Liberal Arts"
+          },
+          "url": ""
+        },
+        {
+          "name": {
+            "th": "คณะครุศาสตร์",
+            "en": "Faculty of Education"
+          },
+          "url": ""
+        },
+        {
+          "name": {
+            "th": "คณะวิทยาศาสตร์และเทคโนโลยี",
+            "en": "Faculty of Science and Technology"
+          },
+          "url": ""
+        },
+        {
+          "name": {
+            "th": "คณะมนุษยศาสตร์และสังคมศาสตร์",
+            "en": "Faculty of Humanities and Social Sciences"
+          },
+          "url": ""
+        },
+        {
+          "name": {
+            "th": "คณะเกษตรศาสตร์",
+            "en": "Faculty of Agriculture"
+          },
+          "url": ""
+        },
+        {
+          "name": {
+            "th": "คณะพยาบาลศาสตร์",
+            "en": "Faculty of Nursing"
+          },
+          "url": ""
+        }
+      ]
+    }
+  },
+  "sitePages": {
+    "menu": [
+      {
+        "name": {
+          "th": "ข่าวสาร",
+          "en": "News"
+        },
+        "url": "/news",
+        "children": [
+          {
+            "name": {
+              "th": "ข่าวประชาสัมพันธ์",
+              "en": "Press releases"
+            },
+            "url": "/news?cat=ข่าวประชาสัมพันธ์"
+          },
+          {
+            "name": {
+              "th": "ประกาศ",
+              "en": "Announcements"
+            },
+            "url": "/news?cat=ประกาศ"
+          },
+          {
+            "name": {
+              "th": "ข่าวรับสมัครงาน",
+              "en": "Jobs"
+            },
+            "url": "/news?cat=ข่าวรับสมัครงาน"
+          },
+          {
+            "name": {
+              "th": "ไฮไลต์",
+              "en": "Highlights"
+            },
+            "url": "/news?pinned=1"
+          }
+        ]
+      },
+      {
+        "name": {
+          "th": "คณะและหน่วยงาน",
+          "en": "Faculties and units"
+        },
+        "url": "",
+        "children": [
+          {
+            "name": {
+              "th": "คณะภายในมหาวิทยาลัย",
+              "en": "Faculties"
+            },
+            "url": "/programs"
+          },
+          {
+            "name": {
+              "th": "หน่วยงานภายในมหาวิทยาลัย",
+              "en": "Offices and units"
+            },
+            "url": "/units"
+          },
+          {
+            "name": {
+              "th": "โรงเรียนสาธิตมหาวิทยาลัยตัวอย่าง",
+              "en": "Demonstration School"
+            },
+            "url": "/edu/demo-school/"
+          }
+        ]
+      },
+      {
+        "name": {
+          "th": "บริการนักศึกษา",
+          "en": "Student services"
+        },
+        "url": "",
+        "children": [
+          {
+            "name": {
+              "th": "ยื่นคำร้องออนไลน์",
+              "en": "Online requests"
+            },
+            "url": "/request"
+          },
+          {
+            "name": {
+              "th": "ติดตามสถานะคำร้อง",
+              "en": "Request status"
+            },
+            "url": "/status"
+          }
+        ]
+      },
+      {
+        "name": {
+          "th": "ติดต่อเรา",
+          "en": "Contact"
+        },
+        "url": "",
+        "children": [
+          {
+            "name": {
+              "th": "ติดต่อสอบถาม",
+              "en": "Enquiries"
+            },
+            "url": "/contact"
+          },
+          {
+            "name": {
+              "th": "ถาม-ตอบ (Q&A)",
+              "en": "Questions and answers (Q&A)"
+            },
+            "url": "/qa"
+          },
+          {
+            "name": {
+              "th": "แนะนำ ติชม ร้องเรียน",
+              "en": "Suggestions, praise and complaints"
+            },
+            "url": "/feedback"
+          }
+        ]
+      }
+    ],
+    "footer": {
+      "address": {
+        "th": "เลขที่ 1 ถนนตัวอย่าง\nเขตตัวอย่าง กรุงเทพฯ 10000",
+        "en": "1 Example Road\nExample District, Bangkok 10000"
+      },
+      "email": [
+        "edu@example.edu"
+      ]
+    }
+  }
+}

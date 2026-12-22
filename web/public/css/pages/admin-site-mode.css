@@ -1,0 +1,15 @@
+.site-mode__now { margin-top: 0.25rem; font-weight: 600; overflow-wrap: anywhere; }
+.site-mode__facts { display: grid; gap: 0.375rem; margin: 0.75rem 0 0; padding-inline-start: 1.25rem; color: var(--c-text-2); font-size: var(--fs-sm); }
+.site-mode__facts li { overflow-wrap: anywhere; }
+.site-mode__facts code { font-size: 0.95em; overflow-wrap: anywhere; word-break: break-word; }
+.site-mode__note {
+  margin-top: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--r-md);
+  background: var(--c-warn-bg);
+  color: var(--c-warn-text);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.site-mode__confirm { max-width: 22rem; margin-top: 1rem; }
+.site-mode__confirm[hidden] { display: none; }

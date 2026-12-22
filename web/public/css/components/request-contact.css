@@ -1,0 +1,13 @@
+.rc { display: grid; gap: .875rem; }
+.rc-head { display: grid; gap: .625rem; }
+.rc-head__date { display: flex; align-items: center; gap: .5rem; font-size: var(--fs-sm); font-weight: 600; color: var(--c-text-2); }
+.rc-steps { display: grid; gap: .375rem; list-style: none; margin: 0; padding: 0; }
+.rc-steps__item { display: flex; align-items: center; gap: .625rem; font-size: var(--fs-sm); min-width: 0; overflow-wrap: anywhere; }
+.rc-steps__num { flex: none; display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--c-surface-2); border: 1px solid var(--c-line); font-size: var(--fs-xs); font-weight: 700; }
+.rc-view { display: grid; gap: .5rem; justify-items: start; }
+.rc-view .details__heading { display: flex; align-items: center; gap: .375rem; }
+.rc-view__body { min-width: 0; max-width: 100%; }
+.rc-view__list { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25rem .75rem; margin: 0; font-size: var(--fs-sm); }
+.rc-view__list dt { color: var(--c-text-3); }
+.rc-view__list dd { margin: 0; overflow-wrap: anywhere; }
+.rc-view__none { font-size: var(--fs-sm); color: var(--c-text-3); }

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/chip.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/pages/auth.css">
+  <link rel="stylesheet" href="/css/pages/verify.css">
+  <script type="module" src="/js/core/lazy.js?page=verify"></script>
+</head>
+<body class="auth-page">
+  <div class="lang-corner" id="lang-switch"></div>
+
+  <!-- Anyone can check a document the university issued: the code from its QR, and optionally the PDF itself
+       (compared in this browser, never sent). -->
+  <main class="auth">
+    <section class="auth__hero">
+      <img class="auth__logo" src="/assets/logo.svg" alt="" width="104" height="104" data-brand="logo">
+      <h1 class="vf-title" data-i18n="verify.pageTitle"></h1>
+      <p class="auth__tagline" data-i18n="verify.intro"></p>
+      <p class="auth__institution" data-brand="institution"></p>
+    </section>
+
+    <section class="auth__panel">
+      <form class="auth__form" id="verify-form" novalidate>
+        <div class="field">
+          <label class="field__label" for="code" data-i18n="verify.code"></label>
+          <input class="field__input" id="code" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" required>
+          <p class="field__hint vf-hint" data-i18n="verify.codeHint"></p>
+        </div>
+        <p class="form-error" id="verify-error" role="alert" hidden></p>
+        <button class="btn btn--primary btn--lg btn--block" type="submit" id="verify-submit" data-i18n="verify.check"></button>
+      </form>
+
+      <div class="vf-result" id="verify-result" aria-live="polite" hidden></div>
+    </section>
+    <p class="auth__powered">Scholaryx · Powered by <strong>ArkadianHaus</strong></p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/components/table.css">
+  <link rel="stylesheet" href="/css/pages/backups.css">
+  <script type="module" src="/js/core/lazy.js?page=backups"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="backups.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container bk-page">
+        <p class="bk-message" id="bk-message" role="status" hidden></p>
+        <div id="bk-content" hidden>
+          <section class="bk-panel" aria-labelledby="bk-status-title">
+            <h2 class="bk-title" id="bk-status-title" data-i18n="backups.statusTitle"></h2>
+            <ul class="bk-status" id="bk-status" aria-live="polite"></ul>
+            <div class="bk-actions">
+              <button type="button" class="btn btn--primary btn--sm" id="bk-run" data-i18n="backups.runNow"></button>
+              <button type="button" class="btn btn--soft btn--sm" id="bk-reload" data-i18n="backups.reload"></button>
+            </div>
+            <p class="bk-hint" data-i18n="backups.runHint"></p>
+          </section>
+
+          <section class="bk-panel" aria-labelledby="bk-list-title">
+            <h2 class="bk-title" id="bk-list-title" data-i18n="backups.listTitle"></h2>
+            <p class="bk-hint" id="bk-empty" data-i18n="backups.empty" hidden></p>
+            <div class="table-scroll bk-table-wrap" tabindex="0">
+              <table class="data-table bk-table" id="bk-list">
+                <thead>
+                  <tr>
+                    <th scope="col" data-i18n="backups.col.date"></th>
+                    <th scope="col" data-i18n="backups.col.size"></th>
+                    <th scope="col" data-i18n="backups.col.sha"></th>
+                    <th scope="col" data-i18n="backups.col.result"></th>
+                    <th scope="col" data-i18n="backups.col.test" class="bk-test-col"></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="bk-actions">
+              <button type="button" class="btn btn--outline btn--sm" id="bk-more" data-i18n="backups.more" hidden></button>
+            </div>
+          </section>
+
+          <section class="bk-panel" aria-labelledby="bk-schedule-title">
+            <h2 class="bk-title" id="bk-schedule-title" data-i18n="backups.scheduleTitle"></h2>
+            <form class="bk-form" id="bk-schedule" novalidate>
+              <label class="bk-check">
+                <input type="checkbox" id="bk-enabled">
+                <span data-i18n="backups.schedule.enabled"></span>
+              </label>
+              <fieldset class="bk-days">
+                <legend class="field__label" data-i18n="backups.schedule.days"></legend>
+                <div class="bk-days__list" id="bk-days"></div>
+              </fieldset>
+              <div class="bk-row">
+                <div class="field">
+                  <label class="field__label" for="bk-hour" data-i18n="backups.schedule.hour"></label>
+                  <select class="field__input" id="bk-hour"></select>
+                </div>
+                <div class="field">
+                  <label class="field__label" for="bk-keep" data-i18n="backups.schedule.keep"></label>
+                  <input class="field__input" id="bk-keep" type="number" min="3" max="60" step="1" inputmode="numeric">
+                </div>
+              </div>
+              <label class="bk-check" id="bk-test-after-row">
+                <input type="checkbox" id="bk-test-after">
+                <span data-i18n="backups.schedule.testAfter"></span>
+              </label>
+              <p class="bk-hint" data-i18n="backups.schedule.hint"></p>
+              <div class="bk-actions">
+                <button type="submit" class="btn btn--primary btn--sm" data-i18n="backups.schedule.save"></button>
+              </div>
+            </form>
+          </section>
+
+          <section class="bk-panel" aria-labelledby="bk-folders-title">
+            <h2 class="bk-title" id="bk-folders-title" data-i18n="backups.foldersTitle"></h2>
+            <p class="bk-hint" data-i18n="backups.foldersIntro"></p>
+            <ul class="bk-folders" id="bk-folders"></ul>
+          </section>
+
+          <section class="bk-panel" aria-labelledby="bk-restore-title">
+            <h2 class="bk-title" id="bk-restore-title" data-i18n="backups.restoreTitle"></h2>
+            <p class="bk-hint" data-i18n="backups.restoreIntro"></p>
+            <pre class="bk-command"><code id="bk-command"></code></pre>
+            <p class="bk-hint" data-i18n="backups.restoreNoDownload"></p>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

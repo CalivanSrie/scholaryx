@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1640">
+  <meta name="robots" content="noindex">
+  <title>Scholaryx</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base/fonts.css">
+  <link rel="stylesheet" href="/css/base/reset.css">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/css/base/shell.css">
+  <link rel="stylesheet" href="/css/components/button.css">
+  <link rel="stylesheet" href="/css/components/status-tag.css">
+  <link rel="stylesheet" href="/css/components/pager.css">
+  <link rel="stylesheet" href="/css/components/field.css">
+  <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
+  <link rel="stylesheet" href="/css/pages/announcements.css">
+  <script type="module" src="/js/core/lazy.js?page=announcements"></script>
+</head>
+<body>
+  <div class="app">
+    <nav class="app-nav" id="app-nav"></nav>
+
+    <main class="app-main">
+      <header class="topbar">
+        <div class="container">
+          <div class="topbar__row">
+            <span></span>
+            <h1 class="topbar__title" data-i18n="announcements.pageTitle"></h1>
+            <span></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="container an-page">
+        <p class="an-message" id="an-message" role="status" hidden></p>
+        <section class="an-panel" id="an-detail" aria-labelledby="an-detail-title" hidden>
+          <div class="an-actions">
+            <button type="button" class="btn btn--outline btn--sm" id="an-back" data-i18n="announcements.back"></button>
+          </div>
+          <h2 class="an-title" id="an-detail-title"></h2>
+          <p class="an-hint" id="an-detail-meta"></p>
+          <div class="an-body" id="an-detail-body"></div>
+          <div class="an-ack" id="an-ack" hidden>
+            <p class="an-ack__text" id="an-ack-text"></p>
+            <button type="button" class="btn btn--primary" id="an-ack-button" data-i18n="announcements.ackButton"></button>
+          </div>
+        </section>
+        <section class="an-panel" id="an-list-panel" aria-labelledby="an-list-title">
+          <h2 class="an-title" id="an-list-title" data-i18n="announcements.listTitle"></h2>
+          <ul class="an-list" id="an-list" aria-live="polite"></ul>
+          <div class="an-actions" id="an-pager"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

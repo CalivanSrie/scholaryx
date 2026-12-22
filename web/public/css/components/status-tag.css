@@ -1,0 +1,21 @@
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  padding: 0.125rem 0.625rem;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+  background: var(--c-info-bg);
+  color: var(--c-primary-strong);
+}
+.status-tag .icon { width: 1rem; height: 1rem; flex: none; }
+.status-tag--neutral, .status-tag--cancelled { background: var(--c-surface-2); color: var(--c-text-2); }
+.status-tag--warn, .status-tag--processing { background: var(--c-warn-bg); color: var(--c-warn-text); }
+.status-tag--success, .status-tag--approved { background: var(--c-success-bg); color: var(--c-success-text); }
+.status-tag--danger, .status-tag--attention, .status-tag--rejected { background: var(--c-danger-bg); color: var(--c-danger-text); }
+.tag { margin-left: 0.375rem; background: var(--c-warn-bg); color: var(--c-warn-text); }
