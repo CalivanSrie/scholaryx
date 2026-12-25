@@ -172,8 +172,8 @@ Found a security problem? Please report it privately:
 > **This project keeps the systems it has.** If you need more, **fork it** and build on it for your own
 > institution.
 >
-> **Pull requests are permanently closed.** A bot closes every pull request automatically, to keep the
-> original code free of unreviewed code, hidden bugs and anything harmful.
+> **The public project does not accept pull requests at the moment.** This keeps the original code free of
+> unreviewed code, hidden bugs and anything harmful.
 >
 > **Ideas and bug reports by email only: edu@arkadianhaus.com.** Every email is read. Ideas that fit the
 > core are rewritten by the maintainer in the project's own style.
