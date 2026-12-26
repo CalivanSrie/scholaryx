@@ -19,12 +19,16 @@ module.exports = function manage(svc) {
   const gate = (userId) => {
     const limit = svc.config().dailySignUps;
     const since = svc.clock() - 24 * R.HOUR;
-    const mine = (gates.get(userId) || []).filter((t) => t > since);
-    gates.set(userId, mine);
-    if (mine.length >= limit) throw new RateLimited('too_many_changes', Math.max(1, Math.ceil((mine[0] + 24 * R.HOUR - svc.clock()) / 1000)));
+    const mine = (gates.get(userId) || []).filter((s) => s.at > since);
+    if (mine.length >= limit) throw new RateLimited('too_many_changes', Math.max(1, Math.ceil((mine[0].at + 24 * R.HOUR - svc.clock()) / 1000)));
+    const slot = { at: svc.clock() };
+    gates.delete(userId);
+    while (gates.size >= 20000) gates.delete(gates.keys().next().value);
+    gates.set(userId, [...mine, slot]);
     return () => {
-      mine.push(svc.clock());
-      if (gates.size > 20000) gates.clear();
+      const left = (gates.get(userId) || []).filter((s) => s !== slot);
+      if (left.length) gates.set(userId, left);
+      else gates.delete(userId);
     };
   };
 
@@ -359,18 +363,19 @@ module.exports = function manage(svc) {
     if ((a.signUpFrom && today < a.signUpFrom) || (a.signUpTo && today > a.signUpTo)) throw svc.fail(409, 'sign_up_closed');
     const known = await db.getSignUp({ activityId: a.id, userId: user.id });
     if (known && known.status !== 'cancelled') return { signUp: svc.pubSignUp(known), existing: true };
-    const record = gate(user.id);
+    const giveBack = gate(user.id);
+    let made = false;
     try {
       const row = await db.signUpActivity({ activityId: a.id, userId: user.id, capacity: a.capacity, waitlist: a.waitlist, at: svc.nowIso() });
-      if (!row.existing) {
-        record();
-        svc.forgetJoin();
-      }
+      made = !row.existing;
+      if (made) svc.forgetJoin();
       return { signUp: svc.pubSignUp(row), existing: row.existing === true };
     } catch (err) {
       if (svc.conflict(err) && err.field === 'full') throw svc.fail(409, 'full');
       if (svc.conflict(err) && err.field === 'closed') throw svc.fail(409, 'sign_up_closed');
       throw err;
+    } finally {
+      if (!made) giveBack();
     }
   };
 

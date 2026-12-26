@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="/css/components/table.css">
   <link rel="stylesheet" href="/css/pages/staff.css">
   <link rel="stylesheet" href="/css/pages/class-timetable.css">
+  <link rel="stylesheet" href="/css/pages/print-head.css">
   <script type="module" src="/js/core/lazy.js?page=class-timetable"></script>
 </head>
 <body>
@@ -51,7 +52,7 @@
             <label class="field__label" for="ct-term" data-i18n="classtime.term"></label>
             <select class="field__input" id="ct-term"></select>
           </div>
-          <button type="button" class="btn btn--outline ct-print" id="ct-print" data-i18n="classtime.print" hidden></button>
+          <button type="button" class="btn btn--outline ct-print" id="ct-print" data-print data-i18n="classtime.print" hidden></button>
         </div>
         <p class="ct-message" id="ct-message" role="status" hidden></p>
         <section class="ct-board" id="ct-board" aria-live="polite" hidden></section>

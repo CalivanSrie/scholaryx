@@ -5,35 +5,59 @@ import { errorText } from '../core/errors.js';
 import { toast } from '../core/toast.js';
 import { withProof } from '../components/proof-dialog.js';
 import { openCaseDialog } from './grade-staff-common.js';
+import { cardTable } from '../components/table-cards.js';
 
 const STATUSES = ['pending', 'approved', 'returned', 'rejected', 'withdrawn'];
 const fail = (root, err) => root.replaceChildren(h('p', { class: 'gd-note', role: 'alert' }, errorText(err)));
 const studentText = (s) => [s.studentId, s.name].filter(Boolean).join(' · ');
+export const curriculumText = (c) => (c ? [c.code, pick(c.name)].filter(Boolean).join(' · ') : '-');
 
 function table(head, rows) {
   return h('div', { class: 'table-scroll gd-scroll', tabindex: '0', role: 'region', 'aria-label': head.join(', ') },
-    h('table', { class: 'data-table gd-table' }, h('thead', {}, h('tr', {}, head.map((x) => h('th', { scope: 'col' }, x)))),
-      h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: head.length }, t('common.empty'))))));
+    cardTable(h('table', { class: 'data-table gd-table' }, h('thead', {}, h('tr', {}, head.map((x) => h('th', { scope: 'col' }, x)))),
+      h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: head.length }, t('common.empty')))))));
+}
+
+const link = (text, onClick) => {
+  const b = h('button', { type: 'button', class: 'gd-link' }, text);
+  b.addEventListener('click', onClick);
+  return b;
+};
+
+async function mayExport(type) {
+  try {
+    return (await api('/imports/types', { background: true })).types.some((x) => x.key === type);
+  } catch {
+    return false;
+  }
+}
+
+const OPEN_BATCH = ['draft', 'returned', 'stale'];
+
+export function hasUnsent({ items, counts, batches }) {
+  const all = Object.values(counts).reduce((a, n) => a + n, 0);
+  if (items.length < all) return true;
+  const sent = new Set(batches.filter((b) => !OPEN_BATCH.includes(b.status)).map((b) => b.id));
+  return items.some((r) => !r.published && !sent.has(r.batchId));
 }
 
 function applications() {
   const root = $('#gd-view-applications');
   const status = h('select', { class: 'field__input', id: 'gd-app-status' }, h('option', { value: '' }, t('common.all')), STATUSES.map((s) => h('option', { value: s }, t(`graduation.status.${s}`))));
-  const list = h('div', {});
-  const exportLink = h('a', { class: 'btn btn--outline btn--sm', href: '/api/imports/graduation-candidates/export?format=xlsx' }, t('graduation.office.export'));
+  const list = h('div', { class: 'gd-check' });
+  const exportLink = h('a', { class: 'btn btn--outline btn--sm', href: '/api/imports/graduation-candidates/export?format=xlsx', hidden: true }, t('graduation.office.export'));
+  mayExport('graduation-candidates').then((yes) => { exportLink.hidden = !yes; });
   root.replaceChildren(h('div', { class: 'gd-bar' }, h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'gd-app-status' }, t('graduation.office.status')), status), exportLink), list);
   const load = async () => {
     list.replaceChildren(h('p', { class: 'gd-note' }, t('common.loading')));
     try {
       const data = await api(`/graduation/office${status.value ? `?status=${encodeURIComponent(status.value)}` : ''}`);
       list.replaceChildren(table(
-        [t('graduation.col.student'), t('graduation.col.curriculum'), t('graduation.col.term'), t('graduation.col.status'), t('graduation.col.honours'), t('graduation.col.date'), ''],
-        data.items.map((a) => {
-          const open = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('graduation.office.open'));
-          open.addEventListener('click', () => a.caseId && openCaseDialog(a.caseId, { done: load }));
-          return h('tr', {}, h('td', {}, studentText(a.student)), h('td', {}, a.curriculumId), h('td', {}, a.termId), h('td', {}, t(`graduation.status.${a.status}`)),
-            h('td', {}, a.honours ? t(`graduation.honours.${a.honours}`) : '-'), h('td', {}, formatDate(a.createdAt)), h('td', {}, a.caseId ? open : ''));
-        })), h('p', { class: 'gd-note' }, t('graduation.office.total', { n: data.total })));
+        [t('graduation.col.student'), t('graduation.col.curriculum'), t('graduation.col.term'), t('graduation.col.status'), t('graduation.col.honours'), t('graduation.col.date')],
+        data.items.map((a) => h('tr', {}, h('td', {}, a.caseId ? link(studentText(a.student), () => openCaseDialog(a.caseId, { done: load })) : studentText(a.student)),
+          h('td', {}, curriculumText(a.curriculum)), h('td', {}, a.termId), h('td', {}, t(`graduation.status.${a.status}`)),
+          h('td', {}, a.honours ? t(`graduation.honours.${a.honours}`) : '-'), h('td', {}, formatDate(a.createdAt))))),
+      ...(data.total ? [h('p', { class: 'gd-note' }, t('graduation.office.total', { n: data.total }))] : []));
     } catch (err) {
       fail(list, err);
     }
@@ -44,10 +68,12 @@ function applications() {
 
 function student(renderCheck) {
   const root = $('#gd-view-student');
-  const input = h('input', { class: 'field__input', id: 'gd-find', type: 'search', maxlength: 80, autocomplete: 'off' });
-  const found = h('ul', { class: 'gd-found' });
-  const out = h('div', {});
-  root.replaceChildren(h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'gd-find' }, t('graduation.office.find')), input), found, out);
+  const input = h('input', { class: 'field__input', id: 'gd-find', type: 'search', maxlength: 80, autocomplete: 'off', 'aria-describedby': 'gd-find-hint' });
+  const found = h('ul', { class: 'gd-found', 'aria-live': 'polite' });
+  const out = h('div', { class: 'gd-check' });
+  let latest = 0;
+  root.replaceChildren(h('div', { class: 'field gd-picker' }, h('label', { class: 'field__label', for: 'gd-find' }, t('graduation.office.find')), input,
+    h('p', { class: 'field__hint', id: 'gd-find-hint' }, t('recpage.findHint'))), found, out);
   const openOne = async (id) => {
     out.replaceChildren(h('p', { class: 'gd-note' }, t('common.loading')));
     try {
@@ -59,19 +85,21 @@ function student(renderCheck) {
   };
   input.addEventListener('input', debounce(async () => {
     const q = input.value.trim();
+    const mine = ++latest;
     if (q.length < 2) {
       found.replaceChildren();
       return;
     }
     try {
       const data = await api(`/graduation/students?q=${encodeURIComponent(q)}`);
-      found.replaceChildren(...data.students.map((s) => {
+      if (mine !== latest) return;
+      found.replaceChildren(...(data.students.length ? data.students.map((s) => {
         const b = h('button', { type: 'button', class: 'btn btn--soft btn--sm' }, studentText(s));
         b.addEventListener('click', () => openOne(s.id));
         return h('li', {}, b);
-      }));
+      }) : [h('li', { class: 'gd-note' }, t('recpage.findNone'))]));
     } catch (err) {
-      fail(found, err);
+      if (mine === latest) found.replaceChildren(h('li', { class: 'gd-note', role: 'alert' }, errorText(err)));
     }
   }, 300));
   return async () => {};
@@ -80,8 +108,8 @@ function student(renderCheck) {
 function rules() {
   const root = $('#gd-view-rules');
   const pickBox = h('select', { class: 'field__input', id: 'gd-rules-curriculum' });
-  const form = h('div', {});
-  root.replaceChildren(h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'gd-rules-curriculum' }, t('graduation.picker')), pickBox), form);
+  const form = h('div', { class: 'gd-check' });
+  root.replaceChildren(h('div', { class: 'field gd-picker' }, h('label', { class: 'field__label', for: 'gd-rules-curriculum' }, t('graduation.picker')), pickBox), form);
   const open = async () => {
     if (!pickBox.value) return;
     form.replaceChildren(h('p', { class: 'gd-note' }, t('common.loading')));
@@ -142,8 +170,8 @@ function rules() {
     });
     form.replaceChildren(...[
       h('div', { class: 'table-scroll gd-scroll', tabindex: '0', role: 'region', 'aria-label': t('graduation.rules.categories') },
-        h('table', { class: 'data-table gd-table' }, h('thead', {}, h('tr', {}, ['graduation.col.category', 'graduation.rules.parent', 'graduation.rules.order', 'graduation.free', 'graduation.rules.minGpa', 'graduation.rules.outside'].map((k) => h('th', { scope: 'col' }, t(k))))),
-          h('tbody', {}, rowsOf.map((x) => x.el)))),
+        cardTable(h('table', { class: 'data-table gd-table' }, h('thead', {}, h('tr', {}, ['graduation.col.category', 'graduation.rules.parent', 'graduation.rules.order', 'graduation.free', 'graduation.rules.minGpa', 'graduation.rules.outside'].map((k) => h('th', { scope: 'col' }, t(k))))),
+          h('tbody', {}, rowsOf.map((x) => x.el))))),
       h('div', { class: 'gd-grid' }, minGpax.el, normal.el, max.el, hours.el),
       tests.length ? h('fieldset', { class: 'gd-fieldset' }, h('legend', {}, t('graduation.rules.tests')), tests.map((x) => x.el)) : null,
       h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'gd-r-eq' }, t('graduation.rules.equivalents')), eq, h('p', { class: 'gd-note' }, t('graduation.rules.equivalentsHint'))),
@@ -193,7 +221,8 @@ export function statusList(root, path, { canAsk, want }) {
   return load;
 }
 
-export function setUpOffice({ renderCheck, canAskStatus }) {
+export function setUpOffice({ renderCheck, canAskStatus, office }) {
+  if (!office) return { student: student(renderCheck) };
   return {
     applications: applications(),
     student: student(renderCheck),

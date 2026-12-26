@@ -6,7 +6,9 @@ their database and their students' data.** The authors are not liable for any da
 break-in.
 
 This page lists what the code already does, and what **you must check and set yourself** before real
-students use it. It is not a full security review. Paths below are inside `web/` unless they start with `/`, except
+students use it. It is not a full security review: **no one outside the project has tested Scholaryx yet.** Passkeys,
+two-step sign-in and the encryption of files use the algorithms of Node.js, but the steps around them are written here,
+so have them looked at first. [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) is written for whoever does that. Paths below are inside `web/` unless they start with `/`, except
 `.env`, `.env.example`, `docs/`, `app/` and the `scholaryx-*` folders: those are in the top folder of the
 repository, next to `web/`. The server also reads `web/.env`; a setting given in both files is taken from `web/.env`.
 
@@ -24,6 +26,7 @@ repository, next to `web/`. The server also reads `web/.env`; a setting given in
 Do every item. Each one is explained further down. `npm run security:check` in `web/` looks at the items a program can
 see (settings, folder rights, demo and admin accounts, backups), says how to fix each, and lists the ones only you can
 confirm. It changes nothing. Run it as the account that runs the server, before going live and after every update.
+**System health** shows the same list under "Ready for real students?", without folder and account names.
 
 - [ ] Delete every demo account, then create your admin with `npm run create-admin`
 - [ ] Use PostgreSQL (or your own adapter), not the json database
@@ -105,6 +108,11 @@ macros, zip bombs and anything glued onto a file are refused. A file name carryi
 extension anywhere (`photo.jpg.json.js`, `cv.html.pdf`) is refused outright, and stacked extensions are
 dropped from the name that is shown.
 
+PDF, Word, Excel and WebM files are checked in separate processes (`server/lib/file-checks/pool.js`), so a file built
+to be slow does not hold up the server. A check may take 5 seconds and about 512 MB of memory; one that goes over is
+stopped on its own, without the server, and the file is refused. The checking processes get none of the server's keys. At most two files are checked at once and 16 wait; after that the sender
+is asked to try again.
+
 HTML written or imported on the university pages (/edu/) is cleaned on the server against an allow-list
 (`server/lib/html-sanitize.js`): scripts, styles, frames, forms, `on…` handlers and `javascript:` links are
 removed, and pictures and clips must be files uploaded to this site. Pictures and clips there are public. To change the sizes or types, edit `POLICIES`
@@ -127,8 +135,21 @@ location ^~ /errors/ { root /path/to/scholaryx/web/public; internal; }
 Every other error (404, 403, 429, 500 …) is answered by Scholaryx itself with a page in the visitor's language;
 calls to `/api/` keep getting JSON.
 
-**Not done: virus scanning.** If you need it, scan `data/uploads` and `data/files` with your own scanner
-(for example ClamAV).
+**Virus scanning (optional).** The checks above do not look for known viruses. To add that, run ClamAV's `clamd`
+and set `SCX_CLAMAV` in `.env` to its address: `127.0.0.1:3310`, or its socket such as `/run/clamav/clamd.ctl`.
+Empty means no scan, and nothing about it is shown. Once set:
+
+- Every uploaded file is sent to `clamd` after the other checks, before it is saved. A file in which it finds
+  something is refused; the name of the find is written to the server log only.
+- When `clamd` does not answer, takes over 50 seconds, or the address is wrong, **no file is accepted** until it
+  works again. System health shows this under Connections.
+- In `clamd.conf` set `StreamMaxLength`, `MaxFileSize` and `MaxScanSize` to at least `105M` (video clips may be
+  100 MB), or larger files are refused or only partly looked at, and `AlertExceedsMax yes`, so a file over a limit
+  is refused instead of passed. Keep the virus lists up to date with `freshclam`.
+- `clamd` has no encryption and no password. Run it on the same computer, or on a private network that only the
+  servers can reach, never on an address open to others.
+- Files stored before the setting was turned on are not scanned. They are encrypted on disk, so a scanner pointed
+  at `data/uploads` finds nothing in them.
 
 ## 4. Network and https
 
@@ -160,10 +181,14 @@ calls to `/api/` keep getting JSON.
    `network.adminOnlyFromAllowlist` to `false` in `settings.json` in the private folder and restart.
 5. **One or more server processes.** With the json database run one process. With PostgreSQL several processes
    may serve one site: sessions are kept in the database and each scheduled job runs once. Every process must
-   use the same private folder (the same `secrets.env` keys), or it stops at start. Keep load-balancer affinity:
-   the second step of two-step sign-in and password proofs stay in the process that started them, rate-limit
-   counts live in each process's memory, and the guard that opens only one case when the same request is sent
-   several times at once works inside one process.
+   use the same private folder (the same `secrets.env` keys), or it stops at start. A sign-in, with its
+   second step, passkey or university account, and a password proof may start in one process and end in another.
+   A change to settings, secrets or roles and a pause of protected rights apply in every process from the next
+   request; the mail server and the bot check change only when a process restarts. The processes take turns writing
+   the change history, so it stays one unbroken chain. Limits on requests, uploads
+   and downloads are counted by each process, and the guard that opens only one case when the same request is sent
+   several times at once works inside one process. A two-step code, a backup code and a password or invitation link work once across all of them, and
+   wrong passwords and codes are counted together in the database. When the database does not answer, nobody signs in.
 6. **Server clock.** Two-step codes depend on the time. Keep the clock synced (NTP).
 7. **Settings a live site refuses.** On a live site (an https `SCX_PUBLIC_URL`, or `NODE_ENV=production`) the
    server does not start when `SCX_TWO_FACTOR_ROLES` leaves out `admin` or `staff`; `SCX_SMTP_INSECURE=1`;
@@ -227,18 +252,30 @@ calls to `/api/` keep getting JSON.
   `SCX_RESTORE_TEST_DB_URL` (its name must end in `_restore_test`). With `SCX_BACKUP_KEY` set every backup is
   encrypted (AES-256-GCM); without it System health warns. Backup files are never downloaded and nothing is
   restored from the web: stop the server and run `npm run db:restore -- --file <name> --yes-replace-all-data`.
-- **Replacing the data keys.** `npm run keys:rotate` replaces `SCX_FILES_KEY`, `SCX_2FA_KEY` and `SCX_RECORDS_KEY`
-  (for example after a copy of the private folder went astray). Stop the server for each step: `status` shows
+- **Replacing the data keys.** `npm run keys:rotate` replaces `SCX_FILES_KEY`, `SCX_2FA_KEY`, `SCX_RECORDS_KEY` and
+  `SCX_ADMISSIONS_KEY` (for example after a copy of the private folder went astray), and `SCX_FORM_KEY` at once in
+  `start`, since it seals nothing that is kept: contact forms open in a browser at that moment must be opened again. Stop the server for each step: `status` shows
   what each key seals; `start` makes new keys and keeps the old ones as `*_PREVIOUS`, which still read older data
   (the server may run between steps and seals new data with the new keys); `run` seals every file and stored value
   again (`--limit N` works in parts; stopping is safe, run it again to go on); `finish` refuses while anything
   still needs an old key, then retires the old keys to `retired-keys.txt` in the private folder (readable by the
   server's account only) and checks that everything opens with the new keys alone. `--dry-run` shows what would
-  change, and `--kind files,2fa,records` picks keys. Back up the private folder after `start` and after `finish`.
+  change, and `--kind files,2fa,records,admissions,form` picks keys. Back up the private folder after `start` and after `finish`.
   To read a backup made before a change, put the retired key back as `*_PREVIOUS` and run `run` and `finish`
-  again. Not covered: `SCX_SIGNING_KEY` (signatures would have to be made again), `SCX_AUDIT_KEY` (the change
-  history chain), `SCX_FORM_KEY` and `SCX_ADMISSIONS_KEY`. `SCX_BACKUP_KEY` can be changed at any time; keep the
+  again. A key set in the server's environment instead of `secrets.env` is replaced there by hand; `start` says how.
+  `SCX_BACKUP_KEY` can be changed at any time; keep the
   old one for older backups. API keys and calendar links are replaced from their own pages.
+- **Replacing the signing and history keys.** `npm run keys:rotate -- start --kind signing,audit` with the server stopped,
+  in one step and for good; `--dry-run` first shows what it would do. If it is stopped half way the server does not
+  start until `finish` has run.
+  - `SCX_SIGNING_KEY`: every signature on a request and every grade approval that is valid at that moment is marked as
+    checked with the new key, and staff see that it was signed before the change. Whatever is made with the old key
+    afterwards is not valid, also with an earlier date on it. A signature somebody forged with the old key *before* the
+    change cannot be told apart: when the key may have been used, look through recent signatures first.
+  - `SCX_AUDIT_KEY`: the history is checked first and refused when it is not whole. It then goes on in a new file that
+    holds the fingerprint of the old one, and `status` says whether the old file was changed since.
+  - After restoring a database backup made before the change, put the retired signing key back as
+    `SCX_SIGNING_KEY_PREVIOUS` and run `finish`, or its signatures show as not valid.
 - **`npm run db:view`** listens on 127.0.0.1 only and prints a one-time link at start. Only the browser that
   opened that link can use it; to open it again elsewhere, stop it and start it again.
 

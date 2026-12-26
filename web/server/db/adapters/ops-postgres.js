@@ -27,6 +27,7 @@ const msAt = (v) => new Date(v).getTime();
 const rowOf = (r) => r && {
   key: r.key, userId: r.user_id, expiresAt: msAt(r.expires_at), lastSeen: msAt(r.last_seen), device: r.device || '', createdAt: msAt(r.created_at),
 };
+const stepOf = (r) => r && { key: r.key, kind: r.kind, userId: r.user_id, data: r.data || {}, expiresAt: msAt(r.expires_at) };
 
 module.exports = function opsPostgres({ rows, one, inTransaction }) {
   return {
@@ -112,6 +113,111 @@ module.exports = function opsPostgres({ rows, one, inTransaction }) {
       if (expiredBy !== undefined) where.push(`expires_at <= $${params.push(iso(msOf(expiredBy)))}::timestamptz`);
       if (!where.length) return 0;
       return (await rows(`DELETE FROM scx_web_sessions WHERE ${where.join(' OR ')} RETURNING key`, params)).length;
+    },
+
+    async saveSignInStep({ key, kind, userId, data = {}, expiresAt }, { now = Date.now() } = {}) {
+      await rows('DELETE FROM scx_signin_steps WHERE expires_at <= $1::timestamptz', [iso(msOf(now))]);
+      return Boolean(await one(
+        `INSERT INTO scx_signin_steps (key, kind, user_id, data, expires_at) VALUES ($1, $2, $3, $4::jsonb, $5::timestamptz)
+         ON CONFLICT (kind, key) DO NOTHING RETURNING key`,
+        [keyOf(key), nameOf(kind), String(userId), JSON.stringify(data), iso(msOf(expiresAt))],
+      ));
+    },
+
+    async takeSignInStep(kind, key, { now = Date.now() } = {}) {
+      return stepOf(await one(
+        'UPDATE scx_signin_steps SET taken = true WHERE kind = $1 AND key = $2 AND NOT taken AND expires_at > $3::timestamptz RETURNING *',
+        [nameOf(kind), keyOf(key), iso(msOf(now))],
+      ));
+    },
+
+    async returnSignInStep(kind, key) {
+      return Boolean(await one('UPDATE scx_signin_steps SET taken = false WHERE kind = $1 AND key = $2 AND taken RETURNING key', [nameOf(kind), keyOf(key)]));
+    },
+
+    async finishSignInStep(kind, key) {
+      return Boolean(await one('DELETE FROM scx_signin_steps WHERE kind = $1 AND key = $2 AND taken RETURNING key', [nameOf(kind), keyOf(key)]));
+    },
+
+    async listSignInSteps(kind, userId, { now = Date.now() } = {}) {
+      return (await rows('SELECT * FROM scx_signin_steps WHERE kind = $1 AND user_id = $2 AND expires_at > $3::timestamptz ORDER BY expires_at, key', [nameOf(kind), String(userId), iso(msOf(now))])).map(stepOf);
+    },
+
+    async endSignInSteps(kind, userId, { exceptKey = '', exceptData = null } = {}) {
+      return (await rows(
+        `DELETE FROM scx_signin_steps WHERE kind = $1 AND user_id = $2 AND key <> $3 AND ($4::jsonb IS NULL OR NOT data @> $4::jsonb) RETURNING key`,
+        [nameOf(kind), String(userId), String(exceptKey), exceptData ? JSON.stringify(exceptData) : null],
+      )).length;
+    },
+
+    async startSignInStep({ key, kind, userId, data = {}, expiresAt }, { max = 0, total = 0, replaceOldest = false, now = Date.now() } = {}) {
+      const name = nameOf(kind);
+      const who = String(userId);
+      const t = msOf(now);
+      const [most, all] = [msOf(max), msOf(total)];
+      if (replaceOldest && most) {
+        await rows(
+          'DELETE FROM scx_signin_steps WHERE kind = $1 AND key IN (SELECT key FROM scx_signin_steps WHERE kind = $1 AND user_id = $2 ORDER BY expires_at DESC, key OFFSET $3)',
+          [name, who, most - 1],
+        );
+      }
+      const got = await one(
+        `INSERT INTO scx_signin_steps (key, kind, user_id, data, expires_at)
+         SELECT $1::text, $2::text, $3::text, $4::jsonb, $5::timestamptz
+         WHERE ($7::int = 0 OR (SELECT count(*) FROM scx_signin_steps WHERE kind = $2::text AND user_id = $3::text AND expires_at > $6::timestamptz) < $7::int)
+           AND ($8::int = 0 OR (SELECT count(*) FROM (SELECT 1 FROM scx_signin_steps WHERE kind = $2::text AND expires_at > $6::timestamptz LIMIT $8::int) s) < $8::int)
+         ON CONFLICT (kind, key) DO NOTHING RETURNING key`,
+        [keyOf(key), name, who, JSON.stringify(data), iso(msOf(expiresAt)), iso(t), most, all],
+      );
+      if (got) return 0;
+      const full = await one(
+        `SELECT count(*) FILTER (WHERE user_id = $2)::int AS mine, min(expires_at) FILTER (WHERE user_id = $2) AS own, min(expires_at) AS first
+         FROM scx_signin_steps WHERE kind = $1 AND expires_at > $3::timestamptz`,
+        [name, who, iso(t)],
+      );
+      const until = most && full.mine >= most ? full.own : full.first;
+      return until ? Math.max(1, Math.ceil((msAt(until) - t) / 1000)) : 1;
+    },
+
+    async useSignInStep(kind, key, { userId = null, now = Date.now() } = {}) {
+      return stepOf(await one(
+        `DELETE FROM scx_signin_steps WHERE kind = $1 AND key = $2 AND NOT taken AND expires_at > $3::timestamptz AND ($4::text IS NULL OR user_id = $4::text)
+         RETURNING *`,
+        [nameOf(kind), keyOf(key), iso(msOf(now)), userId === null ? null : String(userId)],
+      ));
+    },
+
+    async trySignInStep(kind, key, { max, now = Date.now() }) {
+      return stepOf(await one(
+        `UPDATE scx_signin_steps SET data = data || jsonb_build_object('open', COALESCE((data->>'open')::int, 0) + 1)
+         WHERE kind = $1 AND key = $2 AND NOT taken AND expires_at > $3::timestamptz
+           AND COALESCE((data->>'tries')::int, 0) + COALESCE((data->>'open')::int, 0) < $4::int
+         RETURNING *`,
+        [nameOf(kind), keyOf(key), iso(msOf(now)), msOf(max)],
+      ));
+    },
+
+    async endSignInTry(kind, key, { counts = true, max }) {
+      const row = await one(
+        `UPDATE scx_signin_steps SET data = data || jsonb_build_object(
+           'open', GREATEST(COALESCE((data->>'open')::int, 0) - 1, 0), 'tries', COALESCE((data->>'tries')::int, 0) + $3::int)
+         WHERE kind = $1 AND key = $2 RETURNING (data->>'tries')::int AS tries`,
+        [nameOf(kind), keyOf(key), counts ? 1 : 0],
+      );
+      if (!row) return false;
+      if (row.tries < msOf(max)) return true;
+      await rows('DELETE FROM scx_signin_steps WHERE kind = $1 AND key = $2', [nameOf(kind), keyOf(key)]);
+      return false;
+    },
+
+    async sweepSignInSteps({ now = Date.now() } = {}) {
+      return (await rows('DELETE FROM scx_signin_steps WHERE expires_at <= $1::timestamptz RETURNING key', [iso(msOf(now))])).length;
+    },
+
+    async sharedStamps() {
+      const stamp = (table, where = '') => `(SELECT count(*) || ':' || coalesce(sum(hashtextextended(id, xmin::text::bigint)), 0) FROM ${table} ${where})`;
+      return one(`SELECT ${stamp('scx_roles')} || '/' || ${stamp('scx_org_units')} AS org,
+        ${stamp('scx_protected_holds', "WHERE until_at >= now() - interval '1 day'")} AS holds`);
     },
 
     async existingCaseIds(ids) {

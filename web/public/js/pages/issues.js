@@ -5,6 +5,7 @@ import { t } from '../core/i18n.js';
 import { setUpTabs, table, field, say } from './office-tabs.js';
 import { P, enc, fail, issError, btn, when, statusBadge, photoPicker, nameOf } from './issues-common.js';
 import { detailView } from './issues-detail.js';
+import { showRefusal } from '../core/field-errors.js';
 
 const PAGE = 50;
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
@@ -54,8 +55,7 @@ async function reportForm(box) {
       });
       location.assign(`/issues?id=${enc(out.issue.id)}&sent=1#mine`);
     } catch (err) {
-      error.textContent = issError(err);
-      error.hidden = false;
+      showRefusal({ inputs: { category, ...(campus ? { campusId: campus } : {}), building, room, place, title, description }, err, box: error, text: issError });
     }
   });
   box.replaceChildren(form);
@@ -69,7 +69,7 @@ async function list(box, state) {
   const rows = data.items.map((i) => [h('a', { href: `/issues?id=${enc(i.id)}#mine` }, i.ref), i.title, statusBadge(i.status), when(i.createdAt), i.rating ? t('issues.ratingValue', { n: String(i.rating) }) : '-']);
   box.replaceChildren(
     h('div', { class: 'iss-bar' }, field(t('issues.show'), status)),
-    rows.length ? table(P, [t('issues.col.ref'), t('issues.col.title'), t('issues.col.status'), t('issues.col.created'), t('issues.col.rating')], rows) : h('p', { class: 'iss-message' }, t('issues.noneHere')),
+    rows.length ? table(P, [t('issues.col.ref'), t('issues.col.title'), t('issues.col.status'), t('issues.col.created'), t('issues.col.rating')], rows) : h('p', { class: 'empty' }, t('issues.noneHere')),
     h('div', { class: 'iss-actions' },
       state.offset > 0 ? btn(t('issues.prev'), () => list(box, { ...state, offset: Math.max(0, state.offset - PAGE) })) : '',
       state.offset + PAGE < data.total ? btn(t('issues.next'), () => list(box, { ...state, offset: state.offset + PAGE })) : ''),

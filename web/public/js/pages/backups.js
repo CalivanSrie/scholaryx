@@ -5,17 +5,15 @@ import { t, hasText } from '../core/i18n.js';
 import { formatDateTime, formatNumber } from '../core/format.js';
 import { toast } from '../core/toast.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { withProof } from '../components/proof-dialog.js';
+import { lockedNote } from './view-only.js';
 
 const PAGE = 50;
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
-const state = { view: null, items: [], offset: 0, total: 0 };
+const state = { view: null, items: [], offset: 0, total: 0, nextRun: 0 };
 
-function say(text) {
-  const box = $('#bk-message');
-  box.textContent = text || '';
-  box.hidden = !text;
-}
+const say = (text) => tell($('#bk-message'), text);
 
 const num = (n, digits = 1) => formatNumber(n, { maximumFractionDigits: digits });
 
@@ -50,6 +48,17 @@ const dayName = (d) => t(`backups.day.${d}`);
 const daysText = (days) => (days.length === 7 ? t('backups.everyDay') : days.map(dayName).join(', '));
 const hourText = (hour) => `${String(hour).padStart(2, '0')}:00`;
 
+const keyNames = (keys) => keys.map((k) => t(`backups.key.${k}`)).join(', ');
+
+function sealedLines({ data, files }) {
+  const lines = [];
+  if (data.failed) lines.push(tag('fail', t('backups.sealed.dataFailed', { n: formatNumber(data.failed), keys: keyNames(data.keys) })));
+  else lines.push(h('span', { class: 'bk-small' }, data.opened ? t('backups.sealed.dataOpened', { n: formatNumber(data.opened) }) : t('backups.sealed.dataNone')));
+  if (files.failed) lines.push(tag('warn', t('backups.sealed.filesFailed', { n: formatNumber(files.failed), keys: keyNames(files.keys) })));
+  else if (files.opened) lines.push(h('span', { class: 'bk-small' }, t('backups.sealed.filesOpened', { n: formatNumber(files.opened) })));
+  return lines;
+}
+
 function testCell(r) {
   const v = state.view;
   const parts = [];
@@ -57,6 +66,7 @@ function testCell(r) {
     const text = r.test.ok ? t('backups.test.ok', { when: formatDateTime(r.test.at), tables: formatNumber(r.test.tables) }) : t('backups.test.failed', { when: formatDateTime(r.test.at), reason: codeText(r.test.error) });
     parts.push(tag(r.test.ok ? 'ok' : 'fail', text));
     if (r.test.missing && r.test.missing.length) parts.push(h('span', { class: 'bk-small' }, t('backups.test.missing', { list: r.test.missing.join(', ') })));
+    if (r.test.sealed) parts.push(...sealedLines(r.test.sealed));
   } else {
     parts.push(h('span', { class: 'bk-small' }, t('backups.test.never')));
   }
@@ -110,13 +120,22 @@ async function load(more = false) {
   const offset = more ? state.items.length : 0;
   const v = await api(`/admin/backups?limit=${PAGE}&offset=${offset}`);
   state.view = v;
+  state.nextRun = v.runWait ? Date.now() + v.runWait * 1000 : 0;
   state.total = v.total;
   state.items = more ? [...state.items, ...v.items] : v.items;
   $('#bk-content').hidden = false;
   render();
 }
 
+function sayWait(until) {
+  say(t('backups.wait', { time: formatDateTime(new Date(Math.ceil(until / 60000) * 60000).toISOString()) }));
+}
+
 async function runNow() {
+  if (state.nextRun > Date.now()) {
+    sayWait(state.nextRun);
+    return;
+  }
   const button = $('#bk-run');
   button.setAttribute('aria-busy', 'true');
   say('');
@@ -126,7 +145,8 @@ async function runNow() {
     else say(t('backups.result.failed', { reason: codeText(backup.error) }));
     await load();
   } catch (err) {
-    if (err && err.code !== 'cancelled') say(errorText(err));
+    if (err && err.code === 'too_many_backups' && err.retryAfter) sayWait(Date.now() + err.retryAfter * 1000);
+    else if (err && err.code !== 'cancelled') say(errorText(err));
   } finally {
     button.removeAttribute('aria-busy');
     button.disabled = Boolean(state.view && state.view.running);
@@ -183,7 +203,8 @@ start(async () => {
   try {
     await load();
   } catch (err) {
-    if (err && (err.status === 404 || err.code === 'demo_locked' || err.code === 'forbidden')) return;
-    say(errorText(err));
+    if (err && err.status === 404) return;
+    if (err && err.code === 'demo_locked') lockedNote($('#bk-message'));
+    else say(errorText(err));
   }
 });

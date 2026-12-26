@@ -44,7 +44,7 @@
 .msg-count .icon { width: .875rem; height: .875rem; }
 
 /* Online form: filling in, and the answers */
-.form-fill { display: grid; gap: .875rem; }
+.form-fill, .form-fill-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; }
 .field--check .check { display: flex; align-items: flex-start; gap: .5rem; cursor: pointer; }
 .field--check input { width: 1.25rem; height: 1.25rem; margin-top: .125rem; flex: none; }
 .answers { display: grid; gap: .5rem; }

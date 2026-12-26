@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const appEvents = require('../events');
+const { createKeyedLock } = require('../keyed-lock');
 
 const ID = /^wh_[0-9a-f-]{36}$/;
 const DELIVERY = /^wd_[0-9a-f-]{36}$/;
@@ -30,6 +31,7 @@ module.exports = function webhooks(svc) {
     if (!Number.isInteger(body.version) || body.version < 1) throw svc.invalid({ version: 'invalid' });
     return body.version;
   };
+  const oneAtATime = createKeyedLock();
   const note = (action, w, user, extra = '') => svc.audit({ action, name: `${w.id}${extra}` }, user);
 
   svc.EVENT_NAMES = eventNames;
@@ -82,15 +84,20 @@ module.exports = function webhooks(svc) {
     svc.requireWebhooks(user);
     bodyOf(body, CREATE_KEYS);
     const given = readHook(body);
-    const count = await db.countWebhooks({});
-    if (count >= svc.config().maxWebhooks) throw svc.fail(409, 'too_many_webhooks');
+    const room = async () => {
+      if (await db.countWebhooks({}) >= svc.config().maxWebhooks) throw svc.fail(409, 'too_many_webhooks');
+    };
+    await room();
     await prove();
     const secret = `whsec_${crypto.randomBytes(32).toString('base64url')}`;
     const at = svc.nowIso();
-    const saved = await db.saveWebhook({
-      id: `wh_${crypto.randomUUID()}`, ...given, secretSealed: require('../vault').sealText('files', secret), status: 'active', failures: 0, createdBy: user.id,
-      createdAt: at, updatedAt: at, disabledAt: null,
-    }, { expectedVersion: 0 });
+    const saved = await oneAtATime('create', async () => {
+      await room();
+      return db.saveWebhook({
+        id: `wh_${crypto.randomUUID()}`, ...given, secretSealed: require('../vault').sealText('files', secret), status: 'active', failures: 0, createdBy: user.id,
+        createdAt: at, updatedAt: at, disabledAt: null,
+      }, { expectedVersion: 0 });
+    });
     note('webhook_created', saved, user, ` events=${saved.events.length}`);
     return { webhook: svc.webhookView(saved), secret };
   };

@@ -3,7 +3,9 @@ import { loadBranding, applyBranding } from './brand.js';
 import { renderNav } from './nav.js';
 import { toast } from './toast.js';
 import { errorText } from './errors.js';
-import { api, whenIdle, callsWaiting } from './api.js';
+import { api, whenIdle, callsWaiting, lastFailedLoad } from './api.js';
+import { startWaiting, showPageProblem } from './page-load.js';
+import { rememberPerson, signInAgain } from './session-end.js';
 import { h } from './dom.js';
 import { watchIdle, guardUnsaved } from './guards.js';
 import { setUpApp } from './app-shell.js';
@@ -11,6 +13,10 @@ import { useFeatures } from './features.js';
 import { setUpTabKeys } from './tab-keys.js';
 import { setUpTabRows } from './tab-row.js';
 import { setUpTabMore } from './tab-more.js';
+import { setUpTapCells } from './tap-cells.js';
+import { setUpHelpText } from './help-text.js';
+
+const SAMPLE_NOTE_MS = 1200;
 
 /**
  * Every page starts here: branding → language → page title → menu.
@@ -18,7 +24,8 @@ import { setUpTabMore } from './tab-more.js';
  */
 export async function boot({ page, titleKey, withNav = true }) {
   setUpApp();
-  const asked = withNav ? api('/me', { redirectOn401: false }).catch(() => null) : null;
+  let trouble = null;
+  const asked = withNav ? api('/me', { redirectOn401: false }).catch((err) => { trouble = err; return null; }) : null;
   let branding;
   try {
     branding = await loadBranding();
@@ -35,6 +42,9 @@ export async function boot({ page, titleKey, withNav = true }) {
   setUpTabKeys();
   setUpTabRows();
   setUpTabMore();
+  setUpTapCells();
+  setUpHelpText();
+  if (branding.siteMode === 'demo') document.addEventListener('scx:demo-sample', () => setTimeout(() => toast(t('sitemode.sampleKept')), SAMPLE_NOTE_MS), { once: true });
   if (withNav) {
     // The menu depends on the role. Signed-out pages and failures fall back to the student menu.
     me = await asked;
@@ -47,6 +57,10 @@ export async function boot({ page, titleKey, withNav = true }) {
     if (me) {
       watchIdle(me.idleMinutes);
       guardUnsaved();
+      rememberPerson(me);
+    } else if (trouble) {
+      if (trouble.status === 401) signInAgain(trouble);
+      throw Object.assign(trouble, { wholePage: true });
     }
   }
   return { branding, me };
@@ -93,7 +107,7 @@ function holdWrites() {
     if (e.target.matches('[role="search"], [method="get"], [method="dialog"]') || e.target.querySelector('input[type="search"]')) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    toast(t('sitemode.error.demo_locked'), { tone: 'error' });
+    toast(t('sitemode.readOnlyAdmin'), { tone: 'error' });
   }, true);
 }
 
@@ -112,14 +126,19 @@ async function holdUntilIdle(button) {
  * Fires "scx:ready" when the page is set up, so core/lazy.js can send a form the visitor sent early.
  */
 export function start(main) {
+  const waited = startWaiting();
   main()
     .catch((err) => {
       console.error(err);
-      toast(errorText(err), { tone: 'error' });
+      if (!showPageProblem(err, { whole: Boolean(err && err.wholePage) })) toast(errorText(err), { tone: 'error' });
     })
     .finally(() => {
       document.dispatchEvent(new Event('scx:ready'));
-      settle();
+      settle().then(() => {
+        waited();
+        const failed = lastFailedLoad();
+        if (failed) showPageProblem(failed);
+      });
     });
 }
 

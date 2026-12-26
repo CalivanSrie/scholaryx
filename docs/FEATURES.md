@@ -33,8 +33,8 @@ The full list with the pages of each system is in [web/README.md](../web/README.
   back, and download the documents the university issues
 - **Staff** check, approve or send back requests, only for the faculties they look after
 - **Teachers** sign the requests they were asked to sign; each signature is sealed together with the files as they were
-- **Approval steps** are shared by every system: hand-over while someone is away, reminders, and late approvals
-  passed up to the next level
+- **Approval steps** are shared by every system: hand-over to someone with the same duty while a person is away,
+  reminders, and late approvals passed up to the next level
 - **Issued documents** carry a check code that anyone can look up at `/verify`
 
 ## 🗂️ Student records and grades
@@ -55,7 +55,8 @@ The full list with the pages of each system is in [web/README.md](../web/README.
 
 ## 🎯 Admissions
 
-- **Rounds** are kept in a database of their own, apart from student data
+- **Rounds** are kept in a database of their own, apart from student data; each can carry the academic year its
+  applicants start in, which new student IDs follow
 - **Applicants** apply online and sign in with a code sent by email, with no password
 - **A committee** reviews and scores applications; results are announced, seats confirmed and applicants enrolled as
   students
@@ -63,17 +64,20 @@ The full list with the pages of each system is in [web/README.md](../web/README.
 
 ## 🧑‍🏫 Teaching and student services
 
-- **Attendance** by a check-in code that changes every 15 seconds
+- **Attendance** by a check-in code that changes every 15 seconds; after 10 minutes, unless set otherwise, a check-in
+  counts as late
 - **Assignments** with due dates and file checks; scores can go to the grade sheet
 - **Teaching evaluation** is anonymous, and a course's grade is shown after its evaluation is done
-- **Fees** with PromptPay QR invoices; payments are confirmed by a second person
+- **Fees** with PromptPay QR invoices; payments are confirmed by a second person; a scholarship can reduce the
+  fees once its results are announced
 - **Advisors, scholarships, activities, internships, bookings, problem reports and feedback**, each with its own pages
 
 ## 🏢 Administration and privacy
 
 - **Units and roles** follow the structure of the university, with rights given per unit
 - **Accounts** by invitation, by import, or synced from Microsoft 365 or Google Workspace
-- **System health** shows disk space, the database, the mail queue and every scheduled job
+- **System health** shows disk space, the database, the mail queue and every scheduled job, and what is
+  left to do before real students use the site
 - **Backups** run on a schedule, can be encrypted, and can be tested by a trial restore
 - **Privacy tools** cover the privacy notice, consent, "download my data", retention periods and a log of who opened
   whose data

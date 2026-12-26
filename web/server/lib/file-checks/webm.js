@@ -25,6 +25,8 @@ const SEGMENT_PARTS = new Set([0x114d9b74, 0x1549a966, TRACKS, CLUSTER, 0x1c53bb
 const CLUSTER_PARTS = new Set([0xe7, 0x5854, 0xa7, 0xab, 0xa3, 0xa0, 0xaf, VOID, 0xbf]);
 const CODECS = new Set(['V_VP8', 'V_VP9', 'V_AV1', 'A_OPUS', 'A_VORBIS']);
 
+const MAX_PARTS = 10000;
+
 const fail = (reason) => ({ ok: false, reason });
 
 /** An element ID (1–4 bytes, marker bit kept). */
@@ -74,6 +76,7 @@ function children(b, start, end) {
   for (let p = start; p < end;) {
     const el = readElement(b, p);
     if (!el || el.size === null || el.start + el.size > end) return null;
+    if (out.length >= MAX_PARTS) return null;
     out.push(el);
     p = el.start + el.size;
   }

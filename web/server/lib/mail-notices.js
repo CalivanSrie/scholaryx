@@ -27,9 +27,9 @@ const STATUS = {
 const MESSAGE_KIND = {
   contact: ['ติดต่อสอบถาม', 'Enquiries'],
   qa: ['ถาม-ตอบ', 'Q&A'],
-  feedback: ['แนะนำ ติชม ร้องเรียน', 'Feedback'],
+  feedback: ['แนะนำ ชื่นชม ร้องเรียน', 'Feedback'],
 };
-const FEEDBACK_TYPE = { suggestion: ['แนะนำ', 'Suggestion'], praise: ['ติชม', 'Praise'], complaint: ['ร้องเรียน', 'Complaint'] };
+const FEEDBACK_TYPE = { suggestion: ['แนะนำ', 'Suggestion'], praise: ['ชื่นชม', 'Praise'], complaint: ['ร้องเรียน', 'Complaint'] };
 
 // Accounts that work in the back office: their own, larger email allowance (SCX_MAIL_MAX_PER_STAFF).
 const STAFF_WORK = ['staff.requests', 'admin.users'];
@@ -236,8 +236,8 @@ function createNotices({ mailer, settings, branding, access = createAccess() }) 
         heading: { th: `เชิญเข้าใช้งาน ${app}`, en: `Your ${app} account is ready` },
         greeting: nameOf(user),
         body: {
-          th: [`ผู้ดูแลระบบได้สร้างบัญชี ${user.studentId} ให้ท่านแล้ว กรุณากดปุ่มด้านล่างเพื่อตั้งรหัสผ่านภายใน ${days} วัน (ลิงก์ใช้ได้ครั้งเดียว) แล้วจึงเข้าสู่ระบบด้วยรหัสนักศึกษาหรืออีเมลนี้`],
-          en: [`An administrator has made account ${user.studentId} for you. Use the button within ${days} days to set your password (single use), then sign in with your student number or this email address.`],
+          th: [`ผู้ดูแลระบบได้สร้างบัญชี ${user.studentId} ให้ท่านแล้ว กรุณากดปุ่มด้านล่างเพื่อตั้งรหัสผ่านภายใน ${days} วัน (ลิงก์ใช้ได้ครั้งเดียว) แล้วจึงเข้าสู่ระบบด้วยรหัสประจำตัวหรืออีเมลนี้`],
+          en: [`An administrator has made account ${user.studentId} for you. Use the button within ${days} days to set your password (single use), then sign in with your ID or this email address.`],
         },
         rows: [
           { th: 'บัญชี', en: 'Account', value: user.studentId },

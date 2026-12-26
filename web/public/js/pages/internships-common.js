@@ -1,6 +1,7 @@
 import { h } from '../core/dom.js';
 import { t, hasText, pick, formatDate } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { pager as pagerBar } from '../components/pager.js';
 
 export const enc = encodeURIComponent;
@@ -9,19 +10,16 @@ export const PAGE = 20;
 export function inError(err) {
   const code = err && err.code;
   if (code && hasText(`internships.error.${code}`)) return t(`internships.error.${code}`);
-  if (code === 'invalid_fields' && err.data && err.data.fields) {
-    const names = Object.keys(err.data.fields).slice(0, 4).join(', ');
-    return t('internships.error.fields', { fields: names });
-  }
   return errorText(err);
 }
 
-export function say(id, text) {
-  const box = document.getElementById(id);
-  if (!box) return;
-  box.textContent = text || '';
-  box.hidden = !text;
-}
+export const say = (id, text, how) => tell(document.getElementById(id), text, how);
+
+export const companyInputs = (f) => ({
+  'company.name.en': f.nameEn, 'company.name.th': f.nameTh, 'company.registrationNo': f.registrationNo, 'company.country': f.country, 'company.address.region': f.region, 'company.address.city': f.city,
+  'company.address.postalCode': f.postalCode, 'company.address.line1': f.line1, 'company.address.line2': f.line2, 'company.website': f.website,
+  'company.contact.name': f.contactName, 'company.contact.email': f.contactEmail, 'company.contact.phone': f.contactPhone,
+});
 
 export function field(label, input, hint = '') {
   const id = `in-f-${Math.random().toString(36).slice(2, 10)}`;

@@ -177,7 +177,7 @@ saved. An adapter with a fixed set of accounts may leave it out knowing those fe
 | Method | Returns | Notes |
 |---|---|---|
 | `listUsers({ q, role, active, limit, roleId, roleScopeUnitIds, orgUnitId, orgUnitIds, ids, advisorId, advisorRecords, nameOrNumber, strict })` | User[] | `q` matches name, student number, email, faculty; with `nameOrNumber` only name and student number. `orgUnitIds`: only people whose home unit is one of these. `roleId`: only people holding that role (over any unit); with `roleScopeUnitIds` only those holding it over one of these units or with no unit scope (a coarse filter: every caller checks access again with `server/lib/access.js`). `orgUnitId`: only people with that home unit; `null` = people with none yet. `ids`: only these account ids. `advisorId` / `advisorRecords`: only students with that advisor / whose advisor's record access is confirmed for that person (callers check the fields again). `strict` (with `q`): only the whole student ID or the whole email (case-insensitive), or a name whose first word starts with the first word of `q` and, when `q` has a second word, a later word starts with it (the back-office people search) |
-| `updateUser(id, patch)` | User \| null | `null` when there is no such account. Keys not in `patch` stay. Patch any of `name, email, faculty, facultyEn, role, active, staffFaculties, teaching, passwordHash, mustChangePassword, orgUnitId, roles, invitedAt, lang, ssoSubject, directoryId, advisorId, advisorRecords, twoFactor, withheld, confirmed` (`signedUp` is never patched). `roles` replaces the whole list. A falsy `facultyEn`, `lang`, `teaching`, `orgUnitId`, `ssoSubject`, `directoryId` or `advisorRecords` removes that value. Throw `ConflictError('email')` on a taken email (case-insensitive), `ConflictError('ssoSubject')` on a taken `ssoSubject` and `ConflictError('directoryId')` on a taken `directoryId`. When the patch has `confirmed` or `roles`, also keep only the confirmations that still match one of the account's role assignments, in the same write (see Accounts) |
+| `updateUser(id, patch, { expect })` | User \| null | `null` when there is no such account, or when `expect` is given (`twoFactor`, `passwordHash` or both; any other key is a `TypeError`) and a stored value differs from it: then nothing changes. The comparison and the change are one atomic step, so of two processes that read the same value only one saves. An adapter that ignores `expect` is safe with one server process only. Keys not in `patch` stay. Patch any of `name, email, faculty, facultyEn, role, active, staffFaculties, teaching, passwordHash, mustChangePassword, orgUnitId, roles, invitedAt, lang, ssoSubject, directoryId, advisorId, advisorRecords, twoFactor, withheld, confirmed` (`signedUp` is never patched). `roles` replaces the whole list. A falsy `facultyEn`, `lang`, `teaching`, `orgUnitId`, `ssoSubject`, `directoryId` or `advisorRecords` removes that value. Throw `ConflictError('email')` on a taken email (case-insensitive), `ConflictError('ssoSubject')` on a taken `ssoSubject` and `ConflictError('directoryId')` on a taken `directoryId`. When the patch has `confirmed` or `roles`, also keep only the confirmations that still match one of the account's role assignments, in the same write (see Accounts) |
 | `listFaculties()` | string[] | Faculty names in use, for the staff faculty picker: one per `facultyKey`, spaces tidied, sorted for Thai (`uniqueFaculties` in `server/db/ordering.js`) |
 
 ### Organisation and roles
@@ -268,7 +268,8 @@ CSV import in the admin back office, or return your own data from these methods.
 | Method | Returns | Notes |
 |---|---|---|
 | `replaceTimetableTerm(term, { courses, sections })` | — | Replace that term's sections with these; a section not in the list is deleted with its enrollments (the import route first refuses a file that would drop withdrawn or waitlisted records). A section that stays takes the new `teacherIds` and `schedule` and keeps `seats` and `unitId`; a new one has `seats: null` and its course's `unitId`. Courses are added or updated by `code` and never deleted: an existing one keeps its academic fields (`credits`, `creditPattern`, `prerequisites`, `description`, `active`, and `unitId` when it has one), the given `name` replaces its Thai name when it has Thai letters, otherwise its English name, and `faculty` is replaced when given. A missing term is created |
-| `replaceEnrollments(term, enrollments)` | — | `[{ userId, sectionId }]` replace who is enrolled or auditing in that term; `withdrawn` and `waitlisted` records that are not in the list stay |
+| `replaceTimetableTerm(…, { confirmed })` | — | Optional third argument, given by the import route when the adapter has `sectionUse`: `confirmed: { sections: string[], enrollments: string[] }` is exactly what the person saw going away (section ids, and `<userId>\n<sectionId>`). In the same transaction, throw `ConflictError('changed')` when anything else would go, and `ConflictError('in_use')` when a section that goes holds more than students, and save nothing. The class code and the planned number of meetings of a deleted section go with it |
+| `replaceEnrollments(term, enrollments, { confirmed })` | — | `[{ userId, sectionId }]` replace who is enrolled or auditing in that term; `withdrawn` and `waitlisted` records that are not in the list stay. With `confirmed`, a list of `<userId>\n<sectionId>`, throw `ConflictError('changed')` and save nothing when a row that is not in it would be removed or turned back from `withdrawn` or `waitlisted` to `enrolled` |
 | `setAdvisors(pairs)` | — | `[{ userId, advisorId, confirmed? }]`; `findUserById` then returns `advisorId`. A pair with `confirmed: true` and an `advisorId` also sets `advisorRecords` to that advisor; otherwise `advisorRecords` is cleared when `advisorId` changes (and kept when it stays the same). Advisor access needs `advisorRecords` equal to `advisorId` (see Accounts); clearing it on a change stops an old confirmation from counting again if that advisor returns |
 | `listTimetableTerms()` | `[{ term, courses, sections, enrollments, importedAt }]` | Counts per term |
 | `getTimetable(term)` | `{ term, courses: [{ code, name, faculty }], sections: [{ id, term, courseCode, section, teacherIds, schedule }] }` | |
@@ -367,11 +368,13 @@ records: `term` there is the old `2569/2` form of the term id `2569-2`, and a se
 | `listTermIdsWithSections()` | string[] | Optional. The ids of the terms that have at least one section, sorted; without it the current term is found with one `listSections` call per term |
 | `getSection(id)` | Section \| null | |
 | `saveSection(s)` | Section | Insert or replace by `id`; `ConflictError('term')` / `ConflictError('course')` when either does not exist |
-| `deleteSection(id)` | boolean | Its enrolments go with it |
+| `deleteSection(id, { unused })` | boolean | Its enrolments, class code and planned number of meetings go with it. With `unused: true` (always given by the route), throw `ConflictError('in_use')` with `uses` as in `sectionUse` and delete nothing while anything belongs to the section, in the same transaction |
+| `sectionUse(ids)` | `{ sectionId, uses }[]` | Optional. What belongs to each section, as counts by kind; sections nothing belongs to are left out. Kinds: `students` `waitlist` `registrations` (requests that were sent, not carts) `exams` `attendance` `marks` `assignments` `submissions` `gradeSheets` `scores` `grades` `gradeChanges` `integrity` `evaluations` `absences` `news` `approvals` `signatures`. A new table that keeps a section id must be counted here. Without it only enrolments protect a section, and the class timetable import has no preview |
+| `termUse(id)` | `{ [kind]: number }` | Optional. The same for a term: `sections` `registrations` `exams` `attendance` `assignments` `grades` `evaluations` `absences` `assistance` `graduation` `standing` `fees` `scholarships` `activities` `internships`; empty when nothing belongs to it (calendar dates do not count: they go with the term) |
 | `searchTeachers({ text, anchor, limit })` | `{ id, name, faculty, orgUnitId }[]` | Optional (not one of the nineteen; without it the teacher search answers 404). Active people who teach at least one section whose name contains `text` (`anchor` `none`), starts with it (`start`) or ends with it (`end`), case-insensitive, `%` `_` `\` taken literally, by name; the filter and the limit run in the database, and no other user field is returned |
 | `listSectionEnrollments({ sectionId, userId, termId, status })` | Enrollment[] | Every filter optional; `status` one value or an array |
-| `setEnrollment(e, { seats })` | Enrollment | Insert or replace by `sectionId` + `userId`; `termId` comes from the section; `ConflictError('section')` when the section does not exist. With `seats: true` and a status that takes a seat (`enrolled`, `audit`) for someone not already holding one, the section's `seats` are checked and the row written as one step (PostgreSQL: the section row locked `FOR UPDATE`; json: no await between), counting `enrolled` and `audit` rows and the seat holds of registration requests of other people, the way registration counts them; a full section throws `ConflictError('seats')` and writes nothing |
-| `removeEnrollment(sectionId, userId)` | boolean | |
+| `setEnrollment(e, { seats, from, waitlistMax })` | Enrollment | Insert or replace by `sectionId` + `userId`; `termId` comes from the section; `ConflictError('section')` when the section does not exist. With `seats: true` and a status that takes a seat (`enrolled`, `audit`) for someone not already holding one, the section's `seats` are checked and the row written as one step (PostgreSQL: the section row locked `FOR UPDATE`; json: no await between), counting `enrolled` and `audit` rows and the seat holds of registration requests of other people, the way registration counts them; a full section throws `ConflictError('seats')` and writes nothing. With `from`, a list of statuses (`null` in it = no row yet), the row is written only while the person has one of them, else `ConflictError('status')`; with `waitlistMax`, a section that already has that many other `waitlisted` people throws `ConflictError('waitlist_full')`; both are checked and written as one step the same way |
+| `removeEnrollment(sectionId, userId, { status })` | boolean | With `status`, only while the row has that status, in one step; else `false` and nothing changes |
 
 Term: `id` (`^[0-9]{4}-[a-z0-9]{1,8}$`, such as `2569-1`), `year`, `code`, `name: { en, th }`, `kind` (`regular` \| `summer`),
 `startsOn`, `endsOn` (`YYYY-MM-DD` or null), `status` (`planning` \| `registration` \| `teaching` \| `grading` \| `closed`), `importedAt`, `createdAt`, `updatedAt`.
@@ -552,9 +555,10 @@ Needed only while the `registration` system is on. Postgres tables `scx_registra
   import; `q` matches the student number or name.
 - `saveRegRequest(r, { expectedVersion })`: 0 inserts; another stored version → `ConflictError('version')`; a second `draft` of the same (user, term) →
   `ConflictError('draft')`; the saved request has `version + 1`. RegRequest: `id, userId, termId, items, exceptions, status, caseId, digest, source, createdBy,
-  unitId, expiresAt, version, createdAt, updatedAt`.
-- `holdSeats({ requestId, userId, sectionIds })` → `[{ sectionId, ok, full }]`: one transaction with the sections locked; a seat is free while enrolled + audit +
-  holds is below `seats`; only free ones are held. `releaseSeats({ requestId, sectionIds? })` → count. `listSeatHolds({ requestId, sectionId, userId, limit, offset })`.
+  unitId, expiresAt, version, createdAt, updatedAt`. Every field of an item is kept as given (a draft item may carry `replaces`, the returned requests it takes the place of).
+- `holdSeats({ requestId, userId, sectionIds, waiting? })` → `[{ sectionId, ok, full }]`: one transaction with the sections locked; a seat is free while enrolled + audit +
+  holds is below `seats`; only free ones are held. Someone already `enrolled` or `audit` there, or with `waiting: true` someone not `waitlisted` there, gets
+  `{ ok: false, full: false }` and no hold. `releaseSeats({ requestId, sectionIds? })` → count. `listSeatHolds({ requestId, sectionId, userId, limit, offset })`.
 - `seatCounts(sectionIds)` → `[{ sectionId, seats, enrolled, audit, held, waitlisted }]` in one query.
 - `applyRegistration({ requestId, expectedVersion, items, history: { source, batchId, waitlist, waitlistMax, keepDrops }, at, by })` → `{ request, results }`: one
   transaction with every enrolment change, the request's holds released, the history rows and the request status (`applied` or `partly_applied`); a section
@@ -773,7 +777,8 @@ A booking `returned` with `releaseAfter` also keeps its rows up to that date (th
   (by code, case-insensitive; `bookable` keeps active resources the person may book: `audience = 'all'` for students, and `unitOnly` ones only when their unit
   is in `unitIds`) / `countBookingResources(filter)` / `saveBookingResource(r, { expectedVersion })` (0 inserts; another version → `ConflictError('version')`;
   the same code in the same unit, case-insensitive → `ConflictError('code')`).
-- `createBooking(booking, slots, { maxActive, now })`: one transaction — `pg_advisory_xact_lock(hashtext('bk|' || user_id))`, the booker's `checked_out`
+- `createBooking(booking, slots, { maxActive, now, resourceVersion })`: one transaction — `pg_advisory_xact_lock(hashtext('bk|' || user_id))`, with `resourceVersion`
+  the resource must be active and at that version (postgres: `FOR SHARE`; else `ConflictError('resource')`), the booker's `checked_out`
   bookings plus `pending`/`approved` ones ending after `now` must be fewer than `maxActive` (else `ConflictError('too_many')`), the booking is inserted and
   all slots are inserted with `ON CONFLICT DO NOTHING`; fewer inserted than given → rollback and `ConflictError('slot_taken')`. Json: every slot is checked and
   inserted with no `await` in between.
@@ -838,7 +843,7 @@ they are gapless and unique; the `number` argument is the spec `{ key, head, tai
   slipFileId, reference, limit, offset })` / `countFeePayments(filter)`; `getFeeReceipt(id)` / `getFeeReceiptByNumber(number)` / `listFeeReceipts({ studentId,
   unitIds, status, from, to, q, paymentId, invoiceId, limit, offset })` / `countFeeReceipts(filter)`.
 - `addFeeBatch(batch, list)` (the same file hash twice → `ConflictError('batch_seen')`) / `getFeeBatch(id)` / `listFeeBatches({ status, limit, offset })` /
-  `decideFeeBatch({ id, expectedVersion, approve, by, at, lang, number })` (every row confirmed with its receipt, or all rejected, in one transaction) /
+  `decideFeeBatch({ id, expectedVersion, approve, by, at, lang, langs, number })` (every row confirmed with its receipt, or all rejected, in one transaction; `langs` is `{ [studentId]: lang }`, a student without one gets `lang`) /
   `setFeeBatchCase({ id, caseId })` / `dropFeeBatch({ id })` (removes a batch that is still pending with every row still pending, so the same file can be sent again when its approval case could not be opened; `false` when anything was decided).
 - `applyFeeCredit(c)` (by `idemKey`; applied to the issued `term` invoice of the term up to its outstanding, else `waiting`) / `withdrawFeeCredit({ idemKey, by, at,
   reason })` (an applied credit gets a `reversal` entry; the credit becomes `withdrawn`) / `getFeeCreditByKey(idemKey)` / `listFeeCredits({ studentId, termId, status, invoiceId, limit, offset })`.
@@ -863,18 +868,21 @@ Built-in adapters: `scholarships-*.js`. Amounts are integer satang (`BIGINT`, ne
   are empty or hold one of `unitIds` (the student's unit chain) and whose admission years are empty or hold `admitYear`; by `closesOn`, then id; one query.
 - `getScholarshipApplication(id)` / `listScholarshipApplications({ callId, callIds, studentId, unitIds, status, caseId, q, ids, idemKey, notReviewedBy, excludeStudentId, limit, offset })`
   (by `submittedAt` descending with unsent ones last, then `createdAt` descending, then id; `q` matches the student number or name; `notReviewedBy` keeps
-  applications without a review by that member) / `countScholarshipApplications(filter)` / `saveScholarshipApplication(a, { expectedVersion })` (0 inserts;
+  applications without a review by that member) / `countScholarshipApplications(filter)` / `saveScholarshipApplication(a, { expectedVersion, today })` (0 inserts,
+  and with `today` only while the call is `open` between its dates, else `ConflictError('call_closed')`; an update without `reviews` keeps the stored ones;
   another version → `ConflictError('version')`; a second application of the student for the call that is not `withdrawn` → `ConflictError('applied')`;
-  the same `idemKey` → `ConflictError('idem')`; `callId`, `studentId` and the idempotency fields never change).
-- `submitScholarshipApplication({ id, expectedVersion, maxOpen, at, unitId, caseId })`: one transaction under `pg_advisory_xact_lock(hashtext('sa|' || student_id))`;
+  the same `idemKey` → `ConflictError('idem')`, also when both apply; `callId`, `studentId` and the idempotency fields never change).
+- `submitScholarshipApplication({ id, expectedVersion, maxOpen, at, unitId, caseId, today })`: one transaction under `pg_advisory_xact_lock(hashtext('sa|' || student_id))`;
+  with `today` the call must be `open` between its dates (postgres: `FOR SHARE`; else `ConflictError('call_closed')`);
   the student's other `submitted` applications of calls that are not `cancelled` must be fewer than `maxOpen` (else `ConflictError('too_many')`); sets `submitted`, `submittedAt`, `unitId`, `caseId`.
 - `saveScholarshipReview({ id, expectedVersion, review, members })`: replaces the member's own row (`review.by`) in one statement, at most 20 rows by the given current `members` and 100 rows in all (`ConflictError('reviews_full')`);
   the application `version` must match and does **not** change, so the approval case payload stays valid.
 - `createScholarshipAward({ award, max })`: one transaction under `pg_advisory_xact_lock(hashtext('sc|' || call_id))`; an `active` award for the application already →
   that award with `existing: true` (ended awards stay and do not count; at most one `active` award per application); the application must be `submitted` (else `ConflictError('version')`); `active` awards of the call must be fewer than `max`
   (else `ConflictError('awards_full')`); inserts the award (`existing: false`) and sets the application `awarded` with `awardId`.
-- `getScholarshipAward(id)` / `listScholarshipAwards({ callId, callIds, studentId, unitIds, status, ids, applicationId, creditOpen, excludeStudentId, limit, offset })` (newest first; `unitIds`
-  are the call units; `creditOpen` keeps awards with a `creditKey` whose `creditStatus` is not `withdrawn`) / `countScholarshipAwards(filter)` / `saveScholarshipAward(a, { expectedVersion })` (writes only the given `payout`, `creditKey`,
+- `getScholarshipAward(id)` / `listScholarshipAwards({ callId, callIds, studentId, unitIds, status, ids, applicationId, creditOpen, payout, excludeStudentId, limit, offset })` (newest first; `unitIds`
+  are the call units; `creditOpen` keeps awards with a `creditKey` whose `creditStatus` is not `withdrawn`; `payout` keeps awards of that `payout`. An `active` award with a `creditKey` and `payout: 'outside'`
+  is to be deducted from the fees when its call is announced) / `countScholarshipAwards(filter)` / `saveScholarshipAward(a, { expectedVersion })` (writes only the given `payout`, `creditKey`,
   `creditStatus`, `status`, `reason`, `endedBy`, `endedAt`; another version → `ConflictError('version')`).
 - `scholarshipCounts({ unitIds, callIds, excludeStudentId })`: one aggregate (`excludeStudentId`, here and in the two lists above, leaves out that student's rows) → `[{ callId, status, count, awards, awardedSatang }]` per call and application status, with the
   call's active awards and their total; by call id, then status.
@@ -1161,7 +1169,7 @@ Templates and the record of files made by the statistics export (`statsExport`).
 
 - `getStatsTemplate(id)` / `getStatsTemplateByCode(code)` → template or `null`. A template is `{ id ('st_<uuid>'), code (^[A-Z0-9][A-Z0-9._-]{1,29}$, unique), name { en, th },
   agency (text), description { en, th }, rows { by 'unit'|'curriculum'|'admitYear'|'none', unitKind 'campus'|'faculty'|'department'|'program'|null }, columns [{ key, header { en, th },
-  metric, filter { <dimension>: value }, value 'value'|'of'|'percent' }] (1–60), params ['term'|'year'], headerLang, format 'csv'|'xlsx', status 'active'|'retired', version,
+  metric, filter { <dimension>: value }, value 'value'|'of'|'percent' }] (1–60), params ['term'|'year'], headerLang (a language code, or 'user' for the language of whoever exports), format 'csv'|'xlsx', status 'active'|'retired', version,
   createdBy, updatedAt }`. Templates are data only: the adapter stores what it is given (checked by `server/lib/stats/templates.js`).
 - `listStatsTemplates({ status, limit, offset })` sorted by code (code-point order; limit ≤ 200, default 50); `countStatsTemplates({ status })`.
 - `saveStatsTemplate(template, { expectedVersion })`: `expectedVersion` 0 inserts (an id that exists throws `ConflictError('version')`), otherwise the stored version must match and
@@ -1262,6 +1270,57 @@ Sign-in sessions for several server processes (`server/lib/session-db.js`, used 
 - `listWebSessions(userId, { now })` → that person's rows that have not ended, oldest first.
 - `deleteWebSessions({ key, userId, createdBefore, expiredBy })` → how many rows were removed: every row that matches any of the
   given conditions (`createdAt < createdBefore`, `expiresAt <= expiredBy`); none given removes nothing.
+
+One-time steps for several server processes (`server/lib/reset-links.js`: password and invitation links, `kind` `link`; used with
+PostgreSQL outside demo mode, else the links stay in the private folder). PostgreSQL `scx_signin_steps`, json `signInSteps`. A step is
+`{ key, kind, userId, data, expiresAt }`; `key` is the SHA-256 (base64url) of the token, never the token. Each call is one atomic step.
+
+- `saveSignInStep(step, { now })` → `true`, or `false` when the same `kind` and `key` is there already (it is kept). Removes ended steps.
+- `takeSignInStep(kind, key, { now })` → the step, now taken, or `null` when it is missing, taken or ended. Only one caller gets it.
+- `returnSignInStep(kind, key)` → `true` when a taken step may be taken again; `false` when it was ended meanwhile.
+- `finishSignInStep(kind, key)` → `true` when a taken step was still there; it is removed.
+- `listSignInSteps(kind, userId, { now })` → that person's steps that have not ended, taken ones too.
+- `endSignInSteps(kind, userId, { exceptKey, exceptData })` → how many were removed, taken ones too: all but the one with `exceptKey`
+  and those whose `data` holds every value in `exceptData`.
+
+Sign-ins under way, in the same table (`server/lib/signin-steps.js`, PostgreSQL outside demo mode; without all of these methods and
+`endSignInSteps`, or without the counts below, they stay in the memory of one process). PostgreSQL only. Kinds: `second-step`,
+`demo-pass`, `passkey-add`, `passkey-sign-in`, `sso` and `proof`. For passkeys and `sso` the `userId` is the SHA-256 of the place that
+started it, not an account. `data` of `sso` holds the nonce and the PKCE verifier as they are (useless without the client secret);
+`data` of `proof` holds a SHA-256 of the password hash, never the hash.
+
+- `startSignInStep(step, { max, total, replaceOldest, now })` → `0` when saved, else the seconds until a place is free: at most `max`
+  steps of one `userId` and `total` of one kind (`0` = no limit; calls at the same moment may go a few over). With `replaceOldest` the
+  oldest of that `userId` give way.
+- `useSignInStep(kind, key, { userId, now })` → the step, removed, or `null` when it is missing, ended or not of that `userId`. Only one
+  caller gets it.
+- `trySignInStep(kind, key, { max, now })` → the step when fewer than `max` tries are counted or running (this one now runs), else `null`.
+  `endSignInTry(kind, key, { counts, max })` ends it → `true` while tries are left; at `max` wrong ones the step is removed.
+- `sweepSignInSteps({ now })` → how many ended steps were removed.
+
+Roles, units and pauses shared by several server processes (`server/lib/shared-state.js`, used with PostgreSQL outside demo
+mode; without this method each process reads them only when it starts or changes them itself). PostgreSQL only.
+
+- `sharedStamps()` → `{ org, holds }`, two texts that differ whenever a role or unit (`org`) or a pause (`holds`) was added,
+  changed or removed by anyone. The server asks before it looks at the rights of an account, and again after it has read
+  the body of a request, so it must be one quick query. `holds` may also change when an old pause ends.
+
+Counts of wrong passwords and codes shared by several server processes (`server/lib/attempts.js`, used with PostgreSQL
+outside demo mode; without all of these methods each process counts in memory). PostgreSQL only: `scx_attempts`. `key` and
+`group` are SHA-256 (base64url), never the account or address; times are milliseconds from the caller's clock. Each count is one
+atomic statement. PostgreSQL does not wait for the disk to save it, so a crash of the database can lose the last moment of counts.
+
+- `takeAttempt(key, { max, windowMs, now })` → `0` when this try fits, else the seconds to wait. `attemptBlocked(key, { max, now })`,
+  `undoAttempt(key)` and `resetAttempt(key)` look, give one try back and start over.
+- `takeSpread(group, key, { max, windowMs, now })` → `'new'`, `'before'` (counted already) or `''` when the group has `max` keys.
+  `removeSpread(group, key)` gives the place back.
+- `beginGuess(key, { max, now })` → `0`, or the seconds to wait while the key is locked or `max` tries are counted or running. A try that
+  never ends stops counting after two minutes. `releaseGuess(key)`, `succeedGuess(key)` and
+  `failGuess(key, { max, windowMs, firstWaitMs, maxWaitMs, now })` → `{ wait, trips }` end it. The wait doubles as in `createFailureLock`.
+- `restoreGuess(key, state)` saves a wait from `login-locks.json`, unless the key is there.
+- `saveMark(group, key, { at, keepMs, maxPerGroup })` and `hasMark(key, { now })`: the addresses a person signed in from.
+  `countMarks(group, { now })` → how many are kept; with one mark per running process it counts them (`server/lib/processes.js`).
+- `sweepAttempts({ now })` → how many ended rows were removed.
 
 ## Passwords
 

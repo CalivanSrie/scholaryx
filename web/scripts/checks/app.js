@@ -22,9 +22,12 @@ function runOfflinePage(appDir, { address, historyLength }) {
     SCX_SERVER_URL: address,
     addEventListener: (type, fn) => { listeners[`window:${type}`] = fn; },
   };
+  const reason = { textContent: '', hidden: true };
+  const change = { hidden: true, addEventListener: (type, fn) => { listeners[`change:${type}`] = fn; } };
+  window.Capacitor = { nativePromise: async (...args) => { calls.push(args); } };
   const context = {
     window,
-    document: { getElementById: (id) => (id === 'retry' ? button : null) },
+    document: { getElementById: (id) => ({ retry: button, reason, change })[id] || null },
     location: { replace: (u) => calls.push(['replace', u]), reload: () => calls.push(['reload']) },
     history: { length: historyLength, back: () => calls.push(['back']) },
     navigator: { onLine: true },
@@ -32,7 +35,27 @@ function runOfflinePage(appDir, { address, historyLength }) {
     fetch: () => new Promise(() => {}),
   };
   vm.runInNewContext(fs.readFileSync(path.join(appDir, 'www', 'offline.js'), 'utf8'), context);
-  return { calls, listeners };
+  return { calls, listeners, window, reason, change };
+}
+
+async function runWelcome(appDir, { info, language = 'en-US', answer = async () => {}, plugin = true }) {
+  const els = {};
+  const el = (id) => {
+    if (!els[id]) els[id] = { id, hidden: ['welcome', 'problem', 'demo-box'].includes(id), value: '', textContent: '', attrs: {}, on: {}, addEventListener(type, fn) { this.on[type] = fn; }, setAttribute(n, v) { this.attrs[n] = v; }, removeAttribute(n) { delete this.attrs[n]; } };
+    return els[id];
+  };
+  const asked = [];
+  const label = { textContent: '', getAttribute: () => 'label' };
+  const picks = Object.fromEntries(['en', 'th'].map((code) => [code, { getAttribute: () => code, setAttribute(n, v) { this[n] = v; } }]));
+  const document = { getElementById: el, documentElement: {}, querySelectorAll: (s) => (s === '[data-lang]' ? Object.values(picks) : [label]) };
+  const nativePromise = async (name, method, options) => {
+    asked.push([name, method, { ...options }]);
+    return method === 'info' ? info : answer(options);
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(appDir, 'www', 'welcome.js'), 'utf8'), { document, navigator: { language }, window: { Capacitor: { PluginHeaders: plugin ? [{ name: 'ScxServer' }] : [], nativePromise } } });
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  await settle();
+  return { el, asked, label, picks, document, settle };
 }
 
 async function appChecks({ check, root }) {
@@ -57,6 +80,86 @@ async function appChecks({ check, root }) {
       'www/server-address.js is out of date: run npm run sync in app/');
     assert.match(fs.readFileSync(path.join(appDir, 'www', 'offline.html'), 'utf8'), /<script src="server-address\.js"><\/script>\s*<script src="offline\.js">/);
     assert.match(addressFile({ server: { url: 'javascript:alert(1)' } }), /= "";/);
+  });
+
+  await check('app: the offline page names the cause, and Android shows it only for a lost connection or a server that is down', async () => {
+    const page = runOfflinePage(appDir, { address: 'https://docs.uni.example', historyLength: 1 });
+    page.window.scxReason('HTTP 502');
+    assert.deepEqual(page.reason, { textContent: 'HTTP 502', hidden: false });
+    page.window.scxReason('');
+    assert.equal(page.reason.hidden, true);
+    const read = (...p) => fs.readFileSync(path.join(appDir, ...p), 'utf8');
+    assert.match(read('www', 'offline.html'), /id="reason" hidden>/);
+    const java = ['android', 'app', 'src', 'main', 'java', 'org', 'scholaryx', 'app'];
+    assert.match(read(...java, 'MainActivity.java'), /setWebViewClient\(new ShellWebViewClient\(getBridge\(\)\)\)/);
+    assert.match(read(...java, 'ShellWebViewClient.java'), /return status >= 500;/, 'a page the server answers with 4xx is shown as it is');
+    assert.match(read(...java, 'ShellWebViewClient.java'), /if \(isAheadOfTime\(request\.getRequestHeaders\(\), response\.getResponseHeaders\(\)\)\) \{\s*return;/, 'a refused prefetch (Cloudflare answers 503) does not hide the page on screen');
+  });
+
+  await check('app: the back button of the phone closes an open dialog first, and only then goes back or puts the app away', () => {
+    const java = fs.readFileSync(path.join(appDir, 'android', 'app', 'src', 'main', 'java', 'org', 'scholaryx', 'app', 'MainActivity.java'), 'utf8');
+    const found = java.match(/CLOSE_TOP_DIALOG =([\s\S]*?);\r?\n/);
+    assert.ok(found, 'MainActivity.java asks the page about an open dialog');
+    const script = [...found[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).join('');
+    const press = (dialogs) => new Function('document', 'Event', `return ${script};`)(
+      { querySelectorAll: () => dialogs }, class { constructor(type, init) { Object.assign(this, { type }, init); } });
+    const dialog = (refuses) => ({ closed: 0, seen: [], dispatchEvent(e) { this.seen.push([e.type, e.cancelable]); return !refuses; }, close() { this.closed += 1; } });
+    assert.equal(press([]), false, 'without a dialog the page goes back');
+    const [under, top, kept] = [dialog(false), dialog(false), dialog(true)];
+    assert.equal(press([under, top]), true);
+    assert.deepEqual([under.closed, top.closed, top.seen], [0, 1, [['cancel', true]]], 'only the dialog on top closes');
+    assert.equal(press([kept]), true);
+    assert.equal(kept.closed, 0, 'a notice that must be read stays');
+    const back = java.slice(java.indexOf('handleOnBackPressed'));
+    assert.ok(back.indexOf('evaluateJavascript(CLOSE_TOP_DIALOG') < back.indexOf('canGoBack()'), 'the dialog is asked for before going back');
+    assert.match(back, /"true"\.equals\(closed\)\) \{\s*return;/);
+  });
+
+  await check('app: without a connection "Try again" opens the chosen server, and "Change server" is there only when the app may choose', async () => {
+    const page = runOfflinePage(appDir, { address: 'https://demo.example', historyLength: 1 });
+    page.window.scxReason('HTTP 502', 'https://docs.uni.example', false);
+    assert.equal(page.change.hidden, true);
+    page.window.scxReason('HTTP 502', 'https://docs.uni.example', true);
+    assert.equal(page.change.hidden, false);
+    page.listeners['retry:click']();
+    page.listeners['change:click']();
+    assert.deepEqual(JSON.parse(JSON.stringify(page.calls)), [['replace', 'https://docs.uni.example'], ['ScxServer', 'change', {}]]);
+  });
+
+  await check('app: the first page asks for the address of the university or opens the demo, and says in words why an address is refused', async () => {
+    const info = { choose: true, demo: 'https://demo.example', last: 'https://docs.uni.example' };
+    const page = await runWelcome(appDir, { info, answer: async ({ address }) => { if (address === 'evil.example') throw Object.assign(new Error('x'), { code: 'not_scholaryx' }); } });
+    assert.deepEqual([page.el('welcome').hidden, page.el('unset').hidden, page.el('demo-box').hidden, page.el('address').value], [false, true, false, 'docs.uni.example']);
+    page.el('address').value = 'evil.example';
+    page.el('server-form').on.submit({ preventDefault() {} });
+    await page.settle();
+    assert.equal(page.el('problem').hidden, false);
+    assert.match(page.el('problem').textContent, /not a Scholaryx system/);
+    assert.equal(page.el('connect').disabled, false, 'another address can be tried');
+    page.el('demo').on.click();
+    await page.settle();
+    assert.deepEqual(page.asked.slice(1), [['ScxServer', 'use', { address: 'evil.example' }], ['ScxServer', 'use', { address: 'https://demo.example' }]]);
+    const thai = await runWelcome(appDir, { info, language: 'th-TH' });
+    assert.equal(thai.document.documentElement.lang, 'th');
+    assert.match(thai.label.textContent, /[ก-๙]/);
+    for (const other of [{ info: { choose: false } }, { info, plugin: false }]) assert.equal((await runWelcome(appDir, other)).el('welcome').hidden, true, 'an app of one university keeps its own server');
+  });
+
+  await check('app: the first page can be read in Thai or English, takes the choice along to the server and remembers it', async () => {
+    const info = { choose: true, demo: 'https://demo.example', last: '' };
+    const page = await runWelcome(appDir, { info, language: 'th-TH' });
+    assert.deepEqual([page.picks.en['aria-pressed'], page.picks.th['aria-pressed']], ['false', 'true']);
+    page.el('lang').on.click({ target: page.picks.en });
+    assert.equal(page.document.documentElement.lang, 'en');
+    assert.match(page.label.textContent, /university/);
+    assert.deepEqual([page.picks.en['aria-pressed'], page.picks.th['aria-pressed']], ['true', 'false']);
+    page.el('lang').on.click({ target: { getAttribute: () => null } });
+    assert.equal(page.document.documentElement.lang, 'en', 'a tap beside the buttons changes nothing');
+    page.el('demo').on.click();
+    assert.deepEqual(page.asked.at(-1), ['ScxServer', 'use', { address: 'https://demo.example', lang: 'en' }]);
+    const back = await runWelcome(appDir, { info: { ...info, lang: 'en' }, language: 'th-TH' });
+    assert.equal(back.document.documentElement.lang, 'en', 'the language used on the server last time');
+    assert.match(fs.readFileSync(path.join(appDir, 'www', 'index.html'), 'utf8'), /id="lang" role="group"[^>]*>\s*<button type="button" data-lang="en"[^>]*>EN<\/button>\s*<button type="button" data-lang="th"[^>]*>TH<\/button>/);
   });
 
   await check('app: sign-in stays in the app only for exact, listed hosts', async () => {

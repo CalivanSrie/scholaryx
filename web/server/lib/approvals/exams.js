@@ -1,6 +1,7 @@
 'use strict';
 
 const { createExamService, TYPE } = require('../exams');
+const F = require('./facts');
 const { personal } = require('../exams/live');
 
 const STEPS = [{
@@ -24,6 +25,7 @@ function registerTypes(registry, flowFor) {
     name: { en: 'Exam timetable to publish', th: 'ตารางสอบที่ขอประกาศ' },
     defaultSteps: STEPS,
     describe,
+    facts: F.exams,
     href: (c) => `/exam-office?case=${encodeURIComponent(c.id)}`,
     actions: ['approve', 'return', 'reject'],
     forceProof: true,

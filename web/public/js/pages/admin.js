@@ -27,6 +27,7 @@ import { debounce } from '../core/dom.js';
 import { confirmBox } from '../components/confirm.js';
 import { clampText } from '../components/reveal.js';
 import { differs, confirmSourceHold } from '../components/hold-notice.js';
+import { holdDialogs } from './view-only.js';
 
 const form = $('#settings-form');
 const secretInput = $('#clientSecret');
@@ -34,6 +35,8 @@ const secretInput = $('#clientSecret');
 start(async () => {
   const { me } = await boot({ page: 'admin', titleKey: 'admin.pageTitle' });
   const mine = new Set((me && me.permissions) || []);
+  const viewOnly = Boolean(me && me.demoReadOnly);
+  if (viewOnly) holdDialogs();
   if (!mine.has('admin.settings')) return partOfBackOffice(mine);
 
   form.querySelectorAll('[name="provider"]').forEach((r) => r.addEventListener('change', showProviderFields));
@@ -63,13 +66,13 @@ start(async () => {
   $('#audit-action').addEventListener('change', () => renderAudit());
   await Promise.all([
     renderOverview(), demo ? null : renderSecrets(), renderAudit(), setUpUsers({ onChange: renderAudit }),
-    systems.on('timetable') ? setUpTimetable({ onChange: renderAudit }) : null,
+    systems.on('timetable') ? setUpTimetable({ onChange: renderAudit, viewOnly }) : null,
     demo ? null : setUpNetwork({ onChange: renderAudit }), !demo && systems.on('landing') ? setUpLanding({ onChange: renderAudit }) : null,
     setUpOrg({ onChange: renderAudit }), setUpRoles({ onChange: renderAudit }), setUpFlows({ onChange: renderAudit }),
     !demo && systems.on('translator') ? setUpTranslations({ onChange: renderAudit }) : null,
     demo ? null : setUpLanguages({ onChange: renderAudit }),
     demo ? null : setUpDocTemplates({ onChange: renderAudit }),
-    demo ? null : setUpSiteMode({ onChange: renderAudit }),
+    snapshot && snapshot.siteModeSwitch ? setUpSiteMode({ onChange: renderAudit }) : $('#site-mode')?.remove(),
     !demo && systems.on('dirSync') ? setUpDirSync({ onChange: renderAudit }) : null,
     !demo && systems.on('studentRecords') ? setUpRecordLists({ onChange: renderAudit }) : null,
   ]);

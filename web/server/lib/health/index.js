@@ -8,6 +8,7 @@ const path = require('node:path');
 const { monitorEventLoopDelay } = require('node:perf_hooks');
 const { HttpError } = require('../http');
 const { isAllowedUrl } = require('../urls');
+const { createVirusScan } = require('../file-checks/virus-scan');
 const P = require('./probes');
 const { registerBuiltIn } = require('./builtin');
 const { createSampleStore, sampleOf } = require('./samples');
@@ -164,7 +165,7 @@ function appVersion() {
 }
 
 function createHealth({
-  db, settings, access, features = null, mail = null, jobs = () => null, config = null, siteMode = 'real', dirs = null, statfs = null, env = process.env,
+  db, settings, access, features = null, mail = null, jobs = () => null, config = null, siteMode = 'real', dirs = null, statfs = null, look = null, env = process.env,
   hasKey = null, sso = null, fetchImpl = (...a) => fetch(...a), connectImpl = connectSmtp, clock = Date.now, log = console, privateDir = null, admissionsDb = null,
 } = {}) {
   const svc = {};
@@ -193,6 +194,7 @@ function createHealth({
   svc.smtpTarget = () => smtpTargetOf(env);
   svc.connectSmtp = (target, ms) => connectImpl(target, ms);
   svc.fetchDiscovery = discoveryFetcher(fetchImpl);
+  svc.virusScan = createVirusScan({ env, log }).state;
   svc.sso = () => {
     const s = typeof sso === 'function' ? sso() : null;
     return s && s.ready ? { ready: true, issuer: typeof s.issuer === 'string' ? s.issuer : '' } : { ready: false, issuer: '' };
@@ -301,6 +303,7 @@ function createHealth({
   };
 
   require('./notices')(svc);
+  require('./readiness')(svc, { config: config || {}, env, look });
   return svc;
 }
 

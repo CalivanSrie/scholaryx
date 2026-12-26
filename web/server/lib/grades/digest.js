@@ -32,13 +32,30 @@ function sealOf(key, { sectionId, round, digest, step, by, at }) {
   return crypto.createHmac('sha256', key).update(`${sectionId}|${round}|${digest}|${step}|${by}|${at}`).digest('hex');
 }
 
+const HEX_SEAL = /^[0-9a-f]{64}$/;
+const isSeal = (v) => typeof v === 'string' && HEX_SEAL.test(v);
+const sameSeal = (a, b) => crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+const carriedSeal = (key, sig, { sectionId, round }, at) => crypto.createHmac('sha256', key)
+  .update(JSON.stringify(['carried', sectionId, round, sig.digest, sig.step, sig.by, sig.at, sig.seal, at])).digest('hex');
+
+function carriedOk(key, sig, where) {
+  const c = sig && sig.carried;
+  return Boolean(key && c && typeof c === 'object') && isSeal(sig.seal) && isSeal(c.seal) && sameSeal(carriedSeal(key, sig, where, c.at), c.seal);
+}
+
 function sealOk(key, sig, { sectionId, round }) {
-  if (!key || !sig || typeof sig.seal !== 'string' || !/^[0-9a-f]{64}$/.test(sig.seal)) return false;
-  const want = Buffer.from(sealOf(key, { sectionId, round, digest: sig.digest, step: sig.step, by: sig.by, at: sig.at }), 'hex');
-  const got = Buffer.from(sig.seal, 'hex');
-  return want.length === got.length && crypto.timingSafeEqual(want, got);
+  if (!key || !sig || !isSeal(sig.seal)) return false;
+  const want = sealOf(key, { sectionId, round, digest: sig.digest, step: sig.step, by: sig.by, at: sig.at });
+  return sameSeal(want, sig.seal) || carriedOk(key, sig, { sectionId, round });
+}
+
+function carry(sig, where, { now, old, at }) {
+  if (!sig || !sig.seal) return { state: 'none' };
+  if (sealOk(now, sig, where)) return { state: 'current' };
+  if (!sealOk(old, sig, where)) return { state: 'invalid' };
+  return { state: 'carried', signature: { ...sig, carried: { at, seal: carriedSeal(now, sig, where, at) } } };
 }
 
 const signingKey = (settings) => (settings && typeof settings.secret === 'function' ? String(settings.secret(KEY_NAME) || '') : '');
 
-module.exports = { canonical, sha256, sheetDigest, sealOf, sealOk, signingKey };
+module.exports = { canonical, sha256, sheetDigest, sealOf, sealOk, carriedOk, carry, signingKey };

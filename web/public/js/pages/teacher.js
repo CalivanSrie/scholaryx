@@ -16,6 +16,12 @@ start(async () => {
   const { me } = await boot({ page: 'teacher', titleKey: 'teacher.pageTitle' });
   // The teaching timetable (tile, menu item and section) only when there is one this term.
   $('#go-teaching').hidden = !(me && me.teaches);
+  const grading = Boolean(me && me.grades && me.grades.teaching) && featureOn('grades');
+  const advising = Boolean(me && me.advisors && me.advisors.advising) && featureOn('advisors');
+  $('#go-grade-entry').hidden = !grading;
+  $('#go-advisees').hidden = !advising;
+  if (grading) $('#go-sign-docs').hidden = true;
+  if (advising) $('#go-teaching').hidden = true;
   const list = $('#tc-waiting');
   const news = $('#ann-list');
   list.replaceChildren(...skeletons(2));

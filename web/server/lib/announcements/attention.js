@@ -13,7 +13,7 @@ module.exports = function attention(svc) {
     return list.map((a) => ({
       kind: 'announcement_ack',
       id: a.id,
-      title: { en: `Please read and acknowledge: ${textOf(a.title, 'en')}`, th: `โปรดอ่านและกดรับทราบ: ${textOf(a.title, 'th')}` },
+      title: { en: `Please read and acknowledge: ${textOf(a.title, 'en')}`, th: `กรุณาอ่านและกดรับทราบ: ${textOf(a.title, 'th')}` },
       href: `/announcements?id=${encodeURIComponent(a.id)}`,
       since: a.publishedAt,
     }));

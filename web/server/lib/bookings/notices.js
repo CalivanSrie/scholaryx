@@ -8,7 +8,7 @@ const EVENTS = {
   booking_cancelled: { en: 'booking cancelled by the person in charge', th: 'ผู้รับผิดชอบยกเลิกการจอง' },
   booking_expired: { en: 'booking expired without a decision', th: 'การจองหมดอายุโดยยังไม่มีการพิจารณา' },
   booking_due_back: { en: 'due back within 24 hours', th: 'ครบกำหนดคืนภายใน 24 ชั่วโมง' },
-  booking_overdue: { en: 'overdue, please return it', th: 'เกินกำหนดคืน โปรดนำมาคืน' },
+  booking_overdue: { en: 'overdue, please return it', th: 'เกินกำหนดคืน กรุณานำมาคืน' },
 };
 
 module.exports = function notices(svc) {

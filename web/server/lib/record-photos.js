@@ -2,7 +2,8 @@
 
 const crypto = require('node:crypto');
 const { HttpError } = require('./http');
-const { inspect, sha256 } = require('./uploads');
+const { sha256 } = require('./uploads');
+const { checkUpload } = require('./file-checks/pool');
 const { subjectUnit } = require('./workflow/types');
 const { assertOwnOpen } = require('./protected-holds');
 
@@ -189,10 +190,10 @@ function createRecordPhotoFlow({ db, access, uploads, settings, features = null,
     assertOwnOpen(access, user);
     requireSender(user);
     const { photo, avatar } = splitBody(body);
-    const shape = inspect(photo, 'recordPhoto');
+    const shape = await checkUpload(photo, 'recordPhoto');
     if (shape.width * 4 !== shape.height * 3 || shape.width < MIN_WIDTH) throw new HttpError(422, 'photo_shape');
     if (!avatar.length) throw new HttpError(422, 'avatar_missing');
-    const square = inspect(avatar, 'avatar');
+    const square = await checkUpload(avatar, 'avatar');
     if (square.width !== square.height || square.width < MIN_AVATAR) throw new HttpError(422, 'image_not_square');
     const crop = parseCrop(cropHeader, shape.width, shape.height);
     if (!crop) throw new HttpError(422, 'crop_invalid');

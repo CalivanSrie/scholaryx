@@ -144,14 +144,17 @@ async function admissionsApplyUnitChecks({ check, root }) {
     const ctx = { ...t.ctx, messages: { tokenProblem: () => '', formToken: () => '' } };
     try {
       const email = 'pim@example.org';
+      const askedAt = Date.now();
       assert.deepEqual(await codes.requestCode(ctx, { email }, { ip: '10.0.0.1' }), { ok: true });
+      const answeredAt = Date.now();
       const code = mailbox[0].letter.rows[0].value;
       assert.match(code, /^\d{6}$/);
-      const x = require('../../server/lib/admissions').forCtx(ctx);
+      const x =require('../../server/lib/admissions').forCtx(ctx);
       const applicant = await t.adb.getApplicantByEmailHash(x.emailHash(email));
       const row = await t.adb.getApplyCode(applicant.id);
       assert.ok(!JSON.stringify(row).includes(code), 'the code itself is not stored');
-      assert.ok(Math.abs(Date.parse(row.expiresAt) - Date.now() - 5 * 60e3) < 5000, 'valid for codeMinutes');
+      const madeAt = Date.parse(row.expiresAt) - 5 * 60e3;
+      assert.ok(madeAt >= askedAt && madeAt <= answeredAt, 'valid for codeMinutes');
       const raw = fs.readFileSync(path.join(t.tmp, 'admissions.json'), 'utf8');
       assert.ok(!raw.includes(email), 'the email is sealed, never stored in plain text');
       const wrong = code === '000000' ? '111111' : '000000';
@@ -192,8 +195,10 @@ async function admissionsApplyUnitChecks({ check, root }) {
     try {
       assert.deepEqual(await codes.requestCode(ctx, { email: 'bot@example.org', website: 'http://spam' }, { ip: '10.1.0.1' }), { ok: true });
       assert.equal(mailbox.length, 0, 'the honeypot sends nothing');
-      for (let i = 0; i < 5; i += 1) assert.deepEqual(await codes.requestCode(ctx, { email: 'many@example.org' }, { ip: `10.1.1.${i}` }), { ok: true });
-      assert.equal(mailbox.length, 3, 'three codes per email in 15 minutes');
+      for (let i = 0; i < 5; i += 1) assert.deepEqual(await codes.requestCode(ctx, { email: 'many@example.org' }, { ip: '10.1.1.1' }), { ok: true });
+      assert.equal(mailbox.length, 3, 'three codes per email from one address in 15 minutes');
+      for (let i = 0; i < 9; i += 1) assert.deepEqual(await codes.requestCode(ctx, { email: 'many@example.org' }, { ip: `10.1.2.${i + 100}` }), { ok: true });
+      assert.equal(mailbox.length, 8, 'eight codes per email in 15 minutes, from any address');
       await assert.rejects(codes.requestCode(ctx, { email: 'not an email' }, { ip: '10.1.0.2' }), (e) => e.status === 400 && e.code === 'bad_email');
       await assert.rejects(codes.requestCode({ ...t.ctx }, { email: 'x@example.org', _t: 'forged' }, { ip: '10.1.0.3' }), (e) => e.status === 400 && e.code === 'form_expired', 'the signed form time is checked');
       const fresh = t.ctx.messages.formToken(codes.FORM);
@@ -803,4 +808,4 @@ async function admissionsApplyI18nChecks({ check, root }) {
   });
 }
 
-module.exports = { admissionsApplyUnitChecks, admissionsApplyHttpChecks, admissionsApplyAdapterChecks, admissionsApplyScaleChecks, admissionsApplyI18nChecks, seedRound, makeClient };
+module.exports = { admissionsApplyUnitChecks, admissionsApplyHttpChecks, admissionsApplyAdapterChecks, admissionsApplyScaleChecks, admissionsApplyI18nChecks, seedRound, makeClient, inProcessCtx, fakeRes };

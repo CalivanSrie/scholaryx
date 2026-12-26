@@ -310,7 +310,7 @@ async function scholarshipsChecks({ check, root }) {
       assert.ok(!mine.includes('Committee') && !mine.includes('NOTE-MARKER') && !mine.includes('"score"'));
     });
 
-    await check('scholarships: award — finance holder over the unit only (never admin, student or a committee member who decided); tuition award becomes a fee credit through the sink', async () => {
+    await check('scholarships: award — finance holder over the unit only (never admin, student or a committee member who decided); a tuition award waits for the announcement before it becomes a fee credit', async () => {
       sink.use();
       const a = (await db.listScholarshipApplications({ callId: main.id, studentId: ids.student, limit: 1 }))[0];
       const k = await caseOf(a.id);
@@ -323,13 +323,11 @@ async function scholarshipsChecks({ check, root }) {
       const award = (await db.listScholarshipAwards({ applicationId: a.id, limit: 1 }))[0];
       assert.equal(award.status, 'active');
       assert.equal(award.amountSatang, 123457);
-      assert.equal(award.payout, 'fee_credit');
+      assert.equal(award.payout, 'outside');
       assert.equal(award.creditKey, `sch|${award.id}`);
-      assert.equal(award.creditStatus, 'applied');
-      assert.equal(sink.grants.length, 1);
-      assert.deepEqual({ ...sink.grants[0], by: 'x' }, { idemKey: `sch|${award.id}`, studentId: ids.student, termId: '2569-2', amountSatang: 123457, source: 'scholarship', sourceRef: award.id, by: 'x' });
+      assert.equal(award.creditStatus, null);
       await x.onDecided(await db.getCase(k.id));
-      assert.equal(sink.grants.length, 1);
+      assert.equal(sink.grants.length, 0);
       assert.equal((await db.getScholarshipApplication(a.id)).status, 'awarded');
     });
 
@@ -355,6 +353,12 @@ async function scholarshipsChecks({ check, root }) {
       assert.equal(after.status, 'awarded');
       assert.equal(after.award.amountSatang, 123457);
       assert.equal(after.award.creditStatus, 'applied');
+      const award = await db.getScholarshipAward(after.award.id);
+      assert.deepEqual([award.payout, award.creditKey, award.creditStatus], ['fee_credit', `sch|${award.id}`, 'applied']);
+      assert.equal(sink.grants.length, 1);
+      assert.deepEqual({ ...sink.grants[0], by: 'x' }, { idemKey: `sch|${award.id}`, studentId: ids.student, termId: '2569-2', amountSatang: 123457, source: 'scholarship', sourceRef: award.id, by: 'x' });
+      await x.onDecided(await caseOf(after.id));
+      assert.equal(sink.grants.length, 1);
       const notes = await x.noticesFor(await user('student'), new Date(Date.now() - 3600e3).toISOString());
       assert.ok(notes.some((n) => n.kind === 'scholarship_result'));
     });
@@ -382,6 +386,7 @@ async function scholarshipsChecks({ check, root }) {
       await score('rev1', b.id, 77);
       await decide('rev1', (await caseOf(b.id)).id);
       await decide('fin', (await caseOf(b.id)).id);
+      await x.callAction(await user('mgr'), c2.id, 'announce', { version: (await db.getScholarshipCall(c2.id)).version });
       const w2 = (await db.listScholarshipAwards({ applicationId: b.id, limit: 1 }))[0];
       assert.equal(w2.payout, 'fee_credit');
       const ended = (await x.withdrawAward(await user('fin'), w2.id, { version: w2.version, reason: 'left' }, { prove: w.prove })).award;

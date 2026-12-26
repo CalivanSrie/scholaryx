@@ -2,7 +2,7 @@ import { h, icon } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { api } from '../core/api.js';
 import { errorText } from '../core/errors.js';
-import { loadTerms, termPicker } from './academics-ui.js';
+import { loadTerms, termPicker, termsNote } from './academics-ui.js';
 import { toast } from '../core/toast.js';
 import { withProof } from '../components/proof-dialog.js';
 import { addImportButton } from '../components/import-panel.js';
@@ -70,19 +70,20 @@ export function setUpSettings() {
 export function setUpImports(manage) {
   return async (box) => {
     const place = (label) => (button) => box.append(h('div', { class: 'rg-card' }, h('h2', { class: 'section-title' }, label), button));
-    const { terms, currentTermId } = await loadTerms();
+    const { terms, currentTermId, failed } = await loadTerms();
     const term = termPicker('rg-i-term', terms, currentTermId);
     const exp = h('a', { class: 'btn btn--outline btn--sm', href: '#' }, icon('download'), h('span', {}, t('registration.imports.export')));
     exp.addEventListener('click', (event) => {
       if (!term.value.trim()) {
         event.preventDefault();
         term.focus();
+        toast(t('academics.terms.typeFirst'), { tone: 'error' });
         return;
       }
       exp.href = `/api/imports/registration-results/export?termId=${encodeURIComponent(term.value.trim())}`;
     });
     box.replaceChildren(...[manage ? h('p', { class: 'rg-note' }, t('registration.imports.intro')) : null,
-      h('div', { class: 'rg-card' }, h('h2', { class: 'section-title' }, t('registration.imports.results')), h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'rg-i-term' }, t('registration.term.label')), term), exp)].filter(Boolean));
+      h('div', { class: 'rg-card' }, h('h2', { class: 'section-title' }, t('registration.imports.results')), h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'rg-i-term' }, t('registration.term.label')), term, termsNote(failed)), exp)].filter(Boolean));
     if (!manage) return;
     await addImportButton({ type: 'registration-requests', place: place(t('registration.imports.requests')) });
     await addImportButton({ type: 'section-class-codes', place: place(t('registration.imports.classCodes')) });

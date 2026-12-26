@@ -37,13 +37,16 @@ function tagEnd(xml, from) {
   return -1;
 }
 
+const SPECIAL = [['<![CDATA[', ']]>'], ['<!--', '-->'], ['<?', '?>']];
+
 function* pieces(xml) {
   let pos = 0;
   while (pos < xml.length) {
     const lt = xml.indexOf('<', pos);
     if (lt !== pos) yield { text: decodeXml(xml.slice(pos, lt < 0 ? xml.length : lt)) };
     if (lt < 0) return;
-    const special = [['<![CDATA[', ']]>'], ['<!--', '-->'], ['<?', '?>']].find(([start]) => xml.startsWith(start, lt));
+    const mark = xml[lt + 1];
+    const special = mark === '!' || mark === '?' ? SPECIAL.find(([start]) => xml.startsWith(start, lt)) : null;
     if (special) {
       const end = xml.indexOf(special[1], lt + special[0].length);
       if (end < 0) throw new Broken('broken_xml');
@@ -51,7 +54,7 @@ function* pieces(xml) {
       pos = end + special[1].length;
       continue;
     }
-    if (xml[lt + 1] === '!') throw new Broken('active_content');
+    if (mark === '!') throw new Broken('active_content');
     const gt = tagEnd(xml, lt + 1);
     if (gt < 0) throw new Broken('broken_xml');
     const tag = xml.slice(lt + 1, gt);
@@ -62,8 +65,11 @@ function* pieces(xml) {
   }
 }
 
+const ATTRS = new Map(['Id', 'Type', 'Target', 'TargetMode', 'id', 'r', 't']
+  .map((name) => [name, new RegExp(`\\s(?:[\\w.-]+:)?${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`)]));
+
 function attr(tag, name) {
-  const m = new RegExp(`\\s(?:[\\w.-]+:)?${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
+  const m = ATTRS.get(name).exec(tag);
   return m ? decodeXml(m[1] ?? m[2]) : '';
 }
 
@@ -338,7 +344,7 @@ function sheetXml(rows, { typed = false } = {}) {
     const num = typed && y > 0 ? numberOf(v) : null;
     if (num) return `<c r="${columnName(x)}${y + 1}" s="${num.style}"><v>${num.text}</v></c>`;
     const text = shownText(v, typed);
-    const style = y === 0 ? 2 : RISKY.test(text) ? 1 : 0;
+    const style = y === 0 ? 2 : RISKY.test(text.replace(XML_BAD, '')) ? 1 : 0;
     return `<c r="${columnName(x)}${y + 1}" t="inlineStr" s="${style}"><is><t xml:space="preserve">${esc(text)}</t></is></c>`;
   }).join('')}</row>`).join('');
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="${NS}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${body}</sheetData></worksheet>`;

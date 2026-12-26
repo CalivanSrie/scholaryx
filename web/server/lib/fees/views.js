@@ -88,12 +88,23 @@ module.exports = function views(svc) {
     return { payload: promptpay.payload({ kind: pp.kind, id: pp.id, amountSatang }), name: pp.name, amountSatang };
   };
 
+  const refusalNote = async (user, p) => {
+    const c = p.caseId && !p.batchId && p.studentId === user.id && typeof db.getCase === 'function' ? await db.getCase(p.caseId) : null;
+    if (!c || c.subjectUserId !== user.id) return '';
+    const e = [...(c.history || [])].reverse().find((x) => x && x.action === 'reject');
+    return e && typeof e.note === 'string' ? e.note : '';
+  };
+
   svc.myInvoice = async (user, id) => {
     const invoice = await svc.ownInvoice(user, id);
     const [list, receipts] = await Promise.all([db.listFeePayments({ invoiceId: invoice.id, limit: 200 }), db.listFeeReceipts({ invoiceId: invoice.id, limit: 200 })]);
+    const notes = new Map();
+    for (const p of list) if (p.status === 'rejected' && p.reason === 'rejected') notes.set(p.id, await refusalNote(user, p));
     return {
       invoice: svc.pubInvoice(invoice), slipAmountSatang: svc.slipAmount(invoice), slips: svc.slipsOn(),
-      payments: list.map((p) => ({ id: p.id, amountSatang: p.amountSatang, paidOn: p.paidOn, channel: p.channel, status: p.status, version: p.version, mine: p.recordedBy === user.id })),
+      payments: list.map((p) => ({
+        id: p.id, amountSatang: p.amountSatang, paidOn: p.paidOn, channel: p.channel, status: p.status, version: p.version, mine: p.recordedBy === user.id, ...(notes.get(p.id) ? { note: notes.get(p.id) } : {}),
+      })),
       receipts: receipts.map((r) => svc.pubReceipt(r)), plan: svc.pubPlan(invoice.plan), promptPay: svc.promptPayFor(invoice),
     };
   };
@@ -304,13 +315,15 @@ module.exports = function views(svc) {
     let removed = 0;
     const dayAgo = svc.clock() - 864e5;
     const longAgo = new Date(svc.clock() - 90 * 864e5).toISOString();
+    const isOld = (payments, f) => {
+      const list = payments.filter((p) => p.slipFileId === f.id);
+      return list.length ? list.every((p) => p.status === 'rejected' && p.decidedAt && p.decidedAt < longAgo) : f.at < dayAgo;
+    };
     for (const owner of await svc.files.owners()) {
-      const used = new Map();
-      for (const p of await db.listFeePayments({ studentId: owner, slip: true, limit: 5000 })) used.set(p.slipFileId, [...(used.get(p.slipFileId) || []), p]);
+      const slips = () => db.listFeePayments({ studentId: owner, slip: true, limit: 5000 });
+      const payments = await slips();
       for (const f of await svc.files.list(owner)) {
-        const list = used.get(f.id);
-        const old = list ? list.every((p) => p.status === 'rejected' && p.decidedAt && p.decidedAt < longAgo) : f.at < dayAgo;
-        if (old && (await svc.files.remove(owner, f.id))) removed += 1;
+        if (isOld(payments, f) && (await svc.files.remove(owner, f.id, async () => !isOld(await slips(), f)))) removed += 1;
       }
     }
     return { removed };

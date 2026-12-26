@@ -1,7 +1,8 @@
 import { api, uploadFile } from '../core/api.js';
-import { h } from '../core/dom.js';
+import { h, redraw } from '../core/dom.js';
 import { t, pick, formatDate } from '../core/i18n.js';
 import { UPLOAD_RULES } from '../core/upload-rules.js';
+import { confirmBox } from '../components/confirm.js';
 import { applyError, statusText, when, panel, warn, hint, sizeText } from './apply-common.js';
 
 const THAI_PARTS = ['current.number', 'current.building', 'current.moo', 'current.soi', 'current.road', 'current.province', 'current.district', 'current.subdistrict'];
@@ -23,7 +24,7 @@ const ERROR_ID = 'ap-form-error';
 
 const idOf = (key) => `ap-f-${key.replace(/\./g, '-')}`;
 
-function fillSelect(sel, items, current, label = (x) => pick(x)) {
+function fillSelect(sel, items, current, label = (x) => pick(x.name || x)) {
   sel.replaceChildren(h('option', { value: '' }, t('apply.choose')), ...items.map((x) => h('option', { value: String(x.id !== undefined ? x.id : x.key) }, label(x))));
   sel.value = items.some((x) => String(x.id !== undefined ? x.id : x.key) === String(current ?? '')) ? String(current) : '';
 }
@@ -79,6 +80,7 @@ function detailsPart(data, locked, email = '') {
   ];
   const box = h('div', { class: 'ap-details' }, groups.map(([title, keys]) => h('fieldset', { class: 'ap-group' },
     h('legend', { class: 'ap-sub' }, t(title)),
+    keys.includes('name.th') ? h('p', { class: 'ap-hint' }, `${t('apply.nameEither')} ${t('apply.requiredMark')}`) : null,
     keys.filter((k) => byKey.has(k)).map((k) => wrap(byKey.get(k), control(byKey.get(k)))))));
 
   const country = inputs.get('current.country').els[0];
@@ -140,14 +142,14 @@ function detailsPart(data, locked, email = '') {
     }
     const names = [];
     for (const key of Object.keys(fields || {})) {
-      const hit = inputs.get(key);
-      if (hit) {
-        hit.els.forEach((el) => {
+      const either = key === 'name.en' && fields[key] === 'required';
+      for (const k of either ? ['name.th', 'name.en'] : [key]) {
+        for (const el of (inputs.get(k) || { els: [] }).els) {
           el.setAttribute('aria-invalid', 'true');
           el.setAttribute('aria-describedby', ERROR_ID);
-        });
+        }
       }
-      if (byKey.has(key)) names.push(pick(byKey.get(key).name));
+      if (byKey.has(key)) names.push(either ? t('apply.nameEither') : pick(byKey.get(key).name));
     }
     return names;
   }
@@ -171,36 +173,41 @@ function choicesPart(data, locked) {
     for (const sel of sels) if (sel.value && !out.includes(sel.value)) out.push(sel.value);
     return out;
   };
-  return { node, read };
+  const chosen = () => read().map((id) => name(programmes.find((p) => p.id === id) || {}));
+  return { node, read, chosen };
 }
 
 function documentsPart(data, { editable, onChange, onError }) {
   const docs = (data.round && data.round.documents) || [];
   const have = new Map(data.files.map((f) => [f.docKey, f]));
   const rule = UPLOAD_RULES.student;
-  return h('ul', { class: 'ap-docs' }, docs.map((d) => {
-    const got = have.get(d.key);
+  const list = h('ul', { class: 'ap-docs' });
+  const row = (d, got) => {
     const state = got ? t('apply.uploaded', { size: sizeText(got.size), date: formatDate(got.at, { withTime: true }) }) : t('apply.notUploaded');
-    const pickFile = h('input', { type: 'file', accept: rule.accept, class: 'ap-file', id: `ap-doc-${d.key}` });
+    const pickFile = h('input', { type: 'file', accept: rule.accept, class: 'ap-file', id: `ap-doc-${d.key}`, dataset: { focus: `ap-doc-${d.key}` } });
     const btn = h('label', { class: 'btn btn--outline btn--sm', for: pickFile.id }, got ? t('apply.replaceFile') : t('apply.chooseFile'));
+    const line = h('li', { class: 'ap-doc' },
+      h('span', { class: 'ap-strong' }, pick(d.name) || d.key, d.required ? ` ${t('apply.requiredMark')}` : ''),
+      h('span', { class: got ? 'ap-meta ap-ok' : 'ap-meta' }, state),
+      editable ? h('span', { class: 'ap-actions' }, pickFile, btn) : null);
     pickFile.addEventListener('change', async () => {
       const file = pickFile.files && pickFile.files[0];
       if (!file) return;
       btn.setAttribute('aria-busy', 'true');
       try {
-        await uploadFile(`/apply/applications/${data.application.id}/files?doc=${encodeURIComponent(d.key)}`, file, 'student');
-        await onChange();
+        const out = await uploadFile(`/apply/applications/${data.application.id}/files?doc=${encodeURIComponent(d.key)}`, file, 'student');
+        redraw(list, () => line.replaceWith(row(d, out.file)));
+        onChange();
       } catch (err) {
         onError(err);
         btn.removeAttribute('aria-busy');
         pickFile.value = '';
       }
     });
-    return h('li', { class: 'ap-doc' },
-      h('span', { class: 'ap-strong' }, pick(d.name) || d.key, d.required ? ` ${t('apply.requiredMark')}` : ''),
-      h('span', { class: got ? 'ap-meta ap-ok' : 'ap-meta' }, state),
-      editable ? h('span', { class: 'ap-actions' }, pickFile, btn) : null);
-  }));
+    return line;
+  };
+  list.append(...docs.map((d) => row(d, have.get(d.key))));
+  return list;
 }
 
 export function renderForm(data, { reload, email = '' }) {
@@ -232,12 +239,14 @@ export function renderForm(data, { reload, email = '' }) {
     panel(h('h2', { class: 'ap-sub' }, t('apply.detailsTitle')), data.detailsLocked && editable ? hint(t('apply.detailsLocked')) : hint(t('apply.detailsLead')), details.node),
     panel(h('h2', { class: 'ap-sub' }, t('apply.choicesTitle')), choices.node),
     panel(h('h2', { class: 'ap-sub' }, t('apply.documents')), hint(t('apply.documentsLead')),
-      documentsPart(data, { editable, onChange: reload, onError: (err) => fail(err) }))];
+      documentsPart(data, { editable, onChange: () => { error.hidden = true; }, onError: (err) => fail(err) }))];
 
   const payload = () => ({ version: a.version, programmeIds: choices.read(), ...(lockDetails ? {} : { details: details.read() }) });
   const save = async () => {
     try {
-      return await api(`/apply/applications/${a.id}`, { method: 'POST', redirectOn401: false, body: payload() });
+      const out = await api(`/apply/applications/${a.id}`, { method: 'POST', redirectOn401: false, body: payload() });
+      Object.assign(a, out.application);
+      return out;
     } catch (err) {
       const names = err && err.data && err.data.fields ? details.mark(err.data.fields) : [];
       fail(err, names.length ? t('apply.checkFields', { fields: names.join(', ') }) : '');
@@ -264,6 +273,8 @@ export function renderForm(data, { reload, email = '' }) {
         fail({ code: 'consent_needed' });
         return;
       }
+      const picked = choices.chosen();
+      if (picked.length && !(await confirmBox(t('apply.sendAsk', { programmes: picked.join(' · ') }), { title: t('apply.send'), confirmLabel: t('apply.send') }))) return;
       sendBtn.setAttribute('aria-busy', 'true');
       const saved = await save();
       if (!saved) {

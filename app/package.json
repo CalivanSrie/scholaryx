@@ -1,6 +1,6 @@
 {
   "name": "scholaryx-app",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Scholaryx mobile app. A Capacitor shell that displays the Scholaryx web pages; it has no screens of its own.",
   "engines": {
@@ -8,22 +8,28 @@
   },
   "scripts": {
     "sync": "cap sync",
+    "sync:android": "cap sync android",
+    "sync:ios": "cap sync ios",
     "android": "cap open android",
     "ios": "cap open ios",
-    "add:android": "cap add android",
-    "add:ios": "cap add ios",
-    "capacitor:copy:before": "node scripts/server-address.js",
+    "capacitor:copy:before": "node scripts/server-address.js && node scripts/identity.js",
+    "release:android": "node scripts/release-android.js",
     "release:check": "node scripts/release-check.js",
     "release": "node scripts/release-check.js && cap sync"
   },
   "dependencies": {
-    "@capacitor/android": "9.2.0",
-    "@capacitor/app-launcher": "9.0.2",
-    "@capacitor/core": "9.2.0",
-    "@capacitor/ios": "9.2.0"
+    "@capacitor/android": "9.2.1",
+    "@capacitor/app-launcher": "9.0.3",
+    "@capacitor/core": "9.2.1",
+    "@capacitor/filesystem": "9.0.0",
+    "@capacitor/ios": "9.2.1",
+    "@capacitor/share": "9.0.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "9.2.0"
+    "@capacitor/cli": "9.2.1"
+  },
+  "overrides": {
+    "plist": "6.0.2"
   },
   "author": "Natthaphak Phongsakhot (ArkadianHaus)",
   "license": "MIT"

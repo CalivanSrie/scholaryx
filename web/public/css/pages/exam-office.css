@@ -13,7 +13,11 @@
 .xo-list { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 0.25rem; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .xo-title { font-size: var(--fs-lg); margin: 0; overflow-wrap: anywhere; }
 .xo-rooms { display: grid; gap: 0.5rem; }
-.xo-room { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: 0.5rem; align-items: end; }
-.xo-blocking { color: var(--c-danger, #b42318); }
+.xo-room, .xo-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: 0.5rem; align-items: end; }
+.xo-room__assist { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.5rem; min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.xo-room__assist input { flex: none; width: 1.25rem; height: 1.25rem; }
+.xo-room + .xo-room { padding-top: 0.75rem; border-top: 1px solid var(--c-line); }
+.xo-rooms + .btn { justify-self: start; }
+.xo-blocking { color: var(--c-danger-text, #b42318); }
 .xo-table .xo-actions { flex-wrap: nowrap; }
 .xo-table .xo-actions .btn { white-space: nowrap; }

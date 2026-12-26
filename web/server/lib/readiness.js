@@ -14,6 +14,7 @@ const { keyFrom } = require('./backups/crypt');
 const DAY = 24 * 60 * 60 * 1000;
 const BACKUP_DAYS = 7;
 const MANY_ADMINS = 5;
+const ALL_USERS = 1000000;
 const HTTPS_SITE = { get: () => ({ site: { publicUrl: 'https://site.example' } }) };
 const PEOPLE_SQL = {
   demo: 'SELECT lower(student_id) AS login, password_hash FROM scx_users WHERE active AND lower(student_id) = ANY($1::text[])',
@@ -64,6 +65,23 @@ async function peopleFromPostgres(client) {
   }
 }
 
+async function peopleFromDb(db) {
+  const found = [];
+  for (const [login] of DEMO_LOGINS) {
+    const u = await db.findUserByLogin(login);
+    if (u && u.active !== false) found.push({ login: String(u.studentId || '').toLowerCase(), hash: u.passwordHash });
+  }
+  const admins = new Map();
+  for (const by of [{ role: 'admin' }, { roleId: 'admin' }]) {
+    for (const u of await db.listUsers({ ...by, active: true, limit: ALL_USERS })) admins.set(u.id, u);
+  }
+  const out = [];
+  for (const u of admins.values()) {
+    out.push({ id: u.id, secondStep: Boolean(u.twoFactor && u.twoFactor.enabled) || (await db.listPasskeys(u.id)).length > 0 });
+  }
+  return { demo: await withPublicPassword(found), admins: out };
+}
+
 function openTo(target, look) {
   try {
     return look(target, { deep: false });
@@ -74,82 +92,86 @@ function openTo(target, look) {
 
 function checkReadiness({ config, settings, env = process.env, paths, envFiles = [], people = null, peopleError = '', backups = [], lockedMode = '', now = Date.now(), look = ownerOnlyProblems }) {
   const items = [];
-  const add = (state, id, text, how = '') => items.push({ state, id, text, how });
+  const add = (state, id, code, data, text, how = '') => items.push({ state, id, code, data, text, how });
   const app = config.app || {};
   const database = config.database || {};
   const mine = settings.get();
   const project = path.resolve(config.root, '..');
   const https = String((mine.site || {}).publicUrl || '').startsWith('https://');
 
-  if (https) add('ok', 'https', `The site address is ${mine.site.publicUrl}.`);
-  else add('fix', 'https', 'There is no https address.', 'Put the site behind https and set SCX_PUBLIC_URL=https://… in .env (SECURITY.md, section 4).');
+  if (https) add('ok', 'https', 'https_ok', { url: mine.site.publicUrl }, `The site address is ${mine.site.publicUrl}.`);
+  else add('fix', 'https', 'https_missing', {}, 'There is no https address.', 'Put the site behind https and set SCX_PUBLIC_URL=https://… in .env (SECURITY.md, section 4).');
 
   const unsafe = liveProblems({ env, app, settings: HTTPS_SITE });
-  for (const line of unsafe.refuse) add('fix', 'settings', line);
-  for (const line of unsafe.warn) add('warn', 'settings', line);
-  if (!unsafe.refuse.length && !unsafe.warn.length) add('ok', 'settings', 'No setting is on that is only for automated checks, and the proxy setting fits the address the server listens on.');
-  if (!(app.server || {}).trustProxy) add('confirm', 'proxy', 'SCX_TRUST_PROXY is empty: right only when visitors reach Scholaryx with no proxy or tunnel in front.', 'Behind Cloudflare Tunnel set cloudflare, behind your own proxy true.');
+  const named = (line) => ({ name: (/^SCX_[A-Z0-9_]+/.exec(line) || ['SCX_…'])[0] });
+  for (const line of unsafe.refuse) add('fix', 'settings', 'settings_unsafe', named(line), line);
+  for (const line of unsafe.warn) add('warn', 'settings', 'settings_odd', named(line), line);
+  if (!unsafe.refuse.length && !unsafe.warn.length) add('ok', 'settings', 'settings_ok', {}, 'No setting is on that is only for automated checks, and the proxy setting fits the address the server listens on.');
+  if (!(app.server || {}).trustProxy) add('confirm', 'proxy', 'proxy_empty', {}, 'SCX_TRUST_PROXY is empty: right only when visitors reach Scholaryx with no proxy or tunnel in front.', 'Behind Cloudflare Tunnel set cloudflare, behind your own proxy true.');
 
-  if (database.adapter === 'json') add('fix', 'database', 'The json database is for trying Scholaryx out only.', 'Use PostgreSQL: docs/SETUP.md, step 3.');
+  if (database.adapter === 'json') add('fix', 'database', 'database_json', {}, 'The json database is for trying Scholaryx out only.', 'Use PostgreSQL: docs/SETUP.md, step 3.');
   else if (database.adapter === 'postgres') {
     const pg = database.postgres || {};
     const t = dbTransport(env.SCX_DB_URL || pg.connectionString, pg);
-    if (!t.local && t.plain) add('fix', 'database', 'The database is on another computer and the connection is not encrypted.', 'Set SCX_DB_SSL=on.');
-    else if (!t.local && t.unverified) add('warn', 'database', 'The certificate of the database is not checked (SCX_DB_SSL=on-noverify).', 'Set SCX_DB_SSL=on once the certificate is in place.');
-    else add('ok', 'database', 'PostgreSQL is used, on this computer or over an encrypted connection.');
-  } else add('confirm', 'database', 'Your own database adapter is used.', 'Check yourself that its connection is encrypted and that the automated checks pass with it.');
+    if (!t.local && t.plain) add('fix', 'database', 'database_plain', {}, 'The database is on another computer and the connection is not encrypted.', 'Set SCX_DB_SSL=on.');
+    else if (!t.local && t.unverified) add('warn', 'database', 'database_unverified', {}, 'The certificate of the database is not checked (SCX_DB_SSL=on-noverify).', 'Set SCX_DB_SSL=on once the certificate is in place.');
+    else add('ok', 'database', 'database_ok', {}, 'PostgreSQL is used, on this computer or over an encrypted connection.');
+  } else add('confirm', 'database', 'database_own', {}, 'Your own database adapter is used.', 'Check yourself that its connection is encrypted and that the automated checks pass with it.');
 
-  if (!people) add('confirm', 'accounts', `The accounts could not be looked at${peopleError ? ` (${peopleError})` : ''}.`, 'Check yourself that no demo account is left and that every admin uses two-step sign-in.');
+  if (!people) add('confirm', 'accounts', 'accounts_unread', {}, `The accounts could not be looked at${peopleError ? ` (${peopleError})` : ''}.`, 'Check yourself that no demo account is left and that every admin uses two-step sign-in.');
   else {
-    if (people.demo.length) add('fix', 'demo-accounts', `Demo accounts with public passwords are on: ${people.demo.join(', ')}.`, 'Delete them in Admin → Users.');
-    else add('ok', 'demo-accounts', 'No demo account with a public password is on.');
+    if (people.demo.length) add('fix', 'demo-accounts', 'demo_on', { n: people.demo.length }, `Demo accounts with public passwords are on: ${people.demo.join(', ')}.`, 'Delete them in Admin → Users.');
+    else add('ok', 'demo-accounts', 'demo_none', {}, 'No demo account with a public password is on.');
     const without = people.admins.filter((a) => !a.secondStep).length;
-    if (!people.admins.length) add('fix', 'admins', 'There is no admin account.', 'Run npm run create-admin.');
-    else if (without) add('warn', 'admins', `${without} of ${people.admins.length} admin account(s) have not set up two-step sign-in or a passkey yet.`, 'Whoever knows the password could set it up first: have them sign in now, or turn the account off.');
-    else if (people.admins.length > MANY_ADMINS) add('warn', 'admins', `There are ${people.admins.length} admin accounts.`, 'Give admin rights to as few people as possible.');
-    else add('ok', 'admins', `${people.admins.length} admin account(s), each with a second step.`);
+    const total = people.admins.length;
+    if (!total) add('fix', 'admins', 'admins_none', {}, 'There is no admin account.', 'Run npm run create-admin.');
+    else if (without) add('warn', 'admins', 'admins_no_second', { n: without, total }, `${without} of ${total} admin account(s) have not set up two-step sign-in or a passkey yet.`, 'Whoever knows the password could set it up first: have them sign in now, or turn the account off.');
+    else if (total > MANY_ADMINS) add('warn', 'admins', 'admins_many', { n: total }, `There are ${total} admin accounts.`, 'Give admin rights to as few people as possible.');
+    else add('ok', 'admins', 'admins_ok', { n: total }, `${total} admin account(s), each with a second step.`);
   }
 
   for (const file of envFiles) {
-    if (openTo(file, look).length) add('fix', 'env-file', `${file} can be read by other accounts of this computer; it may hold passwords.`, process.platform === 'win32' ? 'Close it with icacls (SECURITY.md, section 5).' : `Run: chmod 600 ${file}`);
-    else add('ok', 'env-file', `${file} is readable by this account only.`);
+    const data = { file: path.relative(project, file).split(path.sep).join('/') };
+    if (openTo(file, look).length) add('fix', 'env-file', 'env_open', data, `${file} can be read by other accounts of this computer; it may hold passwords.`, process.platform === 'win32' ? 'Close it with icacls (SECURITY.md, section 5).' : `Run: chmod 600 ${file}`);
+    else add('ok', 'env-file', 'env_ok', data, `${file} is readable by this account only.`);
   }
-  if (inside(project, paths.privateDir)) add('fix', 'private-folder', `The private folder is inside the project folder (${paths.privateDir}): deleting or replacing the project would take the keys with it.`, 'Stop the server, move it out and set SCX_PRIVATE_DIR.');
-  else add('ok', 'private-folder', 'The private folder is outside the project folder.');
-  for (const [id, dir] of [['private-rights', paths.privateDir], ['upload-rights', paths.uploads]]) {
-    if (!fs.existsSync(dir)) add('confirm', id, `${dir} does not exist yet.`, 'Start the server once with the live settings, then run this again.');
-    else if (openTo(dir, look).length) add('fix', id, `${dir} is open to other accounts of this computer.`, 'Start the server under its own account: it closes the folder, or says why it cannot ([private] in the log).');
-    else add('ok', id, `${dir} is readable by this account only.`);
+  if (inside(project, paths.privateDir)) add('fix', 'private-folder', 'private_inside', {}, `The private folder is inside the project folder (${paths.privateDir}): deleting or replacing the project would take the keys with it.`, 'Stop the server, move it out and set SCX_PRIVATE_DIR.');
+  else add('ok', 'private-folder', 'private_outside', {}, 'The private folder is outside the project folder.');
+  for (const [id, name, dir] of [['private-rights', 'private', paths.privateDir], ['upload-rights', 'uploads', paths.uploads]]) {
+    if (!fs.existsSync(dir)) add('confirm', id, `${name}_missing`, {}, `${dir} does not exist yet.`, 'Start the server once with the live settings, then run this again.');
+    else if (openTo(dir, look).length) add('fix', id, `${name}_open`, {}, `${dir} is open to other accounts of this computer.`, 'Start the server under its own account: it closes the folder, or says why it cannot ([private] in the log).');
+    else add('ok', id, `${name}_closed`, {}, `${dir} is readable by this account only.`);
   }
 
   const key = keyFrom(env.SCX_BACKUP_KEY).state;
-  if (key === 'ok') add('ok', 'backup-key', 'Backups are encrypted.');
-  else add('fix', 'backup-key', key === 'invalid' ? 'SCX_BACKUP_KEY is not a 32-byte key, so no backup is made.' : 'Backups are not encrypted.', 'Set SCX_BACKUP_KEY (.env.example shows how to make one) and keep a copy apart from the backups.');
+  if (key === 'ok') add('ok', 'backup-key', 'backup_key_ok', {}, 'Backups are encrypted.');
+  else add('fix', 'backup-key', key === 'invalid' ? 'backup_key_invalid' : 'backup_key_missing', {}, key === 'invalid' ? 'SCX_BACKUP_KEY is not a 32-byte key, so no backup is made.' : 'Backups are not encrypted.', 'Set SCX_BACKUP_KEY (.env.example shows how to make one) and keep a copy apart from the backups.');
   const good = backups.filter((r) => r.ok && !r.removedAt);
   const newest = good.map((r) => Date.parse(r.finishedAt || r.startedAt)).filter(Number.isFinite).sort((a, b) => b - a)[0];
-  if (!newest) add('fix', 'backup', 'There is no finished backup.', 'Turn on the schedule on the Backups page, or run npm run db:backup.');
-  else if (now - newest > BACKUP_DAYS * DAY) add('warn', 'backup', `The newest backup is ${Math.floor((now - newest) / DAY)} days old.`, 'Check the schedule on the Backups page.');
-  else add('ok', 'backup', 'There is a recent backup of the database.');
-  if (good.some((r) => r.test && r.test.ok)) add('ok', 'backup-test', 'A backup has passed a test restore.');
-  else add('warn', 'backup-test', 'No backup has passed a test restore.', 'Press Test restore on the Backups page.');
+  const days = Math.floor((now - newest) / DAY);
+  if (!newest) add('fix', 'backup', 'backup_none', {}, 'There is no finished backup.', 'Turn on the schedule on the Backups page, or run npm run db:backup.');
+  else if (now - newest > BACKUP_DAYS * DAY) add('warn', 'backup', 'backup_old', { n: days }, `The newest backup is ${days} days old.`, 'Check the schedule on the Backups page.');
+  else add('ok', 'backup', 'backup_ok', {}, 'There is a recent backup of the database.');
+  if (good.some((r) => r.test && r.test.ok)) add('ok', 'backup-test', 'backup_test_ok', {}, 'A backup has passed a test restore.');
+  else add('warn', 'backup-test', 'backup_test_none', {}, 'No backup has passed a test restore.', 'Press Test restore on the Backups page.');
 
   const network = mine.network || {};
-  if (network.adminOnlyFromAllowlist === true) add('ok', 'network', 'The back office opens only from the listed networks.');
-  else add('warn', 'network', 'The back office opens from any network.', 'Admin → Security → Networks and limits.');
-  if (env.SCX_SMTP_URL && env.SCX_MAIL_FROM) add('ok', 'email', 'Email is set up.');
-  else add('warn', 'email', 'Email is not set up, so invitations, "forgot password" and security notices reach nobody.', 'Set SCX_SMTP_URL and SCX_MAIL_FROM.');
-  if (lockedMode === 'real') add('ok', 'site-mode', 'The site mode is fixed to the real data.');
-  else add('fix', 'site-mode', lockedMode === 'demo' ? 'The site is fixed to the demo data.' : 'An admin could switch the live site to the demo data.', 'Set SCX_SITE_MODE_LOCK=real.');
+  if (network.adminOnlyFromAllowlist === true) add('ok', 'network', 'network_ok', {}, 'The back office opens only from the listed networks.');
+  else add('warn', 'network', 'network_open', {}, 'The back office opens from any network.', 'Admin → Security → Networks and limits.');
+  if (env.SCX_SMTP_URL && env.SCX_MAIL_FROM) add('ok', 'email', 'email_ok', {}, 'Email is set up.');
+  else add('warn', 'email', 'email_off', {}, 'Email is not set up, so invitations, "forgot password" and security notices reach nobody.', 'Set SCX_SMTP_URL and SCX_MAIL_FROM.');
+  if (lockedMode === 'real') add('ok', 'site-mode', 'mode_ok', {}, 'The site mode is fixed to the real data.');
+  else add('fix', 'site-mode', lockedMode === 'demo' ? 'mode_demo' : 'mode_open', {}, lockedMode === 'demo' ? 'The site is fixed to the demo data.' : 'An admin could switch the live site to the demo data.', 'Set SCX_SITE_MODE_LOCK=real.');
   const sso = (mine.auth || {}).sso || {};
-  if (sso.enabled && !(Array.isArray(sso.allowedDomains) && sso.allowedDomains.length)) add('warn', 'sso', 'University-account sign-in accepts any email domain.', 'Fill in "Only accept emails from" in Admin → Security.');
+  if (sso.enabled && !(Array.isArray(sso.allowedDomains) && sso.allowedDomains.length)) add('warn', 'sso', 'sso_any_domain', {}, 'University-account sign-in accepts any email domain.', 'Fill in "Only accept emails from" in Admin → Security.');
 
-  add('confirm', 'folders', 'The uploads, forms, site pages and private folder are copied with every database backup, to another computer.', 'docs/UPDATING.md');
-  add('confirm', 'key-copy', 'A copy of the private secrets.env, SCX_BACKUP_KEY and SCX_ADMISSIONS_KEY is kept apart from the backups.');
-  add('confirm', 'disk', 'The disk that holds the data is encrypted. Assignment hand-ins, problem-report photos and thesis files stored by version 1.0.0 are not encrypted until npm run uploads:organize has run once.', 'docs/UPDATING.md');
-  add('confirm', 'history', 'The change history is also sent to another computer.', 'SECURITY.md, section 11');
-  add('confirm', 'updates', 'Someone is responsible for installing updates soon after they come out.');
-  add('confirm', 'outside-test', 'Someone outside the team has tested the installation.');
+  add('confirm', 'folders', 'folders', {}, 'The uploads, forms, site pages and private folder are copied with every database backup, to another computer.', 'docs/UPDATING.md');
+  add('confirm', 'key-copy', 'key_copy', {}, 'A copy of the private secrets.env, SCX_BACKUP_KEY and SCX_ADMISSIONS_KEY is kept apart from the backups.');
+  add('confirm', 'disk', 'disk', {}, 'The disk that holds the data is encrypted. Assignment hand-ins, problem-report photos and thesis files stored by version 1.0.0 are not encrypted until npm run uploads:organize has run once.', 'docs/UPDATING.md');
+  add('confirm', 'history', 'history', {}, 'The change history is also sent to another computer.', 'SECURITY.md, section 11');
+  add('confirm', 'updates', 'updates', {}, 'Someone is responsible for installing updates soon after they come out.');
+  add('confirm', 'outside-test', 'outside_test', {}, 'Someone outside the team has tested the installation.');
   return items;
 }
 
-module.exports = { checkReadiness, peopleFromJson, peopleFromPostgres, BACKUP_DAYS, MANY_ADMINS };
+module.exports = { checkReadiness, peopleFromJson, peopleFromPostgres, peopleFromDb, BACKUP_DAYS, MANY_ADMINS };

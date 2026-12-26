@@ -4,6 +4,8 @@ import { errorText } from '../core/errors.js';
 import { toast } from '../core/toast.js';
 import { api } from '../core/api.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { confirmBox } from '../components/confirm.js';
+import { detailOf, usesText } from './section-uses.js';
 
 export const PAGE = 25;
 
@@ -18,7 +20,13 @@ const ERRORS = {
   sign_in_again: 'proof.signInAgain',
 };
 
-export const errorFor = (err) => (err && ERRORS[err.code] ? t(ERRORS[err.code]) : errorText(err));
+const IN_USE = { section_in_use: 'academics.error.sectionInUse', term_in_use: 'academics.error.termHasData' };
+
+export function errorFor(err) {
+  const uses = err && IN_USE[err.code] ? usesText((detailOf(err) || {}).uses) : '';
+  if (uses) return t(IN_USE[err.code], { list: uses });
+  return err && ERRORS[err.code] ? t(ERRORS[err.code]) : errorText(err);
+}
 
 export function fieldText(code) {
   const [base, detail = ''] = String(code || '').split(':');
@@ -32,6 +40,25 @@ export function setOverview(data) {
   state.overview = data;
   state.units = data.units || [];
   state.unitById = new Map(state.units.map((u) => [u.id, u]));
+}
+
+export const termClosed = (termId) => Boolean(state.overview) && (state.overview.terms || []).some((x) => x.id === termId && x.status === 'closed');
+
+export const closedNote = () => h('p', { class: 'ac-term-note', role: 'note' }, t('academics.termClosedNote'));
+
+export async function saveAfterAsking(send, code, ask) {
+  let extra = {};
+  for (;;) {
+    try {
+      return await send(extra);
+    } catch (err) {
+      const found = err && err.code === code ? detailOf(err) : null;
+      if (!found) throw err;
+      const { message, confirmLabel, answer } = ask(found);
+      if (!(await confirmBox(message, { confirmLabel }))) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+      extra = answer;
+    }
+  }
 }
 
 export const unitName = (id) => {
@@ -186,10 +213,10 @@ export function pager({ offset, more, count, onPage }) {
 
 export const termLabel = (term) => (term ? pick(term.name) || term.id : '');
 
-export function termOptions(terms, selected, { any = false } = {}) {
+export function termOptions(terms, selected, { any = false, plain = false } = {}) {
   return [
     any ? h('option', { value: '', selected: !selected }, t('academics.allTerms')) : null,
-    ...[...terms].reverse().map((term) => h('option', { value: term.id, selected: term.id === selected }, `${termLabel(term)} (${term.id})`)),
+    ...[...terms].reverse().map((term) => h('option', { value: term.id, selected: term.id === selected }, plain ? termLabel(term) : `${termLabel(term)} (${term.id})`)),
   ];
 }
 
@@ -201,11 +228,13 @@ export function loadTerms() {
       .then((data) => ({ terms: data.terms || [], currentTermId: data.currentTermId || '' }))
       .catch(() => {
         termsLoad = null;
-        return { terms: [], currentTermId: '' };
+        return { terms: [], currentTermId: '', failed: true };
       });
   }
   return termsLoad;
 }
+
+export const termsNote = (failed) => (failed ? h('p', { class: 'field__hint', role: 'status' }, t('academics.terms.notLoaded')) : null);
 
 export function termPicker(id, terms, selected = '', { any = false } = {}) {
   const list = terms || [];

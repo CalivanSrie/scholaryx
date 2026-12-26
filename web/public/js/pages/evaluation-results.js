@@ -4,7 +4,7 @@ import { t, pick, hasText } from '../core/i18n.js';
 import { formatDateTime } from '../core/format.js';
 import { errorText } from '../core/errors.js';
 import { table, field, say } from './office-tabs.js';
-import { loadTerms, termPicker } from './academics-ui.js';
+import { loadTerms, termPicker, termsNote } from './academics-ui.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export const enc = encodeURIComponent;
@@ -132,7 +132,7 @@ export async function officeResultsView(box, prefix, state = { offset: 0 }) {
   if (state.termId) qs.set('termId', state.termId);
   if (state.courseCode) qs.set('courseCode', state.courseCode);
   const data = await api(`/evaluation/results?${qs}`);
-  const { terms } = await loadTerms();
+  const { terms, failed } = await loadTerms();
   const term = termPicker('evo-term', terms, state.termId || '', { any: true });
   const course = h('input', { type: 'text', value: state.courseCode || '', maxlength: '20' });
   const go = btn(prefix, t('evaluation.filter'), () => officeResultsView(box, prefix, { termId: term.value.trim(), courseCode: course.value.trim(), offset: 0 }));
@@ -146,6 +146,7 @@ export async function officeResultsView(box, prefix, state = { offset: 0 }) {
   const c = data.combined;
   box.replaceChildren(
     h('div', { class: `${prefix}-bar` }, field(t('evaluation.term'), term), field(t('evaluation.col.course'), course), go),
+    termsNote(failed) || '',
     h('p', { class: `${prefix}-hint` }, t('evaluation.releasedOnly')),
     c.sections ? h('p', { class: 'evl-note' }, t('evaluation.combinedText', { sections: String(c.sections), n: String(c.n), mean: mean(c.mean) })) : '',
     rows.length ? table(prefix, [t('evaluation.col.course'), t('evaluation.term'), t('evaluation.col.responses'), t('evaluation.col.mean'), ''], rows) : h('p', { class: `${prefix}-message` }, t('evaluation.noneReleased')),

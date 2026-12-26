@@ -20,4 +20,11 @@ function createKeyedLock() {
   };
 }
 
-module.exports = { createKeyedLock };
+function holdOwnFiles(svc, names) {
+  for (const name of names) {
+    const run = svc[name];
+    svc[name] = async (user, ...given) => (svc.files && user ? svc.files.hold(user.id, () => run(user, ...given)) : run(user, ...given));
+  }
+}
+
+module.exports = { createKeyedLock, holdOwnFiles };

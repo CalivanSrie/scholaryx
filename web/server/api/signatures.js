@@ -21,6 +21,7 @@ const { newSigner, latestPerTeacher, MAX_SIGNERS, MAX_ENTRIES } = require('../li
 const { searchTeachers, listTeachers } = require('../lib/teaching');
 const { createRateLimiter } = require('../lib/rate-limit');
 const tt = require('../lib/timetable');
+const { negotiate } = require('../lib/languages');
 const { createProof } = require('../lib/proof');
 const approvals = require('../lib/approvals');
 const { facultyNames } = require('../lib/org');
@@ -65,8 +66,8 @@ function register(route, ctx) {
   }
 
   /** Who this student can ask, from the timetable: advisor and the teachers of their sections. */
-  async function optionsFor(student) {
-    const rel = await tt.relationsOf(db, settings, student);
+  async function optionsFor(student, lang) {
+    const rel = await tt.relationsOf(db, settings, student, lang);
     const ids = new Set([rel.advisorId, ...rel.sections.flatMap((s) => s.teacherIds)].filter(Boolean));
     const people = new Map();
     for (const id of ids) {
@@ -139,18 +140,20 @@ function register(route, ctx) {
   // ---------- Who can be asked ----------
 
   // A student: their advisor and the teachers of their sections this term.
-  route('GET', '/api/me/signer-options', async ({ user }) => {
+  const localized = (req, user, list) => tt.localizeSigners(db, list, negotiate(req, settings, user), settings, access.tree());
+
+  route('GET', '/api/me/signer-options', async ({ req, user }) => {
     need();
     access.require(user, 'requests.own');
-    return optionsFor(user);
+    return optionsFor(user, negotiate(req, settings, user));
   }, { feature: 'signatures' });
 
   // Staff: the same for the request's student.
-  route('GET', '/api/staff/requests/:id/signer-options', async ({ user, params }) => {
+  route('GET', '/api/staff/requests/:id/signer-options', async ({ req, user, params }) => {
     need();
     const r = await db.getRequestById(params.id);
     access.requireRequest(user, r, { act: true });
-    return optionsFor(await studentOf(r));
+    return optionsFor(await studentOf(r), negotiate(req, settings, user));
   }, { feature: 'signatures' });
 
   // Staff only: find any teacher (to ask with a reason). Searches name, faculty, department and
@@ -245,10 +248,10 @@ function register(route, ctx) {
     access.require(user, 'sign.requests');
   };
 
-  route('GET', '/api/teacher/requests', async ({ user, query }) => {
+  route('GET', '/api/teacher/requests', async ({ req, user, query }) => {
     mustSign(user);
     const state = str(query.get('state'), 10);
-    const all = await teacherView(user, await db.listRequestsForSigner(user.id));
+    const all = await localized(req, user, await teacherView(user, await db.listRequestsForSigner(user.id)));
     // A request that was cancelled no longer waits for anyone.
     const waiting = (r) => Boolean(r.mine && r.mine.status === 'waiting' && !CLOSED.has(r.status));
     const counts = { waiting: 0, done: 0 };
@@ -257,11 +260,11 @@ function register(route, ctx) {
     return { requests: list, counts };
   }, { feature: 'signatures' });
 
-  route('GET', '/api/teacher/requests/:id', async ({ user, params }) => {
+  route('GET', '/api/teacher/requests/:id', async ({ req, user, params }) => {
     mustSign(user);
     const r = await db.getRequestById(params.id);
     if (!access.isSignerOf(user, r)) throw new HttpError(404, 'not_found'); // other teachers: as if it did not exist
-    return { request: (await teacherView(user, [r]))[0] };
+    return { request: (await localized(req, user, await teacherView(user, [r])))[0] };
   }, { feature: 'signatures' });
 
   route('POST', '/api/teacher/requests/:id/sign', async ({ req, user, params, body }) => {

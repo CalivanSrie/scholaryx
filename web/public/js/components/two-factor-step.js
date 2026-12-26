@@ -44,7 +44,7 @@ export function showCodeStep(form, { onDone, demoPass = false }) {
       await api('/auth/2fa', { method: 'POST', body: { code }, redirectOn401: false });
       onDone();
     } catch (err) {
-      error.textContent = err.code === 'too_many_attempts' ? attemptsText(err) : ERRORS[err.code] ? t(ERRORS[err.code]) : errorText(err);
+      error.textContent = err.code === 'too_many_attempts' ? attemptsText(err) : demoPass && err.code === 'wrong_code' ? t('twofactor.error.wrongDemo') : ERRORS[err.code] ? t(ERRORS[err.code]) : errorText(err);
       error.hidden = false;
       input.select();
       if (err.code === 'two_factor_expired') submit.disabled = true;

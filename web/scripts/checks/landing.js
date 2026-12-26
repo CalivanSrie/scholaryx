@@ -174,9 +174,10 @@ async function landingChecks({ check, call, upload, signIn, signOut, files, site
     assert.deepEqual(r.data.buttons.map((b) => b.key), ['news']);
     assert.deepEqual(r.data.social, [{ key: 'facebook', url: 'https://www.facebook.com/university' }]);
     assert.equal(r.data.hero.title.en, 'Welcome');
-    assert.equal(r.data.footer.copyright.th, 'bสงวนลิขสิทธิ์/b', 'angle brackets are removed');
+    assert.equal(r.data.footer.copyright.th, '<b>สงวนลิขสิทธิ์</b>', 'what was typed is kept');
     const history = await call('GET', '/api/admin/audit');
     assert.ok(history.data.entries.some((e) => e.action === 'landing_saved'));
+    assert.match((await call('GET', '/')).data, /&lt;b&gt;สงวนลิขสิทธิ์&lt;\/b&gt;/, 'and shown as words, not as markup');
   });
 
   await check('front page: banner must be a landscape WebP; replacing removes the old file', async () => {

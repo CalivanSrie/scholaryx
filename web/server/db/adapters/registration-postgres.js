@@ -69,10 +69,11 @@ module.exports = function registrationPostgres({ rows, one, inTransaction, Confl
     return new Map(found.map((s) => [s.id, s]));
   }
 
-  async function taken(q, sectionId, { exceptUserId = null, exceptRequestId = null } = {}) {
+  async function taken(q, sectionId, { exceptUserId = null, exceptRequestId = null, exceptOwnHolds = false } = {}) {
     const [r] = await q(`SELECT
       (SELECT count(*)::int FROM scx_enrollments WHERE section_id = $1 AND status = ANY($2::text[]) AND ($3::text IS NULL OR user_id <> $3)) +
-      (SELECT count(*)::int FROM scx_seat_holds WHERE section_id = $1 AND ($4::text IS NULL OR request_id <> $4)) AS n`, [sectionId, COUNTED, exceptUserId, exceptRequestId]);
+      (SELECT count(*)::int FROM scx_seat_holds WHERE section_id = $1 AND ($4::text IS NULL OR request_id <> $4) AND ($5::text IS NULL OR user_id <> $5)) AS n`,
+    [sectionId, COUNTED, exceptUserId, exceptRequestId, exceptOwnHolds ? exceptUserId : null]);
     return Number(r.n) || 0;
   }
 
@@ -117,7 +118,7 @@ module.exports = function registrationPostgres({ rows, one, inTransaction, Confl
       }
     },
 
-    async holdSeats({ requestId, userId, sectionIds }) {
+    async holdSeats({ requestId, userId, sectionIds, waiting = false }) {
       const out = [];
       await inTransaction(async (q) => {
         const sections = await lockSections(q, sectionIds || []);
@@ -130,6 +131,11 @@ module.exports = function registrationPostgres({ rows, one, inTransaction, Confl
           const [mine] = await q('SELECT request_id FROM scx_seat_holds WHERE section_id = $1 AND user_id = $2', [sectionId, userId]);
           if (mine) {
             out.push({ sectionId, ok: mine.request_id === requestId, full: false });
+            continue;
+          }
+          const [current] = await q('SELECT status FROM scx_enrollments WHERE section_id = $1 AND user_id = $2', [sectionId, userId]);
+          if (current ? COUNTED.includes(current.status) || (waiting && current.status !== 'waitlisted') : waiting) {
+            out.push({ sectionId, ok: false, full: false });
             continue;
           }
           const full = s.seats !== null && s.seats !== undefined && (await taken(q, sectionId, { exceptUserId: userId })) >= Number(s.seats);
@@ -199,7 +205,7 @@ module.exports = function registrationPostgres({ rows, one, inTransaction, Confl
               results.push({ itemId: item.itemId, result: 'refused', code: 'already_enrolled' });
               continue;
             }
-            const full = s.seats !== null && s.seats !== undefined && (await taken(q, s.id, { exceptUserId: userId, exceptRequestId: requestId })) >= Number(s.seats);
+            const full = s.seats !== null && s.seats !== undefined && (await taken(q, s.id, { exceptUserId: userId, exceptRequestId: requestId, exceptOwnHolds: true })) >= Number(s.seats);
             if (full) {
               if (history.waitlist === true) {
                 if (from !== 'waitlisted' && Number.isInteger(history.waitlistMax)
@@ -217,6 +223,7 @@ module.exports = function registrationPostgres({ rows, one, inTransaction, Confl
             }
             const to = item.action === 'add' ? 'enrolled' : 'audit';
             await put(s, userId, to);
+            await q('DELETE FROM scx_seat_holds WHERE section_id = $1 AND user_id = $2', [s.id, userId]);
             row(item.action === 'add' && base.source === 'waitlist' ? 'promoted' : item.action, to);
             results.push({ itemId: item.itemId, result: 'applied', code: null });
           } else if (item.action === 'drop' || item.action === 'withdraw') {

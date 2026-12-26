@@ -34,7 +34,7 @@ export function watchIdle(idleMinutes) {
   setInterval(() => {
     const left = idle - (Date.now() - lastContact);
     if (left <= 0) {
-      location.replace('/login?reason=idle');
+      import('./session-end.js').then((m) => m.signInAgain({ code: 'idle_timeout' }, { unattended: true }));
       return;
     }
     if (left > WARN_BEFORE) return;
@@ -52,6 +52,9 @@ export function watchIdle(idleMinutes) {
     dialog.tick(left);
   }, 1000);
 }
+
+let released = false;
+export const letGo = () => { released = true; };
 
 function warn(onStay) {
   const left = h('strong', {}, '');
@@ -115,6 +118,7 @@ export function guardUnsaved(root = document) {
     sending.clear();
   });
   window.addEventListener('beforeunload', (e) => {
+    if (released) return;
     for (const form of dirty) if (!form.isConnected) dirty.delete(form);
     if (!dirty.size) return;
     e.preventDefault();

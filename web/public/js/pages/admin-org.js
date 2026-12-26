@@ -6,6 +6,7 @@ import { errorText } from '../core/errors.js';
 import { confirmBox } from '../components/confirm.js';
 import { withProof, ROLE_CHANGE } from '../components/proof-dialog.js';
 import { grantMessage } from '../components/grant-note.js';
+import { sayGrant } from './grant-said.js';
 import { loadOrg, unitName, unitTree, flatUnits, unitOption } from './admin-org-data.js';
 import { addImportButton } from '../components/import-panel.js';
 
@@ -29,9 +30,10 @@ export async function setUpOrg({ onChange } = {}) {
     $('#org').remove();
     return;
   }
+  state.viewOnly = Boolean(me.demoReadOnly);
   await render(false);
   $('#org').hidden = false;
-  addImportButton({ type: 'org-units', place: (b) => $('#org-tree').before(b), onDone: () => render().then(() => state.onChange()) });
+  if (!state.viewOnly) addImportButton({ type: 'org-units', place: (b) => $('#org-tree').before(b), onDone: () => render().then(() => state.onChange()) });
 }
 
 async function render(force = true) {
@@ -52,22 +54,24 @@ function row(u) {
   const edit = h('button', { type: 'button', class: 'btn btn--soft btn--sm' }, icon('pen'), h('span', {}, t('admin.org.edit')));
   edit.addEventListener('click', () => openEditor({ unit: u }));
   actions.push(edit);
-  if (CHILD[u.kind] && u.active !== false) {
+  if (CHILD[u.kind] && u.active !== false && !state.viewOnly) {
     const add = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t(`admin.org.add.${CHILD[u.kind]}`));
     add.addEventListener('click', () => openEditor({ parent: u }));
     actions.push(add);
   }
-  if (u.parentId) {
+  if (u.parentId && !state.viewOnly) {
     const remove = h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm' }, t('admin.org.delete'));
     remove.addEventListener('click', () => removeUnit(u, remove));
     actions.push(remove);
   }
+  const kindLabel = u.kind === 'faculty' && u.subtype && u.subtype !== 'faculty' ? t(`admin.org.subtype.${u.subtype}`) : t(`admin.org.kind.${u.kind}`);
   return h('div', { class: `org-row${u.active === false ? ' org-row--off' : ''}` },
     h('div', { class: 'org-row__main' },
       h('p', { class: 'org-row__name' }, unitName(u), ' ',
-        h('span', { class: 'status-tag role-chip' }, t(`admin.org.kind.${u.kind}`)),
+        h('span', { class: 'status-tag role-chip' }, kindLabel),
         u.active === false ? h('span', { class: 'status-tag role-chip role-chip--off' }, t('admin.org.off')) : null),
-      h('p', { class: 'org-row__meta' }, [u.code, site ? `${t('admin.org.site')}: /${site.code}/` : ''].filter(Boolean).join(' · '))),
+      h('p', { class: 'org-row__meta' }, u.code,
+        site ? [' · ', `${t('admin.org.site')}: `, h('a', { class: 'link', href: site.path, target: '_blank', rel: 'noopener' }, site.path)] : null)),
     h('div', { class: 'user-row__actions' }, actions));
 }
 
@@ -109,7 +113,7 @@ function openEditor({ unit = null, parent = null }) {
     state.data.subtypes.map((s) => h('option', { value: s, selected: (unit ? unit.subtype : 'faculty') === s }, t(`admin.org.subtype.${s}`))));
   const site = h('select', { class: 'field__input', id: 'ou-site' },
     h('option', { value: '' }, t('admin.org.noSite')),
-    state.data.sites.map((s) => h('option', { value: s.code, selected: Boolean(unit) && unit.siteCode === s.code }, `${pick(s.name) || s.code} (/${s.code}/)`)));
+    state.data.sites.map((s) => h('option', { value: s.code, selected: Boolean(unit) && unit.siteCode === s.code }, `${pick(s.name) || s.code} (${s.path})`)));
   const sort = input('ou-sort', unit ? String(unit.sort || 0) : '0', { type: 'number', inputmode: 'numeric', min: '0', max: '100000', step: '1' });
   const active = h('input', { type: 'checkbox', id: 'ou-active', checked: !unit || unit.active !== false });
   const isRoot = Boolean(unit) && !unit.parentId;
@@ -158,8 +162,7 @@ function openEditor({ unit = null, parent = null }) {
       const res = isNew ? await withProof((proof) => api('/admin/org-units', { method: 'POST', body: { ...body, ...proof } }), ROLE_CHANGE)
         : await withProof((proof) => api(`/admin/org-units/${encodeURIComponent(unit.id)}`, { method: 'POST', body: { ...body, ...proof } }), ROLE_CHANGE);
       dialog.close();
-      const said = grantMessage(res, t('admin.org.saved'));
-      toast(said.text, { tone: said.tone, persist: true });
+      sayGrant(res, grantMessage(res, t('admin.org.saved')));
       await Promise.all([render(), state.onChange()]);
     } catch (err) {
       if (err.code === 'cancelled') return;

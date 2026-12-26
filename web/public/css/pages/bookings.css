@@ -29,7 +29,7 @@
 .bk-grid__minor { font-weight: 400; color: var(--c-text-3); }
 .bk-cell__text { display: block; padding: 0 0.25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bk-cell__button { display: block; width: 100%; height: 100%; min-height: 1.75rem; border: 0; background: transparent; color: var(--c-text); font: inherit; cursor: pointer; }
-.bk-cell__button:hover { background: var(--c-info-bg); }
+.bk-cell__button:not(.bk-cell__button--picked):hover { background: var(--c-info-bg); }
 .bk-cell__button:focus-visible { outline: 2px solid var(--c-focus); outline-offset: -2px; }
 .bk-cell__button--picked, .bk-cell--picked { background: var(--c-primary-strong); color: #fff; font-weight: 600; }
 .bk-cell--held { background: repeating-linear-gradient(45deg, var(--c-surface-2) 0 0.375rem, var(--c-line) 0.375rem 0.75rem); color: var(--c-text); }
@@ -58,7 +58,11 @@
 .bk-status--pending { background: var(--c-warn-bg); color: var(--c-warn-text); }
 .bk-status--rejected, .bk-status--overdue, .bk-status--clash { background: var(--c-danger-bg); color: var(--c-danger-text); }
 .bk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.field > .bk-hint { margin-top: 0.375rem; }
+:is(.bk-results, .bk-list) > .empty { grid-column: 1 / -1; }
 @media (max-width: 45em) {
+  .bk-bar .field { flex-basis: 100%; max-width: none; }
+  .bk-bar .field:has(+ .btn) { flex-basis: 10rem; }
   .bk-panel { padding: 0.75rem; }
   .bk-facts { grid-template-columns: minmax(0, 1fr); }
 }

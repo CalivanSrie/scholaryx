@@ -31,7 +31,7 @@ function safeResult(value) {
   }
 }
 
-function createJobs({ privateDir = '', features = () => null, now = Date.now, start = true, log = console, stopWaitMs = 5000, db = null, holder = '' } = {}) {
+function createJobs({ privateDir = '', features = () => null, now = Date.now, start = true, log = console, stopWaitMs = 5000, db = null, holder = '', fresh = null } = {}) {
   const store = createPrivateStore(privateDir ? path.join(privateDir, 'jobs.json') : '', { saveDelayMs: 500 });
   const jobs = new Map();
   let stopped = false;
@@ -51,7 +51,8 @@ function createJobs({ privateDir = '', features = () => null, now = Date.now, st
     job.timer = setTimeout(async () => {
       let out = null;
       try {
-        out = await runJob(job, { scheduled: true });
+        if (typeof fresh === 'function') await fresh();
+        if (!stopped) out = await runJob(job, { scheduled: true });
       } catch (err) {
         log.warn(`[jobs] ${job.name}: ${err.message}`);
       }

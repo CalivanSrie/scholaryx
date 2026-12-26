@@ -36,7 +36,7 @@ function register(route, ctx) {
     const x = ready();
     x.requireViewer(user);
     take('reads', user);
-    return x.overview(user, query);
+    return x.overview(user, query, { charted: true });
   }, opt);
 
   route('GET', '/api/dashboard/settings', async ({ user }) => {

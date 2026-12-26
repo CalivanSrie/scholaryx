@@ -59,10 +59,21 @@
           </a>
         </section>
 
+        <div class="home__col">
         <section aria-labelledby="tc-shortcuts">
           <h2 class="section-title" id="tc-shortcuts" data-i18n="home.shortcuts"></h2>
           <div class="quick-grid">
-            <a class="quick-tile" href="/sign">
+            <a class="quick-tile" href="/grade-entry" id="go-grade-entry" hidden>
+              <span class="quick-tile__icon quick-tile__icon--sign"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#cap"/></svg></span>
+              <strong data-i18n="gradestaff.navEntry"></strong>
+              <small data-i18n="teacher.go.gradesSub"></small>
+            </a>
+            <a class="quick-tile" href="/advisees" id="go-advisees" hidden>
+              <span class="quick-tile__icon quick-tile__icon--status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#users"/></svg></span>
+              <strong data-i18n="advisors.navAdvisees"></strong>
+              <small data-i18n="teacher.go.adviseesSub"></small>
+            </a>
+            <a class="quick-tile" href="/sign" id="go-sign-docs">
               <span class="quick-tile__icon quick-tile__icon--sign"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#pen"/></svg></span>
               <strong data-i18n="teacher.go.sign"></strong>
               <small data-i18n="teacher.go.signSub"></small>
@@ -85,6 +96,12 @@
           </div>
         </section>
 
+        <section id="teaching" data-i18n-label="teacher.teaching" hidden>
+          <div class="panel tt" id="tc-timetable" hidden></div>
+        </section>
+        </div>
+
+        <div class="home__col">
         <section aria-labelledby="tc-waiting-title">
           <div class="tc-head">
             <h2 class="section-title" id="tc-waiting-title" data-i18n="teacher.latestWaiting"></h2>
@@ -93,14 +110,11 @@
           <ul class="tc-list" id="tc-waiting"></ul>
         </section>
 
-        <section id="teaching" data-i18n-label="teacher.teaching" hidden>
-          <div class="panel tt" id="tc-timetable" hidden></div>
-        </section>
-
         <section id="announcements" aria-labelledby="ann-title">
           <h2 class="section-title" id="ann-title" data-i18n="home.latest"></h2>
           <ul class="ann-list" id="ann-list"></ul>
         </section>
+        </div>
       </div>
     </main>
   </div>

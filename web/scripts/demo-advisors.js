@@ -9,17 +9,20 @@ const { supported } = require('../server/lib/advisors');
 const R = require('../server/lib/advisors/rules');
 const AR = require('../server/lib/academics/rules');
 const store = require('../server/lib/records/store');
+const { sampleStudents } = require('./lib/demo-cast');
 
 const DAY = 864e5;
 const TIMES = [['09:00', '09:30'], ['10:00', '10:30'], ['13:30', '14:00'], ['15:00', '15:30']];
-const TOPICS = ['Course plan for next term', 'Worried about a failing grade', 'Internship questions'];
+const TOPICS = ['ปรึกษาแผนการเรียนภาคเรียนหน้า', 'ปรึกษาเรื่องคะแนนกลางภาค', 'สอบถามเรื่องสหกิจศึกษา'];
 const NOTES = [
-  { age: 40, kind: 'meeting', shared: true, text: 'Talked about the course plan for next term. Agreed to take two core courses and one elective.' },
-  { age: 25, kind: 'note', shared: false, text: 'Seems tired and often late to the first class. Ask about the part-time job next time.' },
-  { age: 12, kind: 'followup', shared: true, text: 'Please bring the signed study plan form to the office before the registration week.' },
-  { age: 6, kind: 'meeting', shared: false, text: 'Missed two lab sessions because of illness. Agreed to ask the teacher for make-up work.' },
-  { age: 3, kind: 'note', shared: true, text: 'คุยเรื่องการฝึกงาน แนะนำให้เริ่มหาที่ฝึกงานตั้งแต่ต้นเทอมหน้า' },
+  { age: 40, kind: 'meeting', shared: true, text: 'คุยแผนการเรียนภาคเรียนหน้า ตกลงลงวิชาแกน 2 วิชาและวิชาเลือก 1 วิชา' },
+  { age: 25, kind: 'note', shared: false, text: 'ดูอ่อนเพลียและมาสายคาบเช้าบ่อย ครั้งหน้าถามเรื่องงานพิเศษ' },
+  { age: 12, kind: 'followup', shared: true, text: 'นำแบบแผนการเรียนที่ลงชื่อแล้วมาส่งที่ห้องพักอาจารย์ก่อนสัปดาห์ลงทะเบียน' },
+  { age: 6, kind: 'meeting', shared: false, text: 'ขาดปฏิบัติการสองครั้งเพราะป่วย ตกลงให้ขอทำงานชดเชยกับอาจารย์ผู้สอน' },
+  { age: 3, kind: 'note', shared: true, text: 'คุยเรื่องการฝึกงาน แนะนำให้เริ่มหาที่ฝึกงานตั้งแต่ต้นภาคเรียนหน้า' },
 ];
+const FOLLOW_UP = { age: 9, kind: 'followup', shared: true, text: 'ติดตามผลกลางภาค แนะนำให้เข้าติวก่อนสอบปลายภาคและมาพบอีกครั้งในเดือนหน้า' };
+const PLACE = 'ห้องพักอาจารย์ 312';
 
 async function main() {
   const dry = process.argv.includes('--dry');
@@ -33,14 +36,32 @@ async function main() {
     const list = [...await db.listUsers({ roleId, limit: size }), ...await db.listUsers({ role: roleId, limit: size })];
     return [...new Map(list.filter((u) => u.active !== false).map((u) => [u.id, u])).values()].slice(0, size);
   };
-  const teachers = await some('teacher', 2);
-  const students = await some('student', 6);
+  const everyTeacher = await some('teacher', 100);
+  const preferred = ['teacher-001', 'teacher-003'].map((login) => everyTeacher.find((t) => t.studentId === login)).filter(Boolean);
+  const teachers = [...preferred, ...everyTeacher.filter((t) => !preferred.includes(t))].slice(0, 2);
+  const cast = (await sampleStudents(db, 100, 6)).filter((s) => !s.advisorId || teachers.some((t) => t.id === s.advisorId));
+  const students = cast.length > 6 ? cast.slice(0, 10) : await some('student', 6);
   if (!teachers.length || !students.length) throw new Error('No teacher and student accounts to link. Run the sample data script first.');
   const timezone = AR.DEFAULT_SETTINGS.timezone;
   const now = Date.now();
   const today = R.dayOf(now, timezone);
   const at = (days) => new Date(now + days * DAY).toISOString();
-  const pairs = students.map((s, i) => ({ student: s, advisor: teachers[i % teachers.length] }));
+  const pairs = students.map((s, i) => ({ student: s, advisor: teachers.find((t) => t.id === s.advisorId) || teachers[i % teachers.length] }));
+  const holidays = (await Promise.all((await db.listTerms()).map((t) => db.listCalendarEvents({ termId: t.id })))).flat().filter((e) => e.kind === 'holiday');
+  const free = (date) => [0, 6].includes(R.weekdayOf(date)) || ['12-31', '01-01'].includes(date.slice(5)) || holidays.some((h) => h.startsOn <= date && date <= h.endsOn);
+  const workDay = (offset) => {
+    let date = today;
+    for (let left = Math.abs(offset); left > 0;) {
+      date = R.addDays(date, Math.sign(offset));
+      if (!free(date)) left -= 1;
+    }
+    return date;
+  };
+  const topic = (text) => (hasKey('records') ? `s1:${sealText('records', text)}` : `p1:${text}`);
+  const slotOf = (day, [start, end], extra) => {
+    const date = workDay(day);
+    return { date, start, end, startsAt: R.instantOf(date, start, timezone), endsAt: R.instantOf(date, end, timezone), mode: 'in_person', place: PLACE, link: '', topic: '', status: 'open', studentId: null, ...extra };
+  };
   let added = 0;
 
   const link = pairs.filter(({ student, advisor }) => student.advisorId !== advisor.id || student.advisorRecords !== advisor.id);
@@ -55,14 +76,7 @@ async function main() {
     if (!mine.length) continue;
     if (!(await db.countAdvisorAppointments({ advisorId: advisor.id }))) {
       const rows = [];
-      const slot = (day, [start, end], extra) => {
-        const date = R.addDays(today, day);
-        rows.push({
-          date, start, end, startsAt: R.instantOf(date, start, timezone), endsAt: R.instantOf(date, end, timezone), mode: 'in_person', place: 'Advisor office, room 312', link: '', topic: '',
-          status: 'open', studentId: null, ...extra,
-        });
-      };
-      const topic = (text) => (hasKey('records') ? `s1:${sealText('records', text)}` : `p1:${text}`);
+      const slot = (day, time, extra) => rows.push(slotOf(day, time, extra));
       TIMES.forEach((t, i) => slot(2 + i, t, {}));
       slot(3, ['11:00', '11:30'], { mode: 'online', place: '', link: 'https://meet.example.edu/advising-demo', status: 'booked', studentId: mine[0].id, topic: topic(TOPICS[0]), bookedBy: 'student', bookedAt: at(-1) });
       slot(5, ['14:00', '14:30'], { status: 'booked', studentId: mine[mine.length - 1].id, topic: topic(TOPICS[2]), bookedBy: 'advisor', bookedAt: at(-1) });
@@ -85,20 +99,27 @@ async function main() {
       if (!dry) {
         for (const [i, n] of NOTES.entries()) {
           await db.saveAdvisorNote({
-            studentId: mine[i % mine.length].id, advisorId: advisor.id, appointmentId: null, on: R.addDays(today, -n.age), kind: n.kind, sealed: store.seal({ text: n.text }), shared: n.shared,
+            studentId: mine[i % mine.length].id, advisorId: advisor.id, appointmentId: null, on: workDay(-n.age), kind: n.kind, sealed: store.seal({ text: n.text }), shared: n.shared,
           }, { expectedVersion: 0 });
         }
       }
     }
+  }
 
-    if (!(await db.countAdvisees({ advisorId: advisor.id, flagged: true }))) {
-      const rows = mine.map((s, i) => ({
-        userId: s.id, advisorId: advisor.id, termId: null, lowGpax: i % 3 === 0, absence: i % 3 === 1 ? 'warn' : null, at: at(-i),
-      }));
-      console.log(`  ${dry ? 'would flag' : 'flagged'} ${rows.filter((r) => r.lowGpax || r.absence).length} advisee(s) of ${advisor.name || advisor.id}`);
-      added += rows.length;
-      if (!dry) await db.saveAdvisorFlags(rows);
-    }
+  const others = cast.length > 6 ? await sampleStudents(db, 100, 6) : [];
+  for (const advisor of everyTeacher.filter((t) => !teachers.includes(t))) {
+    const mine = others.filter((s) => s.advisorId === advisor.id);
+    if (!mine.length || await db.countAdvisorAppointments({ advisorId: advisor.id })) continue;
+    const rows = [
+      ...TIMES.map((t, i) => slotOf(2 + i, t, {})),
+      slotOf(4, ['11:00', '11:30'], { status: 'booked', studentId: mine[0].id, topic: topic(TOPICS[0]), bookedBy: 'student', bookedAt: at(-1) }),
+      slotOf(-5, ['14:00', '14:30'], { status: 'held', studentId: mine[mine.length - 1].id, topic: topic(TOPICS[1]), bookedBy: 'student', bookedAt: at(-9) }),
+    ];
+    console.log(`  ${dry ? 'would add' : 'added'} ${rows.length} appointment time(s) for ${advisor.name || advisor.id}`);
+    added += rows.length;
+    if (dry) continue;
+    for (const r of rows) await db.saveAdvisorAppointment({ ...r, advisorId: advisor.id }, { expectedVersion: 0 });
+    if (hasKey('records')) await db.saveAdvisorNote({ studentId: mine[0].id, advisorId: advisor.id, appointmentId: null, on: workDay(-FOLLOW_UP.age), kind: FOLLOW_UP.kind, sealed: store.seal({ text: FOLLOW_UP.text }), shared: FOLLOW_UP.shared }, { expectedVersion: 0 });
   }
   console.log(added ? `${added} sample row(s) ${dry ? 'would be' : 'were'} added.` : 'Everything was already there.');
   if (!dry && added && db.name === 'json') console.log('Restart the server so it reads the new records.');

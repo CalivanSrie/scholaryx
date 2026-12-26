@@ -32,6 +32,9 @@ async function counted(work) {
 
 export const callsWaiting = () => inFlight > 0;
 
+let failedLoad = null;
+export const lastFailedLoad = () => failedLoad;
+
 /** Resolves once no call the person started is still waiting for the server. */
 export function whenIdle() {
   return inFlight ? new Promise((done) => idleWaiters.push(done)) : Promise.resolve();
@@ -47,13 +50,13 @@ export function uploadFile(path, chosen, purpose) {
 }
 
 async function prepareAndSend(path, chosen, purpose) {
-  let file;
   try {
-    file = await prepareUpload(chosen, purpose);
+    const file = await prepareUpload(chosen, purpose).catch((err) => { throw new ApiError(0, err.code || 'image_unreadable'); });
+    return await sendBytes(path, file, file.name, {});
   } catch (err) {
-    throw new ApiError(0, err.code || 'image_unreadable');
+    err.purpose = purpose;
+    throw err;
   }
-  return sendBytes(path, file, file.name, {});
 }
 
 export function uploadBytes(path, body, name, headers = {}) {
@@ -86,8 +89,20 @@ async function sendBytes(path, body, name, headers) {
   } catch {
     data = null;
   }
+  if (res.status === 401) sessionEnded(data);
   if (!res.ok) throw new ApiError(res.status, (data && data.error) || 'request_failed', data, Number(res.headers.get('Retry-After')) || 0);
+  tellSample(res);
   return data;
+}
+
+function sessionEnded(data) {
+  const code = data && data.error;
+  if (GUEST_PAGES.includes(location.pathname) || code === 'apply_signed_out') return;
+  import('./session-end.js').then((m) => m.signInAgain({ code })).catch(() => location.replace('/login'));
+}
+
+function tellSample(res) {
+  if (typeof document !== 'undefined' && res.headers && res.headers.get('X-Demo-Sample')) document.dispatchEvent(new Event('scx:demo-sample'));
 }
 
 /**
@@ -96,8 +111,15 @@ async function sendBytes(path, body, name, headers) {
  *   the server does not count it as use of the session, so an unattended screen still signs out when idle
  */
 export function api(path, options = {}) {
-  if (!options.background && (options.method || 'GET') !== 'GET') holdPressed();
-  return options.background ? call(path, options) : counted(() => call(path, options));
+  const load = (options.method || 'GET') === 'GET';
+  if (!options.background && !load) holdPressed();
+  if (options.background) return call(path, options);
+  return counted(() => (load ? call(path, options).catch(noteFailedLoad) : call(path, options)));
+}
+
+function noteFailedLoad(err) {
+  if (!err.status || err.status === 429 || err.status >= 500) failedLoad = err;
+  throw err;
 }
 
 function holdPressed() {
@@ -158,9 +180,7 @@ async function send(path, { method = 'GET', body, redirectOn401 = true, backgrou
   }
 
   if (!res.ok) {
-    if (res.status === 401 && redirectOn401 && !GUEST_PAGES.includes(location.pathname)) {
-      location.replace(data && data.error === 'idle_timeout' ? '/login?reason=idle' : '/login');
-    }
+    if (res.status === 401 && redirectOn401) sessionEnded(data);
     // Two-step sign-in must be turned on first (admins, staff).
     if (res.status === 403 && data && data.error === 'two_factor_setup_required' && location.pathname !== '/profile') {
       location.replace('/profile');
@@ -171,5 +191,6 @@ async function send(path, { method = 'GET', body, redirectOn401 = true, backgrou
     }
     throw new ApiError(res.status, (data && data.error) || 'request_failed', data, Number(res.headers.get('Retry-After')) || 0);
   }
+  if (method !== 'GET' && !background) tellSample(res);
   return data;
 }

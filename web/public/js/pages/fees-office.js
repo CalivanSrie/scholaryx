@@ -5,8 +5,8 @@ import { t, pick } from '../core/i18n.js';
 import * as money from '../core/money.js';
 import { addImportButton } from '../components/import-panel.js';
 import { setUpTabs, field, table, say as sayIn } from './office-tabs.js';
-import { enc, feeError, amount, day, when, termTitle, overdueText, statusBadge, busyButton, pager, linesTable, planText, sumRows } from './fees-invoice.js';
-import { paymentsView, receiptsView, paymentForm, correctionForm, formRunner, warnBox, submitRow, opener } from './fees-office-payments.js';
+import { enc, feeError, formRunner, amount, day, when, termTitle, overdueText, statusBadge, invoiceBadge, busyButton, pager, linesTable, planText, sumRows } from './fees-invoice.js';
+import { paymentsView, receiptsView, paymentForm, correctionForm, warnBox, submitRow, opener } from './fees-office-payments.js';
 import { setupView, settingsView, chainCheck } from './fees-office-setup.js';
 
 const P = 'feo';
@@ -17,12 +17,14 @@ function invoiceForm(student, opts, items, { done }) {
   const idemKey = crypto.randomUUID();
   const rows = h('div', { class: 'fee-parts' });
   const lines = [];
+  const inputs = {};
   const addLine = () => {
     if (lines.length >= 30) return;
     const item = h('select', { required: true }, ...items.map((x) => h('option', { value: x.id }, `${x.code} · ${pick(x.name)} · ${amount(x.defaultSatang, opts.currency)}`)));
     const quantity = h('input', { type: 'number', min: '1', max: '999', step: '1', value: '1', inputmode: 'numeric' });
     const price = h('input', { type: 'text', inputmode: 'decimal', maxlength: '16', placeholder: t('fees.itemDefault') });
     const line = { item, quantity, price };
+    Object.assign(inputs, { [`lines.${lines.length}.itemId`]: item, [`lines.${lines.length}.quantity`]: quantity, [`lines.${lines.length}.unitSatang`]: price });
     lines.push(line);
     rows.append(h('div', { class: 'fee-fields' }, field(t('fees.item'), item), field(t('fees.quantity'), quantity), ...(opts.manage ? [field(t('fees.otherAmount'), price)] : [])));
   };
@@ -35,15 +37,16 @@ function invoiceForm(student, opts, items, { done }) {
   const form = h('form', { class: 'fee-form fee-inline', novalidate: true },
     h('h4', { class: 'fee-subtitle' }, t('fees.newInvoice')), rows, h('div', { class: 'fee-actions' }, more),
     h('div', { class: 'fee-fields' }, field(t('fees.term'), term), field(t('fees.due'), due)), error, submitRow(t('fees.issueInvoice')));
-  const run = formRunner(form, error);
+  Object.assign(inputs, { termId: term, dueOn: due });
+  const run = formRunner(form, error, inputs);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     run(async () => {
-      const body = { studentId: student.id, idemKey, lines: lines.map((l) => {
+      const body = { studentId: student.id, idemKey, lines: lines.map((l, i) => {
         const out = { itemId: l.item.value, quantity: Number(l.quantity.value) };
         if (l.price.value.trim()) {
           const satang = money.parse(l.price.value);
-          if (satang === null) throw Object.assign(new Error('amount'), { code: 'bad_amount' });
+          if (satang === null) throw Object.assign(new Error('amount'), { code: 'bad_amount', at: `lines.${i}.unitSatang` });
           out.unitSatang = satang;
         }
         return out;
@@ -87,7 +90,7 @@ async function ledgerView(box, userId, opts, back) {
       if (data.collect) acts.append(busyButton(t('fees.reissueReceipt', { number: r.number }), opener(editor, () => correctionForm('reissue_receipt', r, { say, done: () => reload(), langs: opts.langs }))));
     }
     return h('li', { class: 'fee-card' },
-      h('div', { class: 'fee-card__head' }, h('strong', {}, inv.number), h('span', { class: 'fee-badges' }, t(`fees.kind.${inv.kind}`), statusBadge('invoice', inv.status), overdueText(inv.overdue))),
+      h('div', { class: 'fee-card__head' }, h('strong', {}, inv.number), h('span', { class: 'fee-badges' }, t(`fees.kind.${inv.kind}`), invoiceBadge(inv), overdueText(inv.overdue))),
       h('span', { class: 'fee-hint' }, `${t('fees.issued')}: ${when(inv.issuedAt)} · ${t('fees.due')}: ${day(inv.dueOn)}${inv.plan ? ` · ${t('fees.installments')}: ${planText(inv.plan)}` : ''}`),
       linesTable(inv.lines, cur),
       sumRows([[t('fees.total'), inv.chargedSatang], [t('fees.paid'), inv.paidSatang], [t('fees.scholarship'), inv.creditSatang], [t('fees.pending'), inv.pendingSatang], [t('fees.outstanding'), inv.outstandingSatang, true]], cur),
@@ -126,7 +129,7 @@ async function studentsView(box, opts, filters = {}) {
   const overdue = h('input', { type: 'checkbox', checked: f.overdue });
   const bar = h('form', { class: 'fee-bar', role: 'search' }, field(t('fees.searchStudent'), q), field(t('fees.unit'), unit),
     h('label', { class: 'fee-check' }, outstanding, t('fees.onlyOutstanding')), h('label', { class: 'fee-check' }, overdue, t('fees.onlyOverdue')),
-    h('button', { type: 'submit', class: 'btn btn--primary' }, t('fees.filter')));
+    h('button', { type: 'submit', class: 'btn btn--outline' }, t('fees.filter')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     go({ q: q.value.trim(), unitId: unit.value, outstanding: outstanding.checked, overdue: overdue.checked, offset: 0 });
@@ -159,7 +162,7 @@ async function invoicesView(box, opts, filters = {}) {
   const overdue = h('input', { type: 'checkbox', checked: f.overdue });
   const bar = h('form', { class: 'fee-bar' }, field(t('fees.term'), term), field(t('fees.kindLabel'), kind), field(t('fees.statusLabel'), status), field(t('fees.searchNumber'), q),
     h('label', { class: 'fee-check' }, outstanding, t('fees.onlyOutstanding')), h('label', { class: 'fee-check' }, overdue, t('fees.onlyOverdue')),
-    h('button', { type: 'submit', class: 'btn btn--primary' }, t('fees.filter')));
+    h('button', { type: 'submit', class: 'btn btn--outline' }, t('fees.filter')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     go({ termId: term.value, kind: kind.value, status: status.value, q: q.value.trim(), outstanding: outstanding.checked, overdue: overdue.checked, offset: 0 });
@@ -168,7 +171,7 @@ async function invoicesView(box, opts, filters = {}) {
   await addImportButton({ type: 'fee-invoices', place: (b) => tools.append(b) });
   const rows = data.items.map((i) => [i.number, i.student ? `${i.student.studentId} · ${i.student.name}` : '-', t(`fees.kind.${i.kind}`), day(i.dueOn),
     h('span', { class: 'fee-num' }, amount(i.chargedSatang, i.currency)), h('span', { class: 'fee-num' }, amount(i.outstandingSatang, i.currency)),
-    h('span', { class: 'fee-badges' }, statusBadge('invoice', i.status), overdueText(i.overdue))]);
+    h('span', { class: 'fee-badges' }, invoiceBadge(i), overdueText(i.overdue))]);
   box.replaceChildren(bar, tools,
     rows.length ? table('fee', [t('fees.number'), t('fees.student'), t('fees.kindLabel'), t('fees.due'), t('fees.total'), t('fees.outstanding'), t('fees.statusLabel')], rows) : h('p', { class: 'empty' }, t('fees.noInvoices')),
     pager(f.offset, PAGE, data.total, (offset) => go({ offset })));
@@ -182,7 +185,7 @@ async function reportView(box, opts, filters = {}) {
   const data = await api(`/fees/office/report?${qs}`);
   const term = h('select', {}, h('option', { value: '' }, t('fees.allTerms')), ...opts.terms.map((g) => h('option', { value: g.id, selected: g.id === f.termId }, termTitle({ termId: g.id, year: g.year, term: g.code }))));
   const unit = h('select', {}, h('option', { value: '' }, t('fees.allUnits')), ...opts.units.map((u) => h('option', { value: u.id, selected: u.id === f.unitId }, pick(u.name) || u.id)));
-  const bar = h('form', { class: 'fee-bar' }, field(t('fees.term'), term), field(t('fees.unit'), unit), h('button', { type: 'submit', class: 'btn btn--primary' }, t('fees.filter')));
+  const bar = h('form', { class: 'fee-bar' }, field(t('fees.term'), term), field(t('fees.unit'), unit), h('button', { type: 'submit', class: 'btn btn--outline' }, t('fees.filter')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     reportView(box, opts, { termId: term.value, unitId: unit.value }).catch((err) => say(feeError(err)));

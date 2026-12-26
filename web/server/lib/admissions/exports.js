@@ -1,8 +1,13 @@
 'use strict';
 
+const path = require('node:path');
 const { writeXlsx } = require('../imports/xlsx');
 const enrol = require('./enrol');
 const languages = require('../languages');
+const { createDictionaries } = require('../landing-page');
+
+const dictionaryOf = createDictionaries(path.join(__dirname, '..', '..', '..', 'public'));
+const worded = (dict, group, key) => (key ? dict[`admissions.review.${group}.${key}`] || key : '');
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const PAGE = 500;
@@ -55,9 +60,10 @@ function createExports(ctx) {
     const w = WHAT[lang];
     const name = (id) => programmeLabel(s.programmes, id, lang);
     const rows = [HEAD.summary[lang], ['', w.total, '', s.counts.applications || 0]];
-    for (const [status, n] of Object.entries(s.counts.byStatus || {}).sort()) rows.push(['', w.status, status, n]);
-    for (const r of s.counts.byChoice || []) rows.push([name(r.programmeId), w.choice, r.status, r.n]);
-    for (const r of s.counts.byOutcome || []) rows.push([name(r.programmeId), w.outcome, r.outcome, r.n]);
+    const dict = dictionaryOf(lang);
+    for (const [status, n] of Object.entries(s.counts.byStatus || {}).sort()) rows.push(['', w.status, worded(dict, 'status', status), n]);
+    for (const r of s.counts.byChoice || []) rows.push([name(r.programmeId), w.choice, worded(dict, 'status', r.status), r.n]);
+    for (const r of s.counts.byOutcome || []) rows.push([name(r.programmeId), w.outcome, worded(dict, 'outcome', r.outcome), r.n]);
     rows.push(['', w.files, '', s.counts.files || 0]);
     return { mime: XLSX_MIME, name: fileName(s.round, 'summary'), buffer: writeXlsx([{ name: s.round.code, rows }], { typed: true }) };
   };
@@ -84,8 +90,8 @@ function createExports(ctx) {
         const v = e.detailsOf(people.get(a.applicantId));
         const placed = placements.get(a.id);
         rows.push([
-          a.number || '', typeof v['name.th'] === 'string' ? v['name.th'] : '', typeof v['name.en'] === 'string' ? v['name.en'] : '', a.status,
-          programmeLabel(programmes, a.programmeIds[0], lang), placed ? programmeLabel(programmes, placed.programmeId, lang) : '', placed && placed.outcome ? placed.outcome : '',
+          a.number || '', typeof v['name.th'] === 'string' ? v['name.th'] : '', typeof v['name.en'] === 'string' ? v['name.en'] : '', worded(dictionaryOf(lang), 'status', a.status),
+          programmeLabel(programmes, a.programmeIds[0], lang), placed ? programmeLabel(programmes, placed.programmeId, lang) : '', worded(dictionaryOf(lang), 'outcome', placed && placed.outcome),
           done.get(a.id) || '',
         ]);
       }

@@ -18,13 +18,14 @@ function register(route, ctx) {
   const featureOn = (key) => !ctx.features || typeof ctx.features.on !== 'function' || ctx.features.on(key) !== false;
   const engine = workflow.bind(workflow.createEngine({
     db, access, settings, mail: createWorkflowMail(ctx.mail), features: () => ctx.features,
+    opens: (user, href) => typeof ctx.mayOpen !== 'function' || ctx.mayOpen(user, href),
   }));
   ctx.workflow = engine;
   const proof = createProof({ db, auth, mail: ctx.mail, audit: (user, req, entry) => settings.audit({ ...entry, by: user.id, byName: user.name }) });
   const demoOn = demo.enabled();
   if (demoOn) demo.registerDemoLeave(workflow);
 
-  ctx.jobs = ctx.jobs || createJobs({ privateDir: settings.privateDir, features: () => ctx.features, start: process.env.SCX_JOBS !== '0', db: ctx.db });
+  ctx.jobs = ctx.jobs || createJobs({ privateDir: settings.privateDir, features: () => ctx.features, start: process.env.SCX_JOBS !== '0', db: ctx.db, fresh: ctx.fresh });
   if (!ctx.jobs.has('workflow.sla')) ctx.jobs.every('workflow.sla', { minutes: 15, feature: 'workflow' }, () => engine.runSla());
   if (!ctx.jobs.has('workflow.effects')) ctx.jobs.every('workflow.effects', { minutes: 5, feature: 'workflow' }, () => engine.runEffects());
   if (!ctx.jobs.has('workflow.delegations')) ctx.jobs.every('workflow.delegations', { minutes: 60, feature: 'workflow' }, () => engine.cleanDelegations());
@@ -120,7 +121,12 @@ function register(route, ctx) {
     const to = login ? await db.findUserByLogin(login) : null;
     if (!to || to.active === false || to.id === user.id || !engine.canDelegate(to)) {
       const err = new HttpError(400, 'invalid_fields');
-      err.fields = { to: 'not_allowed' };
+      err.fields = { to: !login ? 'required' : to && to.id === user.id ? 'self' : 'not_allowed' };
+      throw err;
+    }
+    if (!(await engine.handsOn(user, to))) {
+      const err = new HttpError(400, 'invalid_fields');
+      err.fields = { to: 'no_shared_duty' };
       throw err;
     }
     await proof.prove(req, user, body);

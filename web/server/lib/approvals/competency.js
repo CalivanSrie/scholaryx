@@ -1,6 +1,7 @@
 'use strict';
 
 const CP = require('../competency');
+const F = require('./facts');
 
 const step = (id, name, approvers, requireProof = true) => ({ id, name, approvers, mode: 'any', parallel: false, slaHours: 72, escalateTo: null, requireProof });
 
@@ -13,6 +14,7 @@ function registerTypes(registry, flowFor) {
     name: { en: 'Competency test results', th: 'ผลสอบวัดสมรรถนะ' },
     defaultSteps: STEPS,
     describe: CP.describe,
+    facts: F.competency,
     href: CP.href,
     actions: ['approve', 'return', 'reject'],
     forceProof: true,

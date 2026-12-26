@@ -3,6 +3,7 @@ import { h } from '../core/dom.js';
 import { t, pick, formatDate } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
 import { privacyMe } from './privacy-notice-part.js';
+import { cardTable } from '../components/table-cards.js';
 
 export const ready = (me) => Boolean(me && me.privacy);
 
@@ -44,12 +45,12 @@ function history(list) {
   if (!list.length) return '';
   return h('details', { class: 'pv-more' }, h('summary', {}, t('privacy.consent.history')),
     h('div', { class: 'table-scroll pv-scroll', tabindex: '0' },
-      h('table', { class: 'data-table pv-table' },
+      cardTable(h('table', { class: 'data-table pv-table' },
         h('thead', {}, h('tr', {}, ...['when', 'purpose', 'choice'].map((c) => h('th', { scope: 'col' }, t(`privacy.consent.col.${c}`))))),
         h('tbody', {}, ...list.map((r) => h('tr', {},
           h('td', {}, h('time', { datetime: r.at }, formatDate(r.at, { withTime: true }))),
           h('td', {}, r.name ? pick(r.name) : r.purposeKey),
-          h('td', {}, r.given ? t('privacy.consent.gave') : t('privacy.consent.withdrew'))))))));
+          h('td', {}, r.given ? t('privacy.consent.gave') : t('privacy.consent.withdrew')))))))));
 }
 
 export async function render(box) {

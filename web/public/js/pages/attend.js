@@ -17,7 +17,8 @@ start(async () => {
   const box = $('#att-attend');
   const back = h('a', { class: 'btn btn--outline', href: '/attendance' }, t('attendance.toMine'));
   if (!SESSION_ID.test(sessionId) || !TOKEN.test(token)) {
-    box.replaceChildren(codeBox(), back);
+    const bad = sessionId || token ? h('p', { class: 'att-result', role: 'alert' }, t('attendance.linkBad')) : '';
+    box.replaceChildren(bad, codeBox(), back);
     return;
   }
   const result = h('p', { class: 'att-result', role: 'status', 'aria-live': 'polite' }, t('attendance.checkingIn'));
@@ -28,8 +29,9 @@ start(async () => {
     result.classList.add('att-result--ok');
     box.append(back);
   } catch (err) {
-    result.textContent = attError(err);
-    if (err && (err.code === 'code_expired' || err.code === 'not_open')) box.append(codeBox());
+    const broken = Boolean(err) && (err.status === 404 || err.code === 'invalid_fields');
+    result.textContent = broken ? t('attendance.linkBad') : attError(err);
+    if (broken || (err && (err.code === 'code_expired' || err.code === 'not_open'))) box.append(codeBox());
     box.append(back);
   }
 });

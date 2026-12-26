@@ -4,7 +4,7 @@ import { t } from '../core/i18n.js';
 import * as money from '../core/money.js';
 import { addImportButton } from '../components/import-panel.js';
 import { field, table } from './office-tabs.js';
-import { enc, feeError, amount, day, statusBadge, pager } from './fees-invoice.js';
+import { enc, feeError, formRunner, amount, day, statusBadge, pager } from './fees-invoice.js';
 
 const PAGE = 50;
 const STATUSES = ['pending', 'confirmed', 'rejected', 'reversed'];
@@ -18,23 +18,6 @@ export const todayIso = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-
-export function formRunner(form, error) {
-  const submit = form.querySelector('button[type="submit"]');
-  return async (work) => {
-    if (submit.getAttribute('aria-busy') === 'true') return;
-    submit.setAttribute('aria-busy', 'true');
-    error.hidden = true;
-    try {
-      await work();
-    } catch (err) {
-      error.textContent = feeError(err);
-      error.hidden = false;
-    } finally {
-      submit.removeAttribute('aria-busy');
-    }
-  };
-}
 
 export const warnBox = () => h('p', { class: 'fee-warn', role: 'alert', hidden: true });
 export const submitRow = (label) => h('div', { class: 'fee-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, label));
@@ -50,12 +33,12 @@ export function paymentForm(invoice, opts, { say, done }) {
     h('h4', { class: 'fee-subtitle' }, t('fees.recordFor', { number: invoice.number })),
     h('div', { class: 'fee-fields' }, field(t('fees.amount'), amountIn), field(t('fees.channelLabel'), channel), field(t('fees.paidOn'), paidOn), field(t('fees.reference'), reference)),
     h('p', { class: 'fee-hint' }, t('fees.recordHint')), error, submitRow(t('fees.recordSend')));
-  const run = formRunner(form, error);
+  const run = formRunner(form, error, { amountSatang: amountIn, channel, paidOn, reference });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     run(async () => {
       const satang = money.parse(amountIn.value);
-      if (satang === null || satang <= 0) throw Object.assign(new Error('amount'), { code: 'bad_amount' });
+      if (satang === null || satang <= 0) throw Object.assign(new Error('amount'), { code: 'bad_amount', at: 'amountSatang' });
       await api('/fees/office/payments', { method: 'POST', body: { invoiceId: invoice.id, amountSatang: satang, channel: channel.value, paidOn: paidOn.value, reference: reference.value.trim(), idemKey } });
       say(t('fees.recordSent'));
       await done();
@@ -113,7 +96,7 @@ export async function paymentsView(box, opts, { say, filters = {} } = {}) {
   const from = h('input', { type: 'date', value: f.from });
   const to = h('input', { type: 'date', value: f.to });
   const bar = h('form', { class: 'fee-bar' }, field(t('fees.statusLabel'), status), field(t('fees.channelLabel'), channel), field(t('fees.fromDate'), from), field(t('fees.toDate'), to),
-    h('button', { type: 'submit', class: 'btn btn--primary' }, t('fees.filter')));
+    h('button', { type: 'submit', class: 'btn btn--outline' }, t('fees.filter')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     go({ status: status.value, channel: channel.value, from: from.value, to: to.value, offset: 0, caseId: '' });
@@ -128,7 +111,7 @@ export async function paymentsView(box, opts, { say, filters = {} } = {}) {
       p.status === 'pending' && p.caseId ? h('a', { class: 'btn btn--primary btn--sm', href: `/inbox?open=${enc(p.caseId)}` }, t('fees.decide')) : ''),
   ]);
   box.replaceChildren(
-    f.caseId ? h('p', { class: 'fee-note' }, t('fees.caseView'), ' ', h('a', { href: `/inbox?open=${enc(f.caseId)}` }, t('fees.openCase'))) : '',
+    f.caseId ? h('p', { class: 'fee-note' }, t('fees.caseView'), ' ', h('a', { class: 'link', href: `/inbox?open=${enc(f.caseId)}` }, t('fees.openCase'))) : '',
     bar, tools,
     data.items.length ? table('fee', [t('fees.paidOn'), t('fees.student'), t('fees.amount'), t('fees.channelLabel'), t('fees.reference'), t('fees.recorder'), t('fees.statusLabel'), ''], rows)
       : h('p', { class: 'empty' }, t('fees.noPayments')),
@@ -144,7 +127,7 @@ export async function receiptsView(box, opts, { say, filters = {} } = {}) {
   const data = await api(`/fees/office/receipts?${qs}`);
   const status = h('select', {}, h('option', { value: '' }, t('fees.allStatuses')), ...['valid', 'cancelled'].map((s) => h('option', { value: s, selected: s === f.status }, t(`fees.receiptStatus.${s}`))));
   const q = h('input', { type: 'search', maxlength: '40', value: f.q, autocomplete: 'off' });
-  const bar = h('form', { class: 'fee-bar' }, field(t('fees.statusLabel'), status), field(t('fees.searchNumber'), q), h('button', { type: 'submit', class: 'btn btn--primary' }, t('fees.filter')));
+  const bar = h('form', { class: 'fee-bar' }, field(t('fees.statusLabel'), status), field(t('fees.searchNumber'), q), h('button', { type: 'submit', class: 'btn btn--outline' }, t('fees.filter')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     go({ status: status.value, q: q.value.trim(), offset: 0 });

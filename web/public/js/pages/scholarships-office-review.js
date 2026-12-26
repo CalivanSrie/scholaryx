@@ -79,14 +79,14 @@ export async function applicationsView(box, callId, { say, back }, filters = { s
   const statuses = ['submitted', 'returned', 'awarded', 'not_awarded', ...(data.can.manage || data.can.award ? ['withdrawn'] : [])];
   const status = h('select', {}, h('option', { value: '' }, t('scholarships.allStatuses')), ...statuses.map((s) => h('option', { value: s, selected: s === filters.status }, t(`scholarships.status.${s}`))));
   const q = h('input', { type: 'search', maxlength: '60', value: filters.q });
-  const bar = h('form', { class: 'sch-bar' }, field(t('scholarships.statusLabel'), status), field(t('scholarships.searchStudent'), q), h('button', { type: 'submit', class: 'btn btn--primary' }, t('scholarships.filter')));
+  const bar = h('form', { class: 'sch-bar' }, field(t('scholarships.statusLabel'), status), field(t('scholarships.searchStudent'), q), h('button', { type: 'submit', class: 'btn btn--outline' }, t('scholarships.filter')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
-    applicationsView(box, callId, { say, back }, { status: status.value, q: q.value.trim(), offset: 0 }).catch((err) => say(schError(err)));
+    applicationsView(box, callId, { say, back }, { status: status.value, q: q.value.trim(), offset: 0 }).catch((err) => say(schError(err), { bad: true }));
   });
   const rows = data.items.map((a) => {
     const open = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('scholarships.open'));
-    open.addEventListener('click', () => applicationView(box, a.id, { say, back: again }).catch((err) => say(schError(err))));
+    open.addEventListener('click', () => applicationView(box, a.id, { say, back: again }).catch((err) => say(schError(err), { bad: true })));
     return [
       `${a.student.studentId} ${a.student.name}`, statusBadge(a.status), momentText(a.submittedAt), String(a.reviews),
       a.meanScore === undefined ? (a.myScore === null || a.myScore === undefined ? '-' : String(a.myScore)) : (a.meanScore === null ? '-' : String(a.meanScore)), open,
@@ -99,7 +99,7 @@ export async function applicationsView(box, callId, { say, back }, filters = { s
     h('h2', { class: 'sch-title' }, `${data.call.code} ${pick(data.call.name)}`),
     bar,
     data.items.length
-      ? table('scho', [t('scholarships.student'), t('scholarships.statusLabel'), t('scholarships.sentOnLabel'), t('scholarships.reviews'), data.can.manage || data.can.award ? t('scholarships.meanScore') : t('scholarships.yourScore'), ''], rows)
+      ? table('scho', [t('scholarships.student'), t('scholarships.statusLabel'), t('scholarships.sentOnLabel'), t('scholarships.reviewedBy'), data.can.manage || data.can.award ? t('scholarships.meanScore') : t('scholarships.yourScore'), ''], rows)
       : h('p', { class: 'empty' }, t('scholarships.noApplications')),
     pages,
     h('div', { class: 'sch-actions' }, backBtn),
@@ -122,6 +122,6 @@ export async function reviewView(box, { say, openApps }) {
     h('p', { class: 'sch-hint' }, t('scholarships.reviewHint')),
     rows.length ? table('scho', [t('scholarships.code'), t('scholarships.name'), t('scholarships.statusLabel'), ''], rows) : h('p', { class: 'sch-hint' }, t('scholarships.noCalls')),
     h('p', { class: 'sch-hint' }, t('scholarships.inboxHint')),
-    h('a', { class: 'btn btn--primary btn--sm', href: '/inbox' }, t('scholarships.openInbox')),
+    h('div', { class: 'sch-actions' }, h('a', { class: 'btn btn--primary btn--sm', href: '/inbox' }, t('scholarships.openInbox'))),
   );
 }

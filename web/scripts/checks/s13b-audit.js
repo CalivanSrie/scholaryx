@@ -162,10 +162,12 @@ async function s13bAuditChecks({ check, root }) {
   });
 
   await check('s13b audit: a page someone opens with nothing on it for them (no tab of an office page, no class list, thesis or credit transfer of their own) shows the shared "nothing for you on this page" state, not a red refusal or a blank page', async () => {
-    const box = sandbox(root, { 'public/js/pages/office-tabs.js': 'pages/office-tabs.js' }, {
+    const box = sandbox(root, { 'public/js/pages/office-tabs.js': 'pages/office-tabs.js', 'public/js/components/table-cards.js': 'components/table-cards.js' }, {
       'core/dom.js': 'export const h = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids }); export const $ = (sel) => globalThis.els[sel] || null;',
       'core/i18n.js': 'export const t = (k) => k;',
       'core/errors.js': 'export const errorText = (e) => String(e);',
+      'core/page-message.js': 'export const tell = () => {};',
+      'core/page-load.js': 'export const startWaiting = () => () => {}; export const problemBox = () => ({});',
     });
     const added = [];
     globalThis.els = { '#x-message': { textContent: '', hidden: true, after: (el) => added.push(el) } };
@@ -235,10 +237,10 @@ async function s13bAuditChecks({ check, root }) {
     const lib = read(root, 'server', 'lib', 'grades', 'index.js');
     assert.match(lib, /allUnits: svc\.rights\.scopeOf\(user, \['grades\.manage', 'grades\.review'\]\) === null/);
     assert.match(read(root, 'public', 'js', 'pages', 'grade-office.js'), /setUpAudit\(\$\('#go-view-audit'\), \{ allUnits: Boolean\(me && me\.grades && me\.grades\.allUnits\) \}\)/);
-    const box = sandbox(root, { 'public/js/pages/grade-office-changes.js': 'pages/grade-office-changes.js' }, {
+    const box = sandbox(root, { 'public/js/pages/grade-office-changes.js': 'pages/grade-office-changes.js', 'public/js/pages/grade-audit-words.js': 'pages/grade-audit-words.js', 'public/js/components/table-cards.js': 'components/table-cards.js' }, {
       'core/api.js': 'export const calls = []; export async function api(url) { calls.push(url); return { items: [], total: 0 }; }',
       'core/dom.js': 'export const h = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids: kids.flat(), value: "", addEventListener() {}, replaceChildren(...k) { this.kids = k; } });',
-      'core/i18n.js': 'export const t = (k) => k;',
+      'core/i18n.js': 'export const t = (k) => k; export const pick = (x) => x;',
       'core/format.js': 'export const formatDate = (x) => x; export const formatDateTime = (x) => x;',
       'core/toast.js': 'export const toast = () => {};',
       'components/states.js': 'export const skeletons = () => []; export const emptyState = (m) => ({ empty: m }); export const errorState = () => ({ error: true });',

@@ -17,4 +17,12 @@ function isPublicPage(pathname, folder) {
   return typeof folder === 'string' && folder !== '' && (path === `/${folder}` || path.startsWith(`/${folder}/`));
 }
 
-module.exports = { isAppClient, isPublicPage, PUBLIC_PAGES, APP_AGENT };
+const SIGN_PATH = '/.well-known/scholaryx.json';
+const SIGN = { product: 'Scholaryx', app: 1 };
+
+const ssoOpensInApp = (settings) => {
+  const { auth = {} } = settings.get();
+  return !auth.sso || auth.sso.provider !== 'google';
+};
+
+module.exports = { isAppClient, isPublicPage, ssoOpensInApp, PUBLIC_PAGES, APP_AGENT, SIGN, SIGN_PATH };

@@ -1,6 +1,7 @@
 'use strict';
 
 const { createBookings, TYPE } = require('../bookings');
+const F = require('./facts');
 
 const STEPS = [{
   id: 'manager', name: { en: 'Person in charge of the room or equipment', th: 'ผู้รับผิดชอบห้องหรืออุปกรณ์' }, approvers: [{ kind: 'context', key: 'managers' }],
@@ -18,7 +19,8 @@ function registerTypes(registry, flowFor) {
       { label: { en: 'Room or equipment', th: 'ห้องหรืออุปกรณ์' }, value: String((c.payload || {}).code || '') },
       { label: { en: 'Date', th: 'วันที่' }, value: String((c.payload || {}).when || '') },
     ],
-    href: (c) => `/bookings-office?case=${encodeURIComponent(c.id)}`,
+    facts: F.booking,
+    href: (c, user) => (user && user.id === c.subjectUserId ? '/bookings' : `/bookings-office?case=${encodeURIComponent(c.id)}`),
     actions: ['approve', 'reject'],
     requiredSteps: ['manager'],
     guard: (c, opts) => x(opts.db).guard(c, opts),

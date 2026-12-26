@@ -2,7 +2,7 @@ import { boot, start } from '../core/boot.js';
 import { $, h, icon } from '../core/dom.js';
 import { t, pick } from '../core/i18n.js';
 import { api } from '../core/api.js';
-import { errorText } from '../core/errors.js';
+import { problemBox } from '../core/page-load.js';
 import { setUpRegister } from './registration-cart.js';
 import { setUpResults, setUpHistory } from './registration-results.js';
 
@@ -41,14 +41,16 @@ function termPicker() {
     b.addEventListener('click', () => load(x.id));
     return b;
   }).concat(slots.map((code) => h('button', { type: 'button', class: 'rg-term__chip', disabled: true, 'aria-pressed': 'false' }, t('registration.term.slot', { code }))));
-  box.replaceChildren(h('div', { class: 'rg-term__row' }, h('span', { class: 'rg-term__label' }, t('registration.term.label')), prev, h('strong', { class: 'rg-term__year' }, String(year)), next), h('div', { class: 'rg-term__chips' }, chips));
+  box.replaceChildren(h('div', { class: 'rg-term__row' }, h('span', { class: 'rg-term__label' }, t('registration.term.label')), years.length > 1 ? prev : null, h('strong', { class: 'rg-term__year' }, String(year)), years.length > 1 ? next : null), h('div', { class: 'rg-term__chips' }, chips));
 }
 
 async function load(termId = state.termId) {
   try {
     state.data = await api(`/registration/me${termId ? `?termId=${encodeURIComponent(termId)}` : ''}`);
   } catch (err) {
-    $(`#rg-view-${currentTab()}`).replaceChildren(h('p', { class: 'rg-note', role: 'alert' }, errorText(err)));
+    const box = $(`#rg-view-${currentTab()}`);
+    box.hidden = false;
+    box.replaceChildren(problemBox(err, () => load(termId)));
     return;
   }
   state.termId = state.data.termId;

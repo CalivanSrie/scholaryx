@@ -113,9 +113,9 @@ async function unitChecks({ check, root }) {
   await check('demo admin lock: the indirect ways in (imports, exports, calendar feeds, delegations, sign-in links, machine keys, non-desk uploads) are closed for every demo account', async () => {
     const g = fakeGuard();
     const ways = [
-      ['POST', '/api/imports/grades/preview'], ['POST', '/api/imports/grades/commit'], ['GET', '/api/imports/grades/export'], ['GET', '/api/imports/sections/template'],
+      ['POST', '/api/imports/grades/preview'], ['POST', '/api/imports/grades/commit'], ['GET', '/api/imports/accounts/export'], ['GET', '/api/imports/accounts/template'],
       ['POST', '/api/calendar/feeds'], ['POST', '/api/calendar/feeds/f1/rotate'], ['POST', '/api/me/delegations'], ['POST', '/api/me/delegations/d1/delete'],
-      ['POST', '/api/data-export/me'], ['POST', '/api/privacy/office/requests/p1/prepare-export'], ['POST', '/api/stats/templates/import'], ['POST', '/api/stats/templates/t1/export'],
+      ['POST', '/api/data-export/me'], ['POST', '/api/privacy/office/requests/p1/prepare-export'], ['POST', '/api/stats/templates/import'],
       ['GET', '/api/auth/sso'], ['GET', '/api/auth/sso/callback'], ['POST', '/api/admissions/rounds/r1/enrol'], ['GET', '/api/v1/courses'], ['POST', '/api/v1/org/units'],
       ['POST', '/api/admin/integrations/hooks'],
     ];
@@ -136,7 +136,7 @@ async function unitChecks({ check, root }) {
     assert.equal(g.quickTryAllowed({ id: 'u-made-here', role: 'admin' }), false, 'only sample accounts');
     assert.equal(g.adminReadOnly(people.admin), true);
     assert.equal(g.adminReadOnly(people.staff), false);
-    assert.deepEqual(Object.keys(require('../../server/lib/site-mode').QUICK_TRY), ['student', 'teacher', 'staff', 'admin']);
+    assert.deepEqual(Object.keys(require('../../server/lib/site-mode').QUICK_TRY), ['student', 'teacher', 'staff', 'approver', 'admin']);
   });
 
   await check('request bodies: __proto__, constructor and prototype keys are dropped at every depth, in JSON and in plain forms', async () => {
@@ -267,6 +267,10 @@ async function serverChecks({ check, root }) {
     setCookie('');
     const r = await call('POST', `/api/auth/demo/${who}`, { body: {}, headers: { 'X-Forwarded-For': `198.18.40.${Math.floor(Math.random() * 200) + 1}` } });
     assert.equal(r.status, 200, `${who}: ${JSON.stringify(r.data)}`);
+    if (r.data.demoPass) {
+      const step = r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+      assert.equal((await call('POST', '/api/auth/2fa/demo-pass', { body: {}, cookie: step })).status, 200, `${who}: the second step`);
+    }
     return cookie();
   };
   const patient = async (method, p, options) => {
@@ -306,7 +310,7 @@ async function serverChecks({ check, root }) {
 
     await check('demo admin lock: the demo offers a quick button for every sample role, the admin too, and the admin signs in read-only', async () => {
       const brand = await call('GET', '/api/branding', { cookie: '' });
-      assert.deepEqual(brand.data.demoTry, ['student', 'teacher', 'staff', 'admin']);
+      assert.deepEqual(brand.data.demoTry, ['student', 'teacher', 'staff', 'approver', 'admin']);
       await tryAs('admin');
       assert.ok(cookie().startsWith('scx_demo_sid='), cookie());
       const me = await call('GET', '/api/me');

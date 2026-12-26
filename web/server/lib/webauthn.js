@@ -110,7 +110,7 @@ function assertRpId(authData, rpId) {
  * Set auth.passkey.rpId and auth.passkey.origins for production; otherwise they come from the request.
  * Browsers refuse passkeys on bare IP addresses, so those are rejected with a clear code.
  */
-function siteFor(req, { passkey = {}, server = {}, publicUrl = '' }) {
+function siteFor(req, { passkey = {}, server = {}, publicUrl = '', appOrigins = [] }) {
   const forwardedHost = server.trustProxy && typeof req.headers['x-forwarded-host'] === 'string'
     ? req.headers['x-forwarded-host'].split(',')[0].trim()
     : '';
@@ -132,7 +132,7 @@ function siteFor(req, { passkey = {}, server = {}, publicUrl = '' }) {
     const proto = forwardedProto || (server.secureCookies ? 'https' : 'http');
     origins = [`${proto}://${hostHeader}`, ...listed];
   }
-  return { rpId, origins };
+  return { rpId, origins: [...origins, ...appOrigins] };
 }
 
 function cleanTransports(list) {

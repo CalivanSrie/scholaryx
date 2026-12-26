@@ -4,11 +4,13 @@ import { t, pick, requiredLanguage } from '../core/i18n.js';
 import { toast } from '../core/toast.js';
 import { addImportButton } from '../components/import-panel.js';
 import { emptyState, errorState, skeletons } from '../components/states.js';
+import { refused } from '../core/field-errors.js';
 import {
   field, input, pairFields, openForm, rowCard, smallButton, unitSelect, unitName, canManageUnit, manageable, toolbar, list,
 } from './academics-ui.js';
 
 const view = { list: null };
+const slug = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
 
 export function setUpCurricula(root) {
   view.list = list();
@@ -48,21 +50,33 @@ function categoryEditor(initial) {
   const rows = [];
   let n = 0;
   const onChange = { fn: () => {} };
+  const taken = () => rows.map((r) => r.typed()).filter(Boolean);
+  const keyed = () => {
+    const used = new Set(taken());
+    return new Map(rows.map((r) => {
+      if (r.typed()) return [r.uid, r.typed()];
+      const base = slug(r.name().en) || 'group';
+      let key = base === 'group' ? 'group-1' : base;
+      for (let i = 2; used.has(key); i += 1) key = `${base}-${i}`;
+      used.add(key);
+      return [r.uid, key];
+    }));
+  };
   const add = (cat = {}) => {
     const i = n++;
-    const key = input(`ac-cat-${i}-key`, cat.key, { maxlength: 30, spellcheck: 'false', placeholder: 'core' });
+    const key = input(`ac-cat-${i}-key`, cat.key, { maxlength: 30, spellcheck: 'false' });
     const name = pairFields(`ac-cat-${i}-name`, cat.name, t('academics.curricula.categoryName'), { max: 160 });
     const min = input(`ac-cat-${i}-min`, cat.minCredits == null ? '' : cat.minCredits, { type: 'number', inputmode: 'decimal', min: 0, max: 999, step: 0.5 });
     const remove = h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm' }, icon('trash'), h('span', {}, t('academics.remove')));
     const el = h('fieldset', { class: 'ac-subrow' },
       h('legend', { class: 'visually-hidden' }, t('academics.curricula.category')),
-      field(`ac-cat-${i}-key`, t('academics.curricula.categoryKey'), key),
       ...name.nodes,
       field(`ac-cat-${i}-min`, t('academics.curricula.minCredits'), min),
+      field(`ac-cat-${i}-key`, t('academics.curricula.categoryKey'), key, t('academics.curricula.categoryKeyHint')),
       h('div', { class: 'ac-subrow__end' }, remove));
-    const entry = { el, value: () => ({ key: key.value.trim().toLowerCase(), name: name.value(), minCredits: Number(min.value) || 0 }) };
+    const entry = { el, uid: `c${i}`, was: cat.key || '', typed: () => key.value.trim().toLowerCase(), name: name.value, min: () => Number(min.value) || 0 };
     remove.addEventListener('click', () => { rows.splice(rows.indexOf(entry), 1); el.remove(); onChange.fn(); });
-    key.addEventListener('change', () => onChange.fn());
+    el.addEventListener('input', () => onChange.fn());
     rows.push(entry);
     box.append(el);
   };
@@ -70,8 +84,12 @@ function categoryEditor(initial) {
   const more = smallButton(t('academics.curricula.addCategory'), () => { add(); onChange.fn(); }, { iconName: 'grid' });
   return {
     node: h('div', { class: 'ac-form-wide ac-group' }, h('h3', { class: 'ac-group__title' }, t('academics.curricula.categories')), box, more),
-    value: () => rows.map((r) => r.value()),
-    keys: () => rows.map((r) => r.value().key).filter(Boolean),
+    value: () => {
+      const keys = keyed();
+      return rows.map((r) => ({ key: keys.get(r.uid), name: r.name(), minCredits: r.min() }));
+    },
+    choices: () => rows.map((r, i) => ({ uid: r.uid, was: r.was, label: pick(r.name()) || r.typed() || t('academics.curricula.categoryNo', { no: i + 1 }) })),
+    keyOf: (uid) => keyed().get(uid) || '',
     onChange,
   };
 }
@@ -80,11 +98,12 @@ function courseEditor(initial, categories) {
   const box = h('div', { class: 'ac-rows' });
   const rows = [];
   let n = 0;
-  const options = (selected) => categories.keys().map((k) => h('option', { value: k, selected: k === selected }, k));
+  const options = (selected) => categories.choices().map((c) => h('option', { value: c.uid, selected: c.uid === selected }, c.label));
   const add = (c = {}) => {
     const i = n++;
     const code = input(`ac-cc-${i}-code`, c.courseCode, { maxlength: 20, spellcheck: 'false' });
-    const cat = h('select', { class: 'field__input', id: `ac-cc-${i}-cat` }, options(c.categoryKey));
+    const chosen = categories.choices().find((x) => x.was === c.categoryKey);
+    const cat = h('select', { class: 'field__input', id: `ac-cc-${i}-cat` }, options(chosen ? chosen.uid : ''));
     const required = h('input', { type: 'checkbox', id: `ac-cc-${i}-req`, checked: c.required !== false });
     const remove = h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm' }, icon('trash'), h('span', {}, t('academics.remove')));
     const el = h('fieldset', { class: 'ac-subrow ac-subrow--course' },
@@ -96,7 +115,7 @@ function courseEditor(initial, categories) {
     const entry = {
       el,
       refresh: () => { const v = cat.value; cat.replaceChildren(...options(v)); },
-      value: () => ({ courseCode: code.value.trim().toUpperCase(), categoryKey: cat.value, required: required.checked }),
+      value: () => ({ courseCode: code.value.trim().toUpperCase(), categoryKey: categories.keyOf(cat.value), required: required.checked }),
     };
     remove.addEventListener('click', () => { rows.splice(rows.indexOf(entry), 1); el.remove(); });
     rows.push(entry);
@@ -138,9 +157,11 @@ function openCurriculum(c) {
     ],
     errorMap: { code: 'ac-cur-code', unitId: 'ac-cur-unit', name: `ac-cur-name-${requiredLanguage()}`, degree: `ac-cur-degree-${requiredLanguage()}`, year: 'ac-cur-year', totalCredits: 'ac-cur-total' },
     onSubmit: async () => {
+      const blank = Object.fromEntries([['year', year], ['totalCredits', total]].filter(([, box]) => box.value === '').map(([key]) => [key, 'required']));
+      if (Object.keys(blank).length) throw refused(blank);
       const body = {
         code: code.value.trim(), unitId: unit.value, name: name.value(), degree: degree.value(), year: Number(year.value),
-        totalCredits: total.value === '' ? '' : Number(total.value), active: active.checked, categories: categories.value(), courses: courses.value(),
+        totalCredits: Number(total.value), active: active.checked, categories: categories.value(), courses: courses.value(),
       };
       if (isNew) await api('/academics/curricula', { method: 'POST', body });
       else await api(`/academics/curricula/${encodeURIComponent(c.id)}`, { method: 'POST', body });

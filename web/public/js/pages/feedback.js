@@ -140,7 +140,7 @@ async function mineView(box, focusId) {
   let topics = [];
   const list = h('ul', { class: 'fbk-list' });
   const more = h('button', { type: 'button', class: 'btn btn--outline' }, t('feedback.mine.more'));
-  const empty = h('p', { class: 'fbk-hint' }, t('feedback.mine.none'));
+  const empty = h('p', { class: 'empty' }, t('feedback.mine.none'));
   const load = async (reset) => {
     if (reset) items.length = 0;
     const data = await api(`/feedback/me?limit=${PAGE}&offset=${items.length}`);

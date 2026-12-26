@@ -1,5 +1,5 @@
 import { h, icon } from '../core/dom.js';
-import { t, hasText, pick, formatDate } from '../core/i18n.js';
+import { t, hasText, pick, formatDate, getLang } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
 import { pager as pagerBar } from '../components/pager.js';
 
@@ -18,7 +18,10 @@ export const weekday = (date) => {
   const d = new Date(`${date}T00:00:00Z`).getUTCDay();
   return d === 0 ? 7 : d;
 };
-export const dayText = (date, opts = {}) => formatDate(`${date}T12:00:00`, { month: 'short', ...opts });
+export const dayText = (date, { weekday: named, ...opts } = {}) => {
+  const text = formatDate(`${date}T12:00:00`, { month: 'short', ...opts });
+  return named ? `${new Intl.DateTimeFormat(getLang(), { weekday: named, timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))} ${text}` : text;
+};
 
 export function bkError(err) {
   const code = err && err.code;

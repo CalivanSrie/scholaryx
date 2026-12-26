@@ -7,10 +7,13 @@ const { spawn } = require('node:child_process');
 const { createDb } = require('../db');
 const { makePrivateDir } = require('./owner-only');
 const sm = require('./site-mode');
+const { datedSeed, weekOf } = require('../../scripts/lib/demo-clock');
 
 const TABLE = /^scx_[a-z0-9_]{1,60}$/;
 const SCRIPT_TIMEOUT_MS = 120000;
 const SKIPPED_SCRIPTS = new Set(['demo-university.js']);
+const FIRST_SCRIPTS = ['demo-website.js', 'demo-people.js', 'demo-academics.js', 'demo-grades.js'];
+const LAST_SCRIPTS = ['demo-inside.js', 'demo-quality.js', 'demo-dashboard.js'];
 const SCRIPT_ARGS = {
   'demo-academics.js': ['--teacher', sm.QUICK_TRY.teacher, '--student', sm.QUICK_TRY.student],
   'demo-docgen.js': ['--student', sm.QUICK_TRY.student, '--by', sm.QUICK_TRY.staff],
@@ -211,7 +214,7 @@ function assertDemoTarget(config) {
 function childEnv(config) {
   const p = sm.paths('demo', config);
   const env = { ...process.env };
-  for (const name of ['SCX_DB_URL', 'SCX_DB_TEST_URL', 'SCX_DB_VIEWER_URL', 'SCX_SMTP_URL', 'SCX_MAIL_FROM', 'SCX_TURNSTILE_SITE_KEY', 'SCX_TURNSTILE_SECRET_KEY', 'SCX_SSO_CLIENT_SECRET', 'SCX_ADMISSIONS_DB_URL', 'SCX_ADMISSIONS_DB_TEST_URL', 'SCX_ADMISSIONS_JSON_FILE', 'SCX_ADMISSIONS_KEY']) delete env[name];
+  for (const name of ['SCX_DB_URL', 'SCX_DB_TEST_URL', 'SCX_DB_VIEWER_URL', 'SCX_SMTP_URL', 'SCX_MAIL_FROM', 'SCX_TURNSTILE_SITE_KEY', 'SCX_TURNSTILE_SECRET_KEY', 'SCX_SSO_CLIENT_SECRET', 'SCX_ADMISSIONS_DB_URL', 'SCX_ADMISSIONS_DB_TEST_URL', 'SCX_ADMISSIONS_JSON_FILE', 'SCX_ADMISSIONS_KEY', 'SCX_ADMISSIONS_KEY_PREVIOUS']) delete env[name];
   for (const name of sm.DERIVED_SECRETS) env[name] = sm.deriveSecret(name);
   Object.assign(env, {
     SCX_NO_DOTENV: '1',
@@ -224,6 +227,7 @@ function childEnv(config) {
     SCX_SEED_FILE: sm.SAMPLE_SEED,
     SCX_DB_ADAPTER: config.database.adapter,
     SCX_JSON_FILE: p.json,
+    SCX_JSON_DEFER: '1',
     SCX_JOBS: '0',
   });
   if (config.database.adapter === 'postgres') env.SCX_DB_URL = sm.demoDbUrl(config.database);
@@ -273,7 +277,11 @@ function runScript(file, args, env, log, signal = null) {
 
 function demoScripts(root) {
   const dir = path.join(root, 'scripts');
-  return fs.readdirSync(dir).filter((f) => /^demo-[a-z0-9-]+\.js$/.test(f) && !SKIPPED_SCRIPTS.has(f)).sort().map((f) => path.join(dir, f));
+  const found = fs.readdirSync(dir).filter((f) => /^demo-[a-z0-9-]+\.js$/.test(f) && !SKIPPED_SCRIPTS.has(f)).sort();
+  const first = FIRST_SCRIPTS.filter((f) => found.includes(f));
+  const last = LAST_SCRIPTS.filter((f) => found.includes(f));
+  const rest = found.filter((f) => !first.includes(f) && !last.includes(f));
+  return [...first, ...rest, ...last].map((f) => path.join(dir, f));
 }
 
 async function accountIds(config) {
@@ -298,13 +306,31 @@ async function takeSnapshot(config, { log = console, makePool = pgPool, signal =
   if (config.database.adapter === 'json') await fs.promises.copyFile(p.json, path.join(tmp, 'db.json'));
   else await fs.promises.writeFile(path.join(tmp, 'pg.json'), JSON.stringify(await exportPg(config, { makePool })), { mode: 0o600 });
   const accounts = await accountIds(config);
-  fs.writeFileSync(path.join(tmp, 'manifest.json'), `${JSON.stringify({ createdAt: new Date().toISOString(), adapter: config.database.adapter, db: sm.dbIdentity('demo', config), accounts }, null, 2)}\n`, { mode: 0o600 });
+  fs.writeFileSync(path.join(tmp, 'manifest.json'), `${JSON.stringify({ createdAt: new Date().toISOString(), adapter: config.database.adapter, db: sm.dbIdentity('demo', config), data: sampleVersion(config.root), accounts }, null, 2)}\n`, { mode: 0o600 });
   stopIfAsked(signal);
   await fs.promises.rm(snap, { recursive: true, force: true });
   fs.renameSync(tmp, snap);
   log.log(`[site-mode] demo starting copy saved (${accounts.length} accounts)`);
   return accounts;
 }
+
+function sampleVersion(root) {
+  const dir = path.join(root, 'scripts');
+  const hash = crypto.createHash('sha256');
+  const files = [...demoScripts(root)];
+  for (const sub of ['fixtures', 'lib']) {
+    if (!fs.existsSync(path.join(dir, sub))) continue;
+    for (const e of fs.readdirSync(path.join(dir, sub), { withFileTypes: true, recursive: true })) {
+      if (e.isFile() && (sub === 'fixtures' || e.name.startsWith('demo-'))) files.push(path.join(e.parentPath, e.name));
+    }
+  }
+  const legal = path.join(root, 'server', 'lib', 'legal');
+  if (fs.existsSync(legal)) for (const name of fs.readdirSync(legal)) files.push(path.join(legal, name));
+  for (const file of files.sort()) hash.update(`${path.relative(dir, file).split(path.sep).join('/')}\n`).update(fs.readFileSync(file));
+  return hash.digest('hex').slice(0, 32);
+}
+
+const newerSample = (manifest, config) => process.env.SCX_DEMO_RESET_ON_START === '1' && Boolean(manifest.createdAt) && manifest.data !== sampleVersion(config.root);
 
 function manifestFits(manifest, config) {
   if (!manifest || manifest.adapter !== config.database.adapter) return false;
@@ -356,7 +382,7 @@ async function prepareDemo(config, { log = console, warmUp = null, makePool = pg
   if (pg) await assertDemoDatabase(config, { makePool, missingOk: true });
   const manifest = sm.manifestOf();
   const marker = `${dir}.preparing`;
-  if (manifestFits(manifest, config)) {
+  if (manifestFits(manifest, config) && !newerSample(manifest, config)) {
     await fs.promises.rm(marker, { force: true });
     return { created: false };
   }
@@ -371,6 +397,9 @@ async function prepareDemo(config, { log = console, warmUp = null, makePool = pg
   }
   for (const d of [p.uploads, p.site, p.forms]) makePrivateDir(d);
   await copyInto(sm.SAMPLE_FILES, p.forms, { signal });
+  const seed = datedSeed(await fs.promises.readFile(sm.SAMPLE_SEED, 'utf8'), Date.now());
+  if (seed) await fs.promises.writeFile(sm.datedSeedFile(), seed, { mode: 0o600 });
+  else await fs.promises.rm(sm.datedSeedFile(), { force: true });
   if (pg) {
     await emptyDemoPg(config, makePool);
     if (!(await runScript(path.join(config.root, 'scripts', 'setup-postgres.js'), ['--demo-db'], setupEnv(config), log, signal))) {
@@ -389,6 +418,7 @@ async function prepareDemo(config, { log = console, warmUp = null, makePool = pg
   for (const file of demoScripts(config.root)) {
     if (!(await runScript(file, SCRIPT_ARGS[path.basename(file)] || [], childEnv(config), log, signal))) throw new sm.SiteModeError('demo_seed_failed');
   }
+  if (typeof warmUp === 'function') await warmUp();
   log.log('[site-mode] demo data made from the sample university');
   await takeSnapshot(config, { log, makePool, signal });
   await fs.promises.rm(marker, { force: true });
@@ -440,4 +470,49 @@ async function restoreDemo(config, { log = console, makePool = pgPool, signal = 
   return manifest;
 }
 
-module.exports = { prepareDemo, restoreDemo, halfRestored, takeSnapshot, assertDemoTarget, assertDemoDatabase, manifestFits, childEnv, demoScripts, exportPg, restorePg, orderedTables };
+const lastWeekOf = (config) => `${assertDemoTarget(config)}.last-week`;
+
+function weekPassed(manifest = sm.manifestOf(), now = Date.now()) {
+  const made = Date.parse((manifest && manifest.createdAt) || '');
+  return Number.isFinite(made) && weekOf(made) < weekOf(now);
+}
+
+async function putLastWeekBack(config) {
+  const kept = lastWeekOf(config);
+  if (!fs.existsSync(kept)) return false;
+  const dir = assertDemoTarget(config);
+  if (manifestFits(sm.manifestOf(), config)) {
+    await fs.promises.rm(kept, { recursive: true, force: true });
+    return false;
+  }
+  makePrivateDir(dir);
+  await emptyFolder(dir);
+  await fs.promises.writeFile(restoreMarker(config), new Date().toISOString(), { mode: 0o600 });
+  fs.renameSync(kept, sm.paths('demo', config).snapshot);
+  await fs.promises.rm(`${dir}.preparing`, { force: true });
+  return true;
+}
+
+async function renewDemo(config, { log = console, warmUp = null, makePool = pgPool, signal = null } = {}) {
+  const dir = assertDemoTarget(config);
+  const kept = lastWeekOf(config);
+  if (!manifestFits(sm.manifestOf(), config) || !weekPassed()) return { renewed: false };
+  stopIfAsked(signal);
+  await fs.promises.rm(kept, { recursive: true, force: true });
+  await fs.promises.writeFile(`${dir}.preparing`, new Date().toISOString(), { mode: 0o600 });
+  fs.renameSync(sm.paths('demo', config).snapshot, kept);
+  try {
+    await prepareDemo(config, { log, warmUp, makePool, signal });
+  } catch (err) {
+    if (signal && signal.aborted) throw err;
+    log.error(`[site-mode] this week's demo data could not be made: ${err.message}; last week's stays in use and it is tried again the next night`);
+    await putLastWeekBack(config);
+    await restoreDemo(config, { log, makePool, signal });
+    return { renewed: false };
+  }
+  await fs.promises.rm(kept, { recursive: true, force: true });
+  log.log('[site-mode] demo data moved on to this week');
+  return { renewed: true };
+}
+
+module.exports = { prepareDemo, renewDemo, weekPassed, putLastWeekBack, restoreDemo, halfRestored, takeSnapshot, assertDemoTarget, assertDemoDatabase, manifestFits, childEnv, demoScripts, sampleVersion, SCRIPT_ARGS, exportPg, restorePg, orderedTables };

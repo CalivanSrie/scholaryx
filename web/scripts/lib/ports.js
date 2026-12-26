@@ -51,4 +51,8 @@ async function waitForServer(child, port, log, { tries = 1500 } = {}) {
   throw startError(port, log());
 }
 
-module.exports = { testPort, startError, waitForServer };
+async function dropClosedConnections() {
+  for (let i = 0; i < 2; i += 1) await new Promise((resolve) => { setImmediate(resolve); });
+}
+
+module.exports = { testPort, startError, waitForServer, dropClosedConnections };

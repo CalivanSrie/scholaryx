@@ -38,7 +38,7 @@ const RAW = [
     { key: 'name.th', edit: 'D', type: 'text', max: 120, fill: 'name', name: { en: 'Full name (Thai)', th: 'ชื่อ-นามสกุล (ไทย)' } },
     { key: 'name.en', edit: 'D', type: 'text', max: 120, fill: 'name', name: { en: 'Full name (English)', th: 'ชื่อ-นามสกุล (อังกฤษ)' } },
     { key: 'facultyId', edit: 'R', type: 'text', source: 'org', name: { en: 'Faculty', th: 'คณะ' } },
-    { key: 'campusId', edit: 'R', type: 'text', source: 'org', name: { en: 'Campus / centre', th: 'ศูนย์' } },
+    { key: 'campusId', edit: 'R', type: 'text', source: 'org', name: { en: 'Campus / centre', th: 'วิทยาเขต / ศูนย์' } },
     { key: 'curriculumId', edit: 'R', type: 'curriculum', name: { en: 'Curriculum', th: 'หลักสูตร' } },
     { key: 'majorId', edit: 'R', type: 'text', max: 60, name: { en: 'Major / track', th: 'วิชาเอก/กลุ่มวิชา/แขนงวิชา' } },
     { key: 'level', edit: 'R', type: 'select:level', name: { en: 'Level of study', th: 'ระดับการศึกษา' } },

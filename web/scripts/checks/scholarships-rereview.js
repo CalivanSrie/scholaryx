@@ -72,6 +72,7 @@ async function scholarshipRereviewChecks({ check, root }) {
     await decide('rev1', k.id);
     return { who, c, a, k };
   };
+  const announce = async (c) => x.callAction(await user('mgr'), c.id, 'announce', { version: (await db.getScholarshipCall(c.id)).version });
   try {
     await check('scholarship re-review 1: before the announcement the student’s case view carries no effect key or retry that tells the outcome', async () => {
       for (const action of ['approve', 'reject']) {
@@ -95,13 +96,14 @@ async function scholarshipRereviewChecks({ check, root }) {
     await check('scholarship re-review 2a: an award ended while its credit is granted keeps the credit key when the credit cannot be withdrawn yet, so the hourly job withdraws it', async () => {
       useSink();
       try {
-        const { a, k } = await atFinance({ kind: 'tuition', termId: '2569-2' });
+        const { a, k, c } = await atFinance({ kind: 'tuition', termId: '2569-2' });
         onGrant = async () => {
           const made = await awardOf(a.id);
           await x.withdrawAward(await user('fin'), made.id, { version: made.version, reason: 'error' }, { prove: w.prove });
           failWithdraw = 1;
         };
         await decide('fin', k.id);
+        await announce(c);
         const award = await awardOf(a.id);
         const key = `sch|${award.id}`;
         assert.equal(award.status, 'withdrawn');
@@ -120,7 +122,7 @@ async function scholarshipRereviewChecks({ check, root }) {
     await check('scholarship re-review 2b: an award ended while its credit is granted and fees are switched off is settled once fees are back on', async () => {
       useSink();
       try {
-        const { a, k } = await atFinance({ kind: 'tuition', termId: '2569-2' });
+        const { a, k, c } = await atFinance({ kind: 'tuition', termId: '2569-2' });
         onGrant = async () => {
           const made = await awardOf(a.id);
           await x.withdrawAward(await user('fin'), made.id, { version: made.version, reason: 'error' }, { prove: w.prove });
@@ -128,6 +130,7 @@ async function scholarshipRereviewChecks({ check, root }) {
         };
         try {
           await decide('fin', k.id);
+          await announce(c);
         } finally {
           w.off.delete('fees');
         }
@@ -147,8 +150,9 @@ async function scholarshipRereviewChecks({ check, root }) {
     await check('scholarship re-review 2c: a credit granted before its key was saved is still withdrawn when the award ends while fees are off', async () => {
       useSink();
       try {
-        const { a, k } = await atFinance({ kind: 'tuition', termId: '2569-2' });
+        const { a, k, c } = await atFinance({ kind: 'tuition', termId: '2569-2' });
         await decide('fin', k.id);
+        await announce(c);
         let award = await awardOf(a.id);
         const key = award.creditKey;
         assert.equal(credits.get(key).status, 'applied');

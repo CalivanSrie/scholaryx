@@ -330,7 +330,7 @@ async function studentJourney({ check, root }) {
         assert.ok(codes.includes(r.status), `${url}: ${r.status}`);
       }
       assert.deepEqual(need(await request(S, 'GET', '/api/grades/sections')).sections || [], []);
-      const staffOwn = need(await request(names.staff, 'POST', '/api/requests', { itemId: 'student-status', contact: { phone: '+66811111111', email: 'somsri.t@example.edu' } }), 201).request;
+      const staffOwn = need(await request(names.staff, 'POST', '/api/requests', { itemId: 'name-change', contact: { phone: '+66811111111', email: 'somsri.t@example.edu' } }), 201).request;
       assert.equal((await request(S, 'GET', `/api/requests/${staffOwn.id}`)).status, 404);
       for (const p of ['/staff', '/console', '/dashboard', '/backups']) {
         const r = await request(S, 'GET', p, undefined, { Accept: 'text/html' });

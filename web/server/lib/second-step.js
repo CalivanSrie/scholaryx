@@ -8,17 +8,21 @@
  */
 
 const crypto = require('node:crypto');
-const { readAuthCookie, authCookie, appendCookie } = require('./http');
+const { HttpError, readAuthCookie, authCookie, appendCookie } = require('./http');
 const totp = require('./totp');
 const vault = require('./vault');
 const { sweepEvery } = require('./timers');
+const { stepsShared } = require('./signin-steps');
 
 const COOKIE = 'scx_2fa';
 const PENDING_MS = 5 * 60 * 1000;
 const MAX_TRIES = 5;
 const MAX_PENDING = 50000;
+const MAX_PENDING_PER_USER = 1000;
+const KIND = 'second-step';
+const DEMO_KIND = 'demo-pass';
 
-function createSecondStep({ secure, maxPending = MAX_PENDING }) {
+function createSecondStep({ secure, maxPending = MAX_PENDING, db = null, remember = null }) {
   const pending = new Map(); // token hash → { userId, expires, tries }
   const checking = new WeakSet();
   const hashOf = (t) => crypto.hash('sha256', String(t), 'base64url');
@@ -33,20 +37,61 @@ function createSecondStep({ secure, maxPending = MAX_PENDING }) {
     for (const [k, p] of pending) if (p.expires < now) pending.delete(k);
   }, 60 * 1000);
 
+  const inDb = {
+    async begin(res, user, { demo = false, done = null } = {}) {
+      const token = crypto.randomBytes(32).toString('base64url');
+      const wait = await db.startSignInStep(
+        { key: hashOf(token), kind: demo === true ? DEMO_KIND : KIND, userId: user.id, data: { remember: Boolean(done) }, expiresAt: Date.now() + PENDING_MS },
+        { max: MAX_PENDING_PER_USER, replaceOldest: true },
+      );
+      if (wait) throw new HttpError(429, 'too_many_attempts');
+      setCookie(res, token, PENDING_MS);
+    },
+    async dropUser(userId) {
+      for (const kind of [KIND, DEMO_KIND]) await db.endSignInSteps(kind, userId);
+    },
+    async peek(req) {
+      const key = keyOf(req);
+      const step = key ? await db.trySignInStep(KIND, key, { max: MAX_TRIES }) : null;
+      return step ? step.userId : null;
+    },
+    async fail(req, { counts = true } = {}) {
+      const key = keyOf(req);
+      return !key || !(await db.endSignInTry(KIND, key, { counts, max: MAX_TRIES }));
+    },
+    async wrongDemo(req) {
+      const key = keyOf(req);
+      if (!key || !(await db.trySignInStep(DEMO_KIND, key, { max: MAX_TRIES }))) return '';
+      return (await db.endSignInTry(DEMO_KIND, key, { counts: true, max: MAX_TRIES })) ? 'wrong' : 'over';
+    },
+    async use(kind, req, res) {
+      const key = keyOf(req);
+      const step = key ? await db.useSignInStep(kind, key) : null;
+      if (step || kind === KIND) setCookie(res, '', 0);
+      if (step && step.data.remember && remember) await remember(step.userId, req);
+      return step ? step.userId : null;
+    },
+  };
+
   return {
     /** Password (or university account) accepted: wait for the code. */
     begin(res, user, { demo = false, done = null } = {}) {
+      if (stepsShared(db)) return inDb.begin(res, user, { demo, done });
       const token = crypto.randomBytes(32).toString('base64url');
       while (pending.size >= maxPending) pending.delete(pending.keys().next().value);
       pending.set(hashOf(token), { userId: user.id, expires: Date.now() + PENDING_MS, tries: 0, open: 0, demo: demo === true, done });
       setCookie(res, token, PENDING_MS);
+      return undefined;
     },
     /** Forgets every sign-in waiting for a code for this person (password changed, signed out everywhere). */
     dropUser(userId) {
+      if (stepsShared(db)) return inDb.dropUser(userId);
       for (const [k, p] of pending) if (p.userId === userId) pending.delete(k);
+      return undefined;
     },
     /** The user id waiting on this browser, or null. */
     peek(req) {
+      if (stepsShared(db)) return inDb.peek(req);
       const p = pending.get(keyOf(req));
       if (!p || p.demo === true || !(p.expires > Date.now())) return null;
       if (!checking.has(req)) {
@@ -56,7 +101,18 @@ function createSecondStep({ secure, maxPending = MAX_PENDING }) {
       }
       return p.userId;
     },
+    wrongDemo(req) {
+      if (stepsShared(db)) return inDb.wrongDemo(req);
+      const key = keyOf(req);
+      const p = pending.get(key);
+      if (!p || p.demo !== true || !(p.expires > Date.now())) return '';
+      p.tries += 1;
+      if (p.tries < MAX_TRIES) return 'wrong';
+      pending.delete(key);
+      return 'over';
+    },
     takeDemo(req, res) {
+      if (stepsShared(db)) return inDb.use(DEMO_KIND, req, res);
       const key = keyOf(req);
       const p = pending.get(key);
       if (!p || p.demo !== true || !(p.expires > Date.now())) return null;
@@ -67,6 +123,7 @@ function createSecondStep({ secure, maxPending = MAX_PENDING }) {
     },
     /** A wrong code. Returns true when the tries are used up (start again from the password). */
     fail(req, { counts = true } = {}) {
+      if (stepsShared(db)) return inDb.fail(req, { counts });
       const key = keyOf(req);
       const p = pending.get(key);
       if (!p) return true;
@@ -81,6 +138,7 @@ function createSecondStep({ secure, maxPending = MAX_PENDING }) {
     },
     /** The code was right: forget the wait. */
     finish(req, res) {
+      if (stepsShared(db)) return inDb.use(KIND, req, res).then(Boolean);
       const key = keyOf(req);
       const p = pending.get(key);
       pending.delete(key);
@@ -100,6 +158,7 @@ const LOCK_AFTER = 20;
 const QUIET_MS = 24 * 60 * 60 * 1000;
 const FIRST_WAIT_MS = 15 * 60 * 1000;
 const MAX_WAIT_MS = 24 * 60 * 60 * 1000;
+const MAX_SAVES = 10;
 
 /** Seconds left before a code from the app is checked again for this account (0 = now). */
 function codeWait(guard, now = Date.now()) {
@@ -127,9 +186,6 @@ function queuesOf(db) {
 }
 
 function createCodeCheck(db, { now = Date.now, openSecret = (sealed) => vault.openText('twoFactor', sealed) } = {}) {
-  // One code check at a time per account. Checking a code and recording its use are a read and a later write;
-  // two requests with the same code at the same moment (a database that waits on I/O in between) would both
-  // see it unused. One server process only, like the sessions (SECURITY.md).
   const queues = queuesOf(db);
   function oneAtATime(userId, fn) {
     const run = (queues.get(userId) || Promise.resolve()).then(fn);
@@ -152,44 +208,51 @@ function createCodeCheck(db, { now = Date.now, openSecret = (sealed) => vault.op
      */
     use(user, code, then = null) {
       return oneAtATime(user.id, async () => {
-        const fresh = await db.findUserById(user.id);
-        const tf = (fresh && fresh.twoFactor) || {};
-        if (!tf.enabled || !tf.secret) return { used: null, wait: 0, lockedFor: 0 };
-        const { guard, ...rest } = tf;
-        const at = now();
-        const given = String(code || '').trim();
-        const isAppCode = /^\d{6}$/.test(given.replace(/\s/g, ''));
-        if (isAppCode && codeWait(guard, at)) return { used: null, wait: codeWait(guard, at), lockedFor: 0 };
-        let used = null;
-        let patch;
-        if (isAppCode) {
-          const step = totp.verify(openSecret(tf.secret), given, { lastStep: tf.lastStep || 0, now: at });
-          if (step !== null) {
-            used = 'code';
-            patch = { ...rest, lastStep: step };
-          }
-        } else {
-          const left = tf.backup || [];
-          const hash = await totp.matchBackupCode(given, left);
-          if (hash) {
-            used = 'backup';
-            patch = { ...rest, backup: left.filter((h) => h !== hash) };
-          }
+        for (let i = 0; i < MAX_SAVES; i += 1) {
+          const result = await attempt(user, code);
+          if (!result) continue;
+          if (result.used && then) await then(await db.findUserById(user.id));
+          return result;
         }
-        if (!used) {
-          const waiting = codeWait(guard, at) > 0;
-          if (waiting && guard.raised) return { used: null, wait: 0, lockedFor: 0 };
-          const next = { ...afterWrongCode(guard, at), ...(waiting ? { raised: true } : {}) };
-          await db.updateUser(user.id, { twoFactor: { ...rest, guard: next } });
-          const started = next.lockedUntil && next.lockedUntil !== (guard && guard.lockedUntil);
-          return { used: null, wait: 0, lockedFor: started ? codeWait(next, at) : 0, firstWait: Boolean(started) && next.count === LOCK_AFTER };
-        }
-        await db.updateUser(user.id, { twoFactor: patch });
-        if (then) await then(await db.findUserById(user.id));
-        return { used, wait: 0, lockedFor: 0 };
+        throw new HttpError(429, 'too_many_attempts');
       });
     },
   };
+
+  async function attempt(user, code) {
+    const fresh = await db.findUserById(user.id);
+    const tf = (fresh && fresh.twoFactor) || {};
+    if (!tf.enabled || !tf.secret) return { used: null, wait: 0, lockedFor: 0 };
+    const save = async (twoFactor) => (await db.updateUser(user.id, { twoFactor }, { expect: { twoFactor: tf } })) !== null;
+    const { guard, ...rest } = tf;
+    const at = now();
+    const given = String(code || '').trim();
+    const isAppCode = /^\d{6}$/.test(given.replace(/\s/g, ''));
+    if (isAppCode && codeWait(guard, at)) return { used: null, wait: codeWait(guard, at), lockedFor: 0 };
+    let used = null;
+    let patch;
+    if (isAppCode) {
+      const step = totp.verify(openSecret(tf.secret), given, { lastStep: tf.lastStep || 0, now: at });
+      if (step !== null) {
+        used = 'code';
+        patch = { ...rest, lastStep: step };
+      }
+    } else {
+      const left = tf.backup || [];
+      const hash = await totp.matchBackupCode(given, left);
+      if (hash) {
+        used = 'backup';
+        patch = { ...rest, backup: left.filter((h) => h !== hash) };
+      }
+    }
+    if (used) return (await save(patch)) ? { used, wait: 0, lockedFor: 0 } : null;
+    const waiting = codeWait(guard, at) > 0;
+    if (waiting && guard.raised) return { used: null, wait: 0, lockedFor: 0 };
+    const next = { ...afterWrongCode(guard, at), ...(waiting ? { raised: true } : {}) };
+    if (!(await save({ ...rest, guard: next }))) return null;
+    const started = next.lockedUntil && next.lockedUntil !== (guard && guard.lockedUntil);
+    return { used: null, wait: 0, lockedFor: started ? codeWait(next, at) : 0, firstWait: Boolean(started) && next.count === LOCK_AFTER };
+  }
 }
 
 const checks = new WeakMap();

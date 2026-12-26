@@ -7,6 +7,10 @@ import { nothingHere } from '../components/states.js';
 
 const PAGE = 50;
 const state = { filters: null, query: {}, offset: 0, sort: 'studentId' };
+const statusText = (r) => {
+  const name = r.statusName ? pick(r.statusName) : '';
+  return !r.status ? '-' : !name ? r.status : /^\d/.test(r.status) ? `${r.status} ${name}` : name;
+};
 
 start(async () => {
   const { me } = await boot({ page: 'class-lists', titleKey: 'classlists.pageTitle' });
@@ -19,7 +23,7 @@ start(async () => {
   try {
     state.filters = await api('/class-lists/filters');
   } catch (err) {
-    root.replaceChildren(errorLine(err));
+    root.replaceChildren(errorLine(err, () => location.reload()));
     return;
   }
   root.replaceChildren(state.filters.role === 'staff' ? staffForm() : studentHead(), h('div', { id: 'cl-list', 'aria-live': 'polite' }));
@@ -45,10 +49,12 @@ function staffForm() {
     majorId: input({ maxlength: '60' }),
     admissionYear: select([any, ...f.years.map((y) => ({ value: String(y), label: String(getLang() === 'th' ? y + 543 : y) }))]),
   };
+  const part = (keys) => keys.map((k) => field(t(`classlists.filter.${k}`), controls[k]));
   const form = h('form', { class: 'rg-form', novalidate: true },
-    ...Object.entries(controls).map(([k, c]) => field(t(`classlists.filter.${k}`), c)),
+    ...part(['facultyId', 'curriculumId', 'admissionYear']),
+    h('details', { class: 'fold cl-more' }, h('summary', {}, t('classlists.moreFilters')), h('div', { class: 'fold__body rg-form' }, ...part(['campusId', 'level', 'programType', 'majorId']))),
     h('div', { class: 'rg-actions' },
-      h('button', { type: 'submit', class: 'btn btn--primary btn--sm' }, t('classlists.show')),
+      h('button', { type: 'submit', class: 'btn btn--outline btn--sm' }, t('classlists.show')),
       button(t('classlists.exportXlsx'), () => download('xlsx')),
       button(t('classlists.exportDocx'), () => download('docx'))));
   form.addEventListener('submit', (e) => {
@@ -75,7 +81,7 @@ async function load() {
   try {
     data = await api(`/class-lists?${params({ limit: PAGE, offset: state.offset })}`);
   } catch (err) {
-    box.replaceChildren(errorLine(err));
+    box.replaceChildren(errorLine(err, load));
     return;
   }
   const staff = data.role === 'staff';
@@ -85,7 +91,7 @@ async function load() {
     load();
   });
   const head = [t('classlists.col.seq'), sortBtn, t('classlists.col.name'), ...(staff ? [t('classlists.col.status')] : []), t('classlists.col.group')];
-  const rows = data.items.map((r) => [String(r.seq), r.studentId, pick(r.name), ...(staff ? [r.status ? `${r.status} ${r.statusName ? pick(r.statusName) : ''}`.trim() : '-'] : []), r.cohortGroup || '-']);
+  const rows = data.items.map((r) => [String(r.seq), r.studentId, pick(r.name), ...(staff ? [statusText(r)] : []), r.cohortGroup || '-']);
   const pager = h('div', { class: 'rg-actions' },
     h('span', { class: 'rg-muted' }, t('classlists.total', { n: String(data.total) })),
     state.offset > 0 ? button(t('classlists.prev'), () => { state.offset = Math.max(0, state.offset - PAGE); return load(); }) : null,

@@ -13,6 +13,7 @@
   background: var(--c-info-bg);
   color: var(--c-primary-strong);
 }
+.table-scroll .status-tag { width: max-content; max-width: 14rem; overflow-wrap: break-word; }
 .status-tag .icon { width: 1rem; height: 1rem; flex: none; }
 .status-tag--neutral, .status-tag--cancelled { background: var(--c-surface-2); color: var(--c-text-2); }
 .status-tag--warn, .status-tag--processing { background: var(--c-warn-bg); color: var(--c-warn-text); }

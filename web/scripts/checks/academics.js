@@ -459,7 +459,7 @@ async function serverChecks({ check, root }) {
       ctx.section = s.data.section.id;
       assert.equal(s.data.section.unitId, ctx.eng, 'the course unit when none is given');
       assert.equal((await post('eng', '/api/academics/sections', { termId: '2569-2', courseCode: 'ENG101', section: '01' })).data.error, 'section_exists');
-      assert.equal(fields(await post('eng', '/api/academics/sections', { termId: '2569-2', courseCode: 'ENG101', section: '02', teachers: ['64000001'] })).teachers, 'unknown:64000001', 'only teachers teach');
+      assert.equal(fields(await post('eng', '/api/academics/sections', { termId: '2569-2', courseCode: 'ENG101', section: '02', teachers: ['64000001'] })).teachers, 'not_teacher:64000001', 'only teachers teach');
       assert.equal(fields(await post('eng', '/api/academics/sections', { termId: '2569-9', courseCode: 'ENG101', section: '02' })).termId, 'unknown');
       assert.equal((await post('eng', '/api/academics/sections', { termId: '2569-2', courseCode: 'BUS101', section: '01' })).status, 403);
       const enrol = (as, studentId, status) => post(as, `/api/academics/sections/${encodeURIComponent(ctx.section)}/enrollments`, { studentId, status });

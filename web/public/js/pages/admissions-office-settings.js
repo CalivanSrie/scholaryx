@@ -4,7 +4,7 @@ import { t } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
 import { withProof } from '../components/proof-dialog.js';
 
-const NUMBERS = [['maxChoices', 1, 5], ['codeMinutes', 5, 30], ['confirmDays', 1, 30], ['retentionDays', 90, 1825]];
+const NUMBERS = [['maxChoices', 1, 5], ['codeMinutes', 5, 10], ['confirmDays', 1, 30], ['retentionDays', 90, 1825]];
 
 export const ready = (me) => Boolean(me.admissions && me.admissions.root);
 

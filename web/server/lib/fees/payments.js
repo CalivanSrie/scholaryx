@@ -3,6 +3,7 @@
 const money = require('../money');
 const L = require('./ledger');
 const C = require('./channels');
+const { holdOwnFiles } = require('../keyed-lock');
 
 const MAX_PENDING_SLIPS = 3;
 const REF_MAX = 60;
@@ -103,7 +104,7 @@ module.exports = function payments(svc) {
   svc.uploadSlip = async (user, buffer) => {
     if (!svc.rights.isStudent(user) || !svc.rights.active(user) || !svc.slipsOn()) throw svc.fail(404, 'not_found');
     try {
-      const ref = await svc.files.save(user.id, buffer, await svc.usedSlips(user));
+      const ref = await svc.files.save(user.id, buffer, () => svc.usedSlips(user));
       return { file: { id: ref.id, name: `slip.${ref.ext}`, size: ref.size, type: ref.ext } };
     } catch (err) {
       if (err.code === 'records_key_missing') throw svc.fail(404, 'not_found');
@@ -182,8 +183,16 @@ module.exports = function payments(svc) {
     if (record && !record.revokedAt) await maker.revoke(record, { id: byId }, reason);
   };
 
+  svc.receiptLangs = async (studentIds) => {
+    const on = svc.langs();
+    const out = {};
+    for (const u of (await svc.namesOf(studentIds)).values()) if (u && on.includes(u.lang)) out[u.id] = u.lang;
+    return out;
+  };
+
   svc.confirmPayment = async (p, decider) => {
-    const out = await db.confirmFeePayment({ id: p.id, expectedVersion: p.version, by: decider, at: svc.nowIso(), lang: svc.config().receiptLang, number: svc.numberOf('receipt') });
+    const langs = await svc.receiptLangs([p.studentId]);
+    const out = await db.confirmFeePayment({ id: p.id, expectedVersion: p.version, by: decider, at: svc.nowIso(), lang: langs[p.studentId] || svc.config().receiptLang, number: svc.numberOf('receipt') });
     if (!out.existing) {
       svc.audit({ action: 'fee_payment_confirmed', name: `${p.id} ${out.receipt.number}` }, { id: decider, name: '' });
       svc.audit({ action: 'fee_receipt_issued', name: `${out.receipt.id} ${out.receipt.number}` }, { id: decider, name: '' });
@@ -270,7 +279,8 @@ module.exports = function payments(svc) {
     const decider = svc.deciderOf(c) || 'system';
     if (b.status === 'pending') {
       const approve = c.status === 'approved';
-      const out = await db.decideFeeBatch({ id: b.id, expectedVersion: b.version, approve, by: decider, at: svc.nowIso(), lang: svc.config().receiptLang, number: svc.numberOf('receipt') });
+      const langs = approve ? await svc.receiptLangs((await db.listFeePayments({ batchId: b.id, limit: 2000 })).map((p) => p.studentId)) : {};
+      const out = await db.decideFeeBatch({ id: b.id, expectedVersion: b.version, approve, by: decider, at: svc.nowIso(), lang: svc.config().receiptLang, langs, number: svc.numberOf('receipt') });
       if (!out.existing) {
         svc.audit({ action: 'fee_batch_decided', name: `${b.id} ${approve ? 'confirmed' : 'rejected'} ${b.rows}` }, { id: decider, name: '' });
         for (const r of out.receipts) svc.audit({ action: 'fee_receipt_issued', name: `${r.id} ${r.number}` }, { id: decider, name: '' });
@@ -320,4 +330,6 @@ module.exports = function payments(svc) {
   };
 
   svc.checkRowsAmount = (text) => (typeof text === 'string' ? money.parse(text) : null);
+
+  holdOwnFiles(svc, ['sendSlip']);
 };

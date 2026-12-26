@@ -6,7 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vault = require('./vault');
 
-const KINDS = ['files', 'twoFactor', 'records'];
+const KEY_NAMES = { ...vault.KEY_NAMES, admissions: 'SCX_ADMISSIONS_KEY' };
+const PREVIOUS_NAMES = { ...vault.PREVIOUS_NAMES, admissions: 'SCX_ADMISSIONS_KEY_PREVIOUS' };
+const KINDS = ['files', 'twoFactor', 'records', 'admissions'];
 const MAGIC = Buffer.from('SCXE1');
 const TEXT_MARK = 'U0NYRT';
 const SEALED_TEXT = /^([a-z0-9]{1,4}:)?(U0NYRT[EFGH][A-Za-z0-9+/]*={0,2})$/;
@@ -324,6 +326,114 @@ async function refreshDigestsPg(pool, ring) {
   return out;
 }
 
+function newEmailHash(ring, hash, sealed) {
+  const { emailHashWith } = require('./admissions');
+  const k = ring.admissions;
+  const email = vault.openBuffer(k.now, Buffer.from(String(sealed), 'base64')).toString('utf8');
+  const next = emailHashWith(k.now, email);
+  if (hash === next) return null;
+  if (hash !== emailHashWith(k.old, email)) throw new Error('the email is not the one the hash was made of');
+  return next;
+}
+
+function rehash(ring, list, out) {
+  const changes = [];
+  for (const { id, hash, sealed } of list) {
+    if (!sealed) continue;
+    out.checked += 1;
+    try {
+      const next = newEmailHash(ring, hash, sealed);
+      if (next) changes.push({ id, hash, next });
+    } catch {
+      out.unreadable += 1;
+    }
+  }
+  return changes;
+}
+
+function refreshEmailHashesJson(data, ring) {
+  const out = { checked: 0, moved: 0, unreadable: 0 };
+  if (!ring.admissions || !ring.admissions.old) return out;
+  const people = new Map((data.applicants || []).map((a) => [a.id, a]));
+  for (const c of rehash(ring, [...people.values()].map((a) => ({ id: a.id, hash: a.emailHash, sealed: a.emailSealed })), out)) {
+    people.get(c.id).emailHash = c.next;
+    out.moved += 1;
+  }
+  return out;
+}
+
+async function refreshEmailHashesPg(pool, ring, { dryRun = false } = {}) {
+  const out = { checked: 0, moved: 0, unreadable: 0 };
+  if (!ring.admissions || !ring.admissions.old) return out;
+  const exists = await pool.query("SELECT to_regclass('adm_applicants') AS a");
+  if (!exists.rows[0].a) return out;
+  let after = '';
+  for (;;) {
+    const { rows } = await pool.query("SELECT id, email_hash AS hash, email_sealed AS sealed FROM adm_applicants WHERE email_sealed <> '' AND id > $1 ORDER BY id LIMIT 1000", [after]);
+    if (!rows.length) return out;
+    after = rows[rows.length - 1].id;
+    const changes = rehash(ring, rows, out);
+    if (!changes.length || dryRun) continue;
+    const done = await pool.query(`UPDATE adm_applicants a SET email_hash = c.next FROM unnest($1::text[], $2::text[], $3::text[]) AS c (id, hash, next)
+      WHERE a.id = c.id AND a.email_hash = c.hash`, [changes.map((c) => c.id), changes.map((c) => c.hash), changes.map((c) => c.next)]);
+    out.moved += done.rowCount;
+  }
+}
+
+function carryList(list, carryOne, count) {
+  let changed = false;
+  const next = (Array.isArray(list) ? list : []).map((s) => {
+    const r = carryOne(s);
+    if (r.state !== 'none') count[r.state] += 1;
+    if (r.state !== 'carried') return s;
+    changed = true;
+    return r.signature;
+  });
+  return changed ? next : null;
+}
+
+const signersOf = (id, list, keys, count) => carryList(list, (s) => require('./signing').carry(id, s, keys), count);
+const sheetSignaturesOf = (id, round, list, keys, count) => carryList(list, (s) => require('./grades/digest').carry(s, { sectionId: id, round: s && s.round !== undefined ? s.round : round }, keys), count);
+const signatureCount = () => ({ carried: 0, current: 0, invalid: 0 });
+
+function carrySignaturesJson(data, keys) {
+  const count = signatureCount();
+  for (const r of data.requests || []) {
+    const next = signersOf(r.id, r.signers, keys, count);
+    if (next) r.signers = next;
+  }
+  for (const s of data.gradeSheets || []) {
+    const next = sheetSignaturesOf(s.sectionId, s.round, s.signatures, keys, count);
+    if (next) s.signatures = next;
+  }
+  return count;
+}
+
+async function carrySignaturesPg(pool, keys, { dryRun = false } = {}) {
+  const count = signatureCount();
+  const tables = [
+    { name: 'requests', id: 'id', list: 'signers', round: 'NULL::int', set: 'signers = $1::jsonb', make: (r) => signersOf(r.id, r.list, keys, count) },
+    { name: 'grade_sheets', id: 'section_id', list: "data->'signatures'", round: "(data->>'round')::int", set: "data = jsonb_set(data, '{signatures}', $1::jsonb)", make: (r) => sheetSignaturesOf(r.id, r.round, r.list, keys, count) },
+  ];
+  for (const t of tables) {
+    const table = `scx_${t.name}`;
+    const exists = await pool.query('SELECT to_regclass($1) AS a', [table]);
+    if (!exists.rows[0].a) continue;
+    let after = '';
+    for (;;) {
+      const { rows } = await pool.query(`SELECT ${t.id} AS id, ${t.list} AS list, ${t.round} AS round FROM ${table}
+        WHERE ${t.id} > $1 AND jsonb_typeof(${t.list}) = 'array' AND ${t.list} <> '[]'::jsonb ORDER BY ${t.id} LIMIT ${PG_BATCH}`, [after]);
+      if (!rows.length) break;
+      after = rows[rows.length - 1].id;
+      for (const r of rows) {
+        const next = t.make(r);
+        if (next && !dryRun) await pool.query(`UPDATE ${table} SET ${t.set} WHERE ${t.id} = $2`, [JSON.stringify(next), r.id]);
+      }
+    }
+  }
+  return count;
+}
+
 function checkOfJson(data, kind) {
   const row = (data.vaultChecks || []).find((x) => x && x.name === kind);
   return row ? String(row.check || '') : '';
@@ -384,7 +494,7 @@ function keepRetired(privateDir, lines) {
 }
 
 module.exports = {
-  KINDS, TMP_SUFFIX, ringFrom, rotating, createCount, left, rotateBuffer, rotateText, rotateJson, rotateTree, readJsonFile, writeJsonFile, rotateJsonData,
+  KINDS, KEY_NAMES, PREVIOUS_NAMES, refreshEmailHashesJson, refreshEmailHashesPg, carrySignaturesJson, carrySignaturesPg, TMP_SUFFIX, ringFrom, rotating, createCount, left, rotateBuffer, rotateText, rotateJson, rotateTree, readJsonFile, writeJsonFile, rotateJsonData,
   rotatePg, refreshDigestsJson, refreshDigestsPg, digestText, checkOfJson, setCheckJson, checkOfPg, setCheckPg, checkOfSettings, setCheckSettings,
   writeNote, dropNote, keepRetired,
 };

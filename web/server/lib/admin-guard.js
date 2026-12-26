@@ -17,13 +17,13 @@ const SITE_SHAPE = {
   menu: [MENU_LINK],
   cta: { label: LANG, url: ANY },
   footer: { address: LANG, phone: ANY, email: ANY, links: [MENU_LINK] },
-  slides: [{ file: ANY, alt: ANY, link: ANY, url: ANY, width: ANY, height: ANY }],
+  slides: [{ file: ANY, alt: ANY, link: ANY, url: ANY, width: ANY, height: ANY, title: LANG, text: LANG }],
   contact: CONTACT_SHAPE,
 };
 const LANDING_BUTTON = { enabled: ANY, title: LANG, subtitle: LANG, url: ANY };
 const LANDING_SHAPE = {
   enabled: ANY,
-  hero: { title: LANG, subtitle: LANG, alt: LANG, link: ANY, banner: ANY },
+  hero: { title: LANG, subtitle: LANG, alt: LANG, link: ANY, banner: ANY, cover: ANY, aiPicture: ANY },
   buttons: { news: LANDING_BUTTON, programs: LANDING_BUTTON },
   social: Object.fromEntries(['facebook', 'x', 'youtube', 'instagram', 'tiktok', 'line'].map((k) => [k, { enabled: ANY, url: ANY }])),
   footer: { copyright: LANG },

@@ -2,7 +2,9 @@ import { api } from '../core/api.js';
 import { h } from '../core/dom.js';
 import { t, pick, langLabel } from '../core/i18n.js';
 import { withProof } from '../components/proof-dialog.js';
-import { enc, PAGE, inError, field, btn, pager, span, facts, nameOf, placeText } from './internships-common.js';
+import { showRefusal } from '../core/field-errors.js';
+import { enc, PAGE, inError, companyInputs, field, btn, pager, span, facts, nameOf, placeText } from './internships-common.js';
+import { cardTable } from '../components/table-cards.js';
 
 const KINDS = ['internship', 'coop'];
 const NEXT = { draft: ['draft', 'open'], open: ['open', 'closed'], closed: ['closed'] };
@@ -45,8 +47,7 @@ function companyForm(c, done, say) {
       say(t('internships.saved'));
       await done();
     } catch (err) {
-      error.textContent = inError(err);
-      error.hidden = false;
+      showRefusal({ inputs: { ...companyInputs(f), status }, err, box: error, text: inError });
     }
   });
   return form;
@@ -63,7 +64,7 @@ export async function companiesView(box, say, f = { offset: 0, q: '' }) {
     editor.replaceChildren(h('h2', { class: 'in-subtitle' }, c.id ? nameOf(c) : t('internships.newCompany')), companyForm(c, reload, say));
   };
   const q = input('search', f.q, { maxlength: '60' });
-  const bar = h('form', { class: 'in-bar', role: 'search' }, field(t('internships.search'), q), h('button', { type: 'submit', class: 'btn btn--primary' }, t('internships.filter')),
+  const bar = h('form', { class: 'in-bar', role: 'search' }, field(t('internships.search'), q), h('button', { type: 'submit', class: 'btn btn--outline' }, t('internships.filter')),
     btn(t('internships.newCompany'), async () => open({}), 'btn--outline'));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -119,8 +120,7 @@ async function placementForm(p, units, done, say) {
       say(t('internships.saved'));
       await done();
     } catch (err) {
-      error.textContent = inError(err);
-      error.hidden = false;
+      showRefusal({ inputs: { unitId: unit, companyId: company, termId: term, kind, 'title.en': titleEn, 'title.th': titleTh, 'description.en': descEn, 'description.th': descTh, seats, ...dates, unitIds: eligible, status }, err, box: error, text: inError });
     }
   });
   return form;
@@ -141,7 +141,7 @@ export async function placementsView(box, say, f = { offset: 0, status: '', q: '
   const status = h('select', {}, h('option', { value: '' }, t('internships.allStatuses')), ...['draft', 'open', 'closed'].map((s) => h('option', { value: s, selected: s === f.status }, t(`internships.placementStatus.${s}`))));
   const q = input('search', f.q, { maxlength: '60' });
   const bar = h('form', { class: 'in-bar', role: 'search' }, field(t('internships.statusLabel'), status), field(t('internships.search'), q),
-    h('button', { type: 'submit', class: 'btn btn--primary' }, t('internships.filter')), btn(t('internships.newPlacement'), () => open({}), 'btn--outline', say));
+    h('button', { type: 'submit', class: 'btn btn--outline' }, t('internships.filter')), btn(t('internships.newPlacement'), () => open({}), 'btn--outline', say));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     placementsView(box, say, { offset: 0, status: status.value, q: q.value.trim() }).catch((err) => say(inError(err)));
@@ -160,9 +160,9 @@ export async function placementsView(box, say, f = { offset: 0, status: '', q: '
 export async function reportView(box) {
   const data = await api('/internships/office/report');
   const name = (r) => (r.unit ? pick(r.unit) : r.unitId);
-  box.replaceChildren(h('h2', { class: 'in-subtitle' }, t('internships.reportTitle')), data.rows.length ? h('div', { class: 'table-scroll in-scroll', tabindex: '0' }, h('table', { class: 'data-table in-table' },
+  box.replaceChildren(h('h2', { class: 'in-subtitle' }, t('internships.reportTitle')), data.rows.length ? h('div', { class: 'table-scroll in-scroll', tabindex: '0' }, cardTable(h('table', { class: 'data-table in-table' },
     h('thead', {}, h('tr', {}, ...[t('internships.unit'), t('internships.statusLabel'), t('internships.resultLabel'), t('internships.count')].map((c) => h('th', { scope: 'col' }, c)))),
-    h('tbody', {}, ...data.rows.map((r) => h('tr', {}, h('td', {}, name(r)), h('td', {}, t(`internships.status.${r.status}`)), h('td', {}, r.result ? t(`internships.result.${r.result}`) : '-'), h('td', {}, String(r.count)))))))
+    h('tbody', {}, ...data.rows.map((r) => h('tr', {}, h('td', {}, name(r)), h('td', {}, t(`internships.status.${r.status}`)), h('td', {}, r.result ? t(`internships.result.${r.result}`) : '-'), h('td', {}, String(r.count))))))))
     : h('p', { class: 'empty' }, t('internships.noReport')));
 }
 

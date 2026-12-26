@@ -69,6 +69,7 @@
   .topbar .tab-bar { display: flex; align-items: flex-end; gap: var(--sp-2); min-width: 0; }
   .topbar .tab-bar > .staff-tabs { flex: 1 1 auto; min-width: 0; }
   .topbar .staff-tabs > [data-overflow] { display: none; }
+  .topbar .staff-tabs:not(:has(> :not([data-overflow], [hidden]) ~ :not([data-overflow], [hidden]))) > :is(button, a) { flex: 1 1 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   .topbar .tab-more:not([hidden]) { position: relative; display: flex; flex: none; margin-top: var(--sp-1); }
   .tab-more__button {
     display: inline-flex;

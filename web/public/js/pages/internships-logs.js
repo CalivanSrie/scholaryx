@@ -1,6 +1,7 @@
 import { api } from '../core/api.js';
 import { h } from '../core/dom.js';
 import { t } from '../core/i18n.js';
+import { showRefusal, clearRefusal } from '../core/field-errors.js';
 import { enc, inError, field, span, when, counter } from './internships-common.js';
 
 const TEXT_MAX = 3000;
@@ -11,10 +12,8 @@ function weekRow(i, w, log, data, { own, supervisor, reload }) {
     h('strong', {}, t('internships.weekN', { n: w.week })), h('span', { class: 'in-hint' }, span(w.from, w.to)),
     h('span', { class: `in-status in-status--log-${status}` }, t(`internships.log.${status}`)), log ? h('span', { class: 'in-hint' }, t('internships.hoursN', { n: log.hours })) : null);
   const error = h('p', { class: 'in-warn', role: 'alert', hidden: true });
-  const show = (err) => {
-    error.textContent = inError(err);
-    error.hidden = false;
-  };
+  const inputs = {};
+  const show = (err, words = inError) => showRefusal({ inputs, err, box: error, text: words });
   const future = w.from > data.today;
   const locked = log && (log.status === 'reviewed' || (log.status === 'submitted' && log.editUntil && Date.now() > Date.parse(log.editUntil)));
   const parts = [head];
@@ -25,11 +24,13 @@ function weekRow(i, w, log, data, { own, supervisor, reload }) {
     const hours = h('input', { type: 'number', min: '0', max: String(data.logHoursMax), step: '1', inputmode: 'numeric', value: String(log ? log.hours : 0) });
     const save = h('button', { type: 'submit', class: 'btn btn--outline btn--sm' }, t('internships.save'));
     const send = h('button', { type: 'button', class: 'btn btn--primary btn--sm', hidden: Boolean(log && log.status !== 'draft') }, t('internships.submitLog'));
-    const form = h('form', { class: 'in-form' }, field(t('internships.logText'), text), counter(text, TEXT_MAX), field(t('internships.hours'), hours, t('internships.hoursHint', { max: data.logHoursMax })),
+    Object.assign(inputs, { text, hours });
+    for (const el of [text, hours]) el.addEventListener('input', () => { error.hidden = true; });
+    const form = h('form', { class: 'in-form', novalidate: true }, field(t('internships.logText'), text), counter(text, TEXT_MAX), field(t('internships.hours'), hours, t('internships.hoursHint', { max: data.logHoursMax })),
       log && log.status === 'submitted' && log.editUntil ? h('p', { class: 'in-hint' }, t('internships.editUntil', { at: when(log.editUntil) })) : null, error, h('div', { class: 'in-actions' }, save, send));
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      error.hidden = true;
+      clearRefusal(inputs, error);
       save.setAttribute('aria-busy', 'true');
       try {
         const saved = await api(`/internships/${enc(i.id)}/logs/${w.week}`, { method: 'PUT', body: { version: cur ? cur.version : 0, text: text.value, hours: Number(hours.value) } });
@@ -42,10 +43,9 @@ function weekRow(i, w, log, data, { own, supervisor, reload }) {
       }
     });
     send.addEventListener('click', async () => {
-      error.hidden = true;
+      clearRefusal(inputs, error);
       if (!text.value.trim()) {
-        error.textContent = t('internships.logTextNeeded');
-        error.hidden = false;
+        show({ code: 'log_text', at: 'text' }, () => t('internships.logTextNeeded'));
         return;
       }
       send.setAttribute('aria-busy', 'true');

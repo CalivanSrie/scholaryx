@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const R = require('./rules');
+const { formatDate } = require('../languages');
 
 const PAGE = 500;
 const MAX_ROWS = 5000;
@@ -76,7 +77,7 @@ module.exports = function transcript(svc) {
     const rows = await countedRows(subject.id);
     const items = await itemsOf(rows);
     return {
-      rows: items.map((i) => [i.on, i.kind === 'claim' ? [i.title, i.organiser].filter(Boolean).join(' · ') : (lang === 'th' ? i.name.th || i.name.en : i.name.en), svc.categoryLabel(i.category, lang), i.time]),
+      rows: items.map((i) => [formatDate(`${i.on}T00:00:00Z`, { lang: lang || undefined, timeZone: 'UTC' }), i.kind === 'claim' ? [i.title, i.organiser].filter(Boolean).join(' · ') : (lang === 'th' ? i.name.th || i.name.en : i.name.en), svc.categoryLabel(i.category, lang), i.time]),
       totals: shapeTotals(await db.hoursTotals({ userId: subject.id })),
       lastAt: rows.reduce((m, h) => (h.at > m ? h.at : m), ''),
     };

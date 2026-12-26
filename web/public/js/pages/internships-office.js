@@ -11,6 +11,21 @@ const P = 'ino';
 const STATUSES = ['pending', 'returned', 'approved', 'done', 'rejected', 'withdrawn', 'cancelled'];
 const say = (text) => sayIn(`${P}-message`, text);
 
+let termsLoad = null;
+const loadTerms = () => {
+  termsLoad = termsLoad || api('/academics/terms', { background: true }).then((data) => ({ terms: [...data.terms].reverse(), failed: false })).catch(() => {
+    termsLoad = null;
+    return { terms: [], failed: true };
+  });
+  return termsLoad;
+};
+
+function termPicker(terms, current) {
+  if (!terms.length) return h('input', { type: 'text', maxlength: '40', value: current, placeholder: '2569-1' });
+  const known = terms.some((x) => x.id === current) || !current ? terms : [{ id: current }, ...terms];
+  return h('select', {}, h('option', { value: '' }, t('common.all')), ...known.map((x) => h('option', { value: x.id, selected: x.id === current }, (x.name && pick(x.name)) || x.id)));
+}
+
 async function officeView(box, f = null) {
   const params = new URLSearchParams(location.search);
   const cur = f || { offset: 0, status: '', result: '', termId: '', q: '', noSupervisor: params.get('noSupervisor') === 'true', caseId: params.get('case') || '', id: params.get('id') || '' };
@@ -18,14 +33,14 @@ async function officeView(box, f = null) {
   for (const k of ['status', 'result', 'termId', 'q']) if (cur[k]) qs.set(k, cur[k]);
   if (cur.noSupervisor) qs.set('noSupervisor', 'true');
   if (cur.caseId) qs.set('case', cur.caseId);
-  const data = await api(`/internships/office?${qs}`);
+  const [data, { terms, failed }] = await Promise.all([api(`/internships/office?${qs}`), loadTerms()]);
   const status = h('select', {}, h('option', { value: '' }, t('internships.allStatuses')), ...STATUSES.map((s) => h('option', { value: s, selected: s === cur.status }, t(`internships.status.${s}`))));
   const result = h('select', {}, h('option', { value: '' }, t('internships.anyResult')), ...['pass', 'fail', 'none'].map((r) => h('option', { value: r, selected: r === cur.result }, t(`internships.result.${r}`))));
-  const term = h('input', { type: 'text', maxlength: '40', value: cur.termId });
+  const term = termPicker(terms, cur.termId);
   const q = h('input', { type: 'search', maxlength: '60', value: cur.q });
   const none = h('input', { type: 'checkbox', checked: cur.noSupervisor });
   const bar = h('form', { class: 'in-bar', role: 'search' }, field(t('internships.statusLabel'), status), field(t('internships.resultLabel'), result), field(t('internships.term'), term),
-    field(t('internships.search'), q), h('label', { class: 'in-check' }, none, h('span', {}, t('internships.noSupervisorOnly'))), h('button', { type: 'submit', class: 'btn btn--primary' }, t('internships.filter')));
+    field(t('internships.search'), q), h('label', { class: 'in-check' }, none, h('span', {}, t('internships.noSupervisorOnly'))), h('button', { type: 'submit', class: 'btn btn--outline' }, t('internships.filter')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     officeView(box, { offset: 0, status: status.value, result: result.value, termId: term.value.trim(), q: q.value.trim(), noSupervisor: none.checked, caseId: '', id: '' }).catch((err) => say(inError(err)));
@@ -36,6 +51,7 @@ async function officeView(box, f = null) {
     staffDetail(detail, `/internships/office/${enc(id)}`, { mode: 'office', say }).catch((err) => say(inError(err)));
   };
   const counts = (data.counts || []).reduce((m, c) => ({ ...m, [c.status]: (m[c.status] || 0) + c.count }), {});
+  const summary = STATUSES.filter((s) => counts[s]).map((s) => `${t(`internships.status.${s}`)}: ${counts[s]}`).join(' · ');
   const rows = data.items.map((i) => {
     const b = h('button', { type: 'button', class: 'in-result' }, h('span', { class: 'in-result__name' }, `${i.student.name} (${i.student.studentId})`),
       h('span', { class: 'in-hint' }, `${i.company ? pick(i.company.name) : '-'} · ${i.termId} · ${span(i.fromDate, i.toDate)}`),
@@ -46,7 +62,8 @@ async function officeView(box, f = null) {
   });
   box.replaceChildren(
     cur.caseId ? h('p', { class: 'in-note' }, t('internships.caseView')) : '',
-    h('p', { class: 'in-hint' }, STATUSES.filter((s) => counts[s]).map((s) => `${t(`internships.status.${s}`)}: ${counts[s]}`).join(' · ') || t('internships.noneYet')),
+    summary ? h('p', { class: 'in-hint' }, summary) : '',
+    failed ? h('p', { class: 'in-warn', role: 'status' }, t('internships.termsNotLoaded')) : '',
     bar,
     rows.length ? h('ul', { class: 'in-list' }, ...rows) : h('p', { class: 'empty' }, t('internships.noneFound')),
     pager(cur.offset, data.total, (offset) => officeView(box, { ...cur, offset, caseId: '', id: '' }).catch((err) => say(inError(err)))),

@@ -11,8 +11,13 @@
 const { HttpError, str } = require('../lib/http');
 const docgen = require('../lib/docgen');
 const { facultyNames } = require('../lib/org');
+const { createRateLimiter } = require('../lib/rate-limit');
+const { RateLimited } = require('../lib/rate-limits');
+const { clientIp } = require('../lib/security');
 
 const CODE = /^[0-9a-f-]{16,64}$/i;
+const PER_MINUTE = 30;
+const PER_DAY = 500;
 
 /** "จิรายุ ใจดี" → "จิรายุ ใ***"; keeps the first name, hides the rest of the family name. */
 function maskName(name) {
@@ -81,9 +86,18 @@ async function answerFor(db, given, demo, tree = null) {
   };
 }
 
-function register(route, { db, access = null, siteMode = 'real' }) {
+function register(route, { db, access = null, siteMode = 'real', config = null }) {
   const demo = siteMode === 'demo';
-  route('GET', '/api/verify/:code', async ({ params }) => answerFor(db, params.code, demo, access ? access.tree() : null), { feature: 'verify', public: true });
+  const trustProxy = Boolean(((config && config.app && config.app.server) || {}).trustProxy);
+  const limits = [createRateLimiter({ max: PER_MINUTE, windowMinutes: 1 }), createRateLimiter({ max: PER_DAY, windowMinutes: 1440 })];
+  route('GET', '/api/verify/:code', async ({ req, params }) => {
+    const ip = (req && clientIp(req, trustProxy)) || 'unknown';
+    for (const limit of limits) {
+      const wait = limit.take(ip);
+      if (wait) throw new RateLimited('too_many_requests', wait);
+    }
+    return answerFor(db, params.code, demo, access ? access.tree() : null);
+  }, { feature: 'verify', public: true });
 }
 
-module.exports = { register, answerFor, maskName, maskNumber };
+module.exports = { register, answerFor, maskName, maskNumber, PER_MINUTE, PER_DAY };

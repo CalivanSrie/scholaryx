@@ -2,8 +2,8 @@
 
 /**
  * CSV files for Excel and Google Sheets: UTF-8 with a byte-order mark (so Excel reads Thai correctly),
- * CRLF line ends, every cell quoted. A cell that starts like a formula (= + - @, tab, CR) gets a leading
- * apostrophe, so a name typed as "=HYPERLINK(...)" stays text when staff open the file (CSV injection).
+ * CRLF line ends, every cell quoted. A cell that starts like a formula (= + - @, also after spaces, or tab,
+ * CR) gets a leading apostrophe, so a name typed as "=HYPERLINK(...)" stays text when staff open the file (CSV injection).
  */
 
 const NUMBER_TEXT = /^-?\d{1,17}(\.\d{1,10})?$/;
@@ -19,7 +19,7 @@ function numberText(value) {
 
 function cell(value) {
   let s = value == null ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (/^(?:\s*[=+\-@]|[\t\r])/.test(s)) s = `'${s}`;
   return `"${s.replace(/"/g, '""')}"`;
 }
 

@@ -44,12 +44,13 @@ function register(route, ctx) {
   route('GET', '/api/imports/types', async ({ user, req, query }) => {
     const lang = langOf(query);
     const list = imports.listTypes().filter((t) => access.can(user, t.permission) && active(t, user, req));
-    return { types: list.map((t) => imports.typeView(t, context(user, req), lang)), maxBytes: 5 * 1024 * 1024 };
+    const view = (t) => ({ ...imports.typeView(t, context(user, req), lang), ...(ctx.demoGuard ? { exportOnly: true } : {}) });
+    return { types: list.map(view), maxBytes: 5 * 1024 * 1024 };
   }, opt);
 
   route('GET', '/api/imports/:type/template', async ({ user, req, res, params, query }) => {
     const type = need(user, params.type, req);
-    imports.sendTemplate(res, type, context(user, req), { format: formatOf(query), lang: langOf(query) });
+    await imports.sendTemplate(res, type, context(user, req), { format: formatOf(query), lang: langOf(query) });
   }, opt);
 
   route('POST', '/api/imports/:type/preview', async ({ user, req, params, body }) => {

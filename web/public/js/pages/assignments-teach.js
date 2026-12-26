@@ -5,6 +5,7 @@ import { table, field, say } from './office-tabs.js';
 import { P, enc, fail, btn, when, dateTimeField, filePicker, asgError } from './assignments-common.js';
 import { submissionsPanel } from './assignments-scoring.js';
 import { confirmBox } from '../components/confirm.js';
+import { showRefusal, clearRefusal } from '../core/field-errors.js';
 
 const PAGE = 50;
 
@@ -19,8 +20,11 @@ export async function teachView(box, { sectionId = '', assignmentId = '' } = {})
     h('span', {}, h('strong', {}, `${s.courseCode} `), pick(s.courseName) || '', ` · ${t('assignments.sectionShort', { n: s.section })}`),
     String(s.students), String(s.assignments), btn(t('assignments.openSection'), () => sectionPanel(box, s.sectionId)),
   ]);
-  box.replaceChildren(rows.length ? table(P, [t('assignments.col.course'), t('assignments.col.students'), t('assignments.col.assignments'), ''], rows)
-    : h('p', { class: 'asg-message' }, t('assignments.noTeaching')));
+  const outside = (data.outside || []).map((s) => h('div', { class: 'asg-outside' },
+    h('h3', { class: 'asg-subtitle' }, `${s.courseCode} ${pick(s.courseName) || ''} · ${t('assignments.sectionShort', { n: s.section })}`),
+    h('p', { class: 'asg-message' }, t('assignments.outside', { unit: pick(s.unit) }))));
+  const none = outside.length ? '' : h('p', { class: 'asg-message' }, t('assignments.noTeaching'));
+  box.replaceChildren(rows.length ? table(P, [t('assignments.col.course'), t('assignments.col.students'), t('assignments.col.assignments'), ''], rows) : none, ...outside);
   return undefined;
 }
 
@@ -47,6 +51,7 @@ function editor(view, current, onSaved) {
     maxFiles.disabled = true;
     allowText.disabled = true;
   }
+  const error = h('p', { class: 'asg-warn', role: 'alert', hidden: true });
   const form = h('form', { class: 'asg-form asg-editor' },
     h('h3', { class: 'asg-subtitle' }, current ? t('assignments.editTitle') : t('assignments.newTitle')),
     field(t('assignments.col.title'), title), field(t('assignments.instructions'), instructions), picker.box,
@@ -54,9 +59,11 @@ function editor(view, current, onSaved) {
     h('p', { class: 'asg-hint' }, t('assignments.timezoneNote', { zone })),
     h('div', { class: 'asg-grid' }, field(t('assignments.maxScore'), maxScore), field(t('assignments.maxFiles'), maxFiles),
       h('label', { class: 'asg-check' }, allowText, t('assignments.allowText')), comp ? field(t('assignments.component'), comp) : ''),
-    h('div', { class: 'asg-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, t('assignments.save'))));
+    error, h('div', { class: 'asg-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, t('assignments.save'))));
+  const inputs = { title, instructions, attachmentIds: picker.input, opensAt: opens.date, dueAt: due.date, lateUntil: lateUntil.date, latePenaltyPercent: penalty, maxScore, maxFiles, ...(comp ? { gradeComponentId: comp } : {}) };
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    clearRefusal(inputs, error);
     const body = {
       title: title.value, instructions: instructions.value, attachmentIds, dueAt: due.read(), lateUntil: lateUntil.read(), latePenaltyPercent: Number(penalty.value) || 0,
       maxScore: Number(maxScore.value) || 0, ...(comp ? { gradeComponentId: comp.value || null } : {}),
@@ -69,7 +76,10 @@ function editor(view, current, onSaved) {
       say(P, t('assignments.saved'));
       onSaved(r.assignment);
     } catch (err) {
-      fail(err);
+      const order = err && err.data && err.data.fields;
+      if (order && order.opensAt === 'invalid' && opens.read() && due.read()) order.opensAt = 'after_due';
+      if (order && order.lateUntil === 'invalid' && lateUntil.read() && due.read()) order.lateUntil = 'before_due';
+      showRefusal({ inputs, err, box: error, text: asgError });
     }
   });
   return form;
@@ -88,7 +98,10 @@ async function gradePanel(view) {
     data.unscored ? h('p', { class: 'asg-warn' }, t('assignments.blockUnscored', { n: String(data.unscored) })) : '',
     data.sheet && data.sheet.status !== 'open' ? h('p', { class: 'asg-warn' }, t('assignments.sheetNotOpen')) : '',
     !blocked && lines.length && (!data.sheet || data.sheet.status === 'open') ? btn(t('assignments.sendToGrades'), async () => {
-      const r = await api(`/assignments/sections/${enc(view.section.id)}/to-grades`, { method: 'POST', body: { sheetVersion: data.sheet ? data.sheet.version : 0 } });
+      const url = `/assignments/sections/${enc(view.section.id)}/to-grades`;
+      const now = await api(url);
+      if (now.overwrite && !(await confirmBox(t('assignments.overwriteScores', { n: String(now.overwrite) }), { danger: true, confirmLabel: t('assignments.overwriteScoresGo') }))) return;
+      const r = await api(url, { method: 'POST', body: { sheetVersion: now.sheet ? now.sheet.version : 0, ...(now.overwrite ? { overwrite: now.overwrite } : {}) } });
       say(P, t('assignments.sentToGrades', { n: String(r.written), failed: String(r.failed.length) }));
     }, 'btn--primary') : '',
   );
@@ -100,10 +113,16 @@ export async function sectionPanel(box, sectionId, { open = '', offset = 0, keep
   const reload = (opts = {}) => sectionPanel(box, sectionId, { offset, ...opts }).catch(fail);
   const work = keep || h('div', { class: 'asg-work' });
   const refresh = () => sectionPanel(box, sectionId, { offset, keep: work }).catch(fail);
-  const act = (a, path, extra = {}) => btn(t(`assignments.action.${path}`), async () => {
+  const act = (a, path, extra = {}, label = `assignments.action.${path}`) => btn(t(label), async () => {
     if (path === 'delete' && !(await confirmBox(t('assignments.confirmDelete'), { danger: true, confirmLabel: t('assignments.action.delete') }))) return;
-    await api(`/assignments/${enc(a.id)}/${path}`, { method: 'POST', body: { version: a.version, ...extra } });
-    say(P, t('assignments.saved'));
+    if (path === 'close') {
+      const fresh = await api(`/assignments/sections/${enc(sectionId)}?limit=${PAGE}&offset=${offset}`);
+      const missing = (fresh.items.find((x) => x.id === a.id) || a).counts.missing;
+      if (!(await confirmBox(t('assignments.confirmClose', { n: String(missing) }), { title: t('assignments.action.close'), confirmLabel: t('assignments.action.close') }))) return;
+    }
+    const out = await api(`/assignments/${enc(a.id)}/${path}`, { method: 'POST', body: { version: a.version, ...extra } });
+    const past = path === 'reopen' && Date.parse(out.assignment.lateUntil || out.assignment.dueAt) <= Date.now();
+    say(P, t(past ? 'assignments.reopenedPast' : 'assignments.saved'));
     reload();
   });
   const rows = view.items.map((a) => [
@@ -118,8 +137,9 @@ export async function sectionPanel(box, sectionId, { open = '', offset = 0, keep
       a.status !== 'draft' ? btn(t('assignments.submissions'), () => submissionsPanel(work, a, () => reload(), refresh)) : '',
       a.status === 'draft' ? act(a, 'publish') : '',
       a.status === 'published' ? act(a, 'close') : '',
+      a.status === 'closed' ? act(a, 'reopen') : '',
       a.status === 'draft' ? act(a, 'delete') : '',
-      a.status !== 'draft' && Number(a.maxScore) > 0 ? act(a, 'release', { released: !a.scoresReleased }) : ''),
+      a.status !== 'draft' && Number(a.maxScore) > 0 ? act(a, 'release', { released: !a.scoresReleased }, a.scoresReleased ? 'assignments.action.releaseHide' : 'assignments.action.releaseShow') : ''),
   ]);
   const pager = h('div', { class: 'asg-actions' },
     offset > 0 ? btn(t('assignments.prev'), () => reload({ offset: Math.max(0, offset - PAGE) })) : '',

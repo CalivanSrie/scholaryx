@@ -1,7 +1,7 @@
 import { boot, start } from '../core/boot.js';
 import { api } from '../core/api.js';
-import { $, h, icon } from '../core/dom.js';
-import { t, pick } from '../core/i18n.js';
+import { $, h, icon, redraw } from '../core/dom.js';
+import { t, pick, getLang } from '../core/i18n.js';
 import { formatDate, formatDateTime } from '../core/format.js';
 import { toast } from '../core/toast.js';
 import { errorText } from '../core/errors.js';
@@ -10,9 +10,11 @@ import { confirmBox } from '../components/confirm.js';
 import { withProof } from '../components/proof-dialog.js';
 import { caseTimeline, caseStatus } from '../components/case-timeline.js';
 import { recordCaseDetail } from '../components/record/case-detail.js';
+import { caseRows, caseTitle, caseWarnings } from '../components/case-facts.js';
 import { holdBanner } from '../components/hold-notice.js';
 
 const PAGE = 20;
+const taken = (err) => err.status === 404 || ['case_closed', 'not_your_step'].includes(err.code);
 const ERRORS = {
   own_case: 'inbox.error.ownCase',
   case_changed: 'inbox.error.caseChanged',
@@ -83,11 +85,23 @@ async function summary() {
     state.demo = null;
   }
   paintTabs();
+  paintMenuCount();
+}
+
+function paintMenuCount() {
+  if (!state.counted) return;
+  const n = state.counts.waiting;
+  for (const badge of document.querySelectorAll('.app-nav__count')) {
+    badge.hidden = !n;
+    badge.textContent = n > 99 ? '99+' : String(n);
+    badge.setAttribute('aria-label', t('inbox.navCount', { count: n }));
+  }
 }
 
 function paintTabs() {
-  $('#tab-waiting').textContent = `${t('inbox.tab.waiting')} (${state.counts.waiting || 0})`;
-  $('#tab-mine').textContent = `${t('inbox.tab.mine')} (${state.counts.mine || 0})`;
+  const counted = (n) => (state.counted ? ` (${n || 0})` : '');
+  $('#tab-waiting').textContent = `${t('inbox.tab.waiting')}${counted(state.counts.waiting)}`;
+  $('#tab-mine').textContent = `${t('inbox.tab.mine')}${counted(state.counts.mine)}`;
   document.querySelectorAll('#inbox-tabs [role="tab"]').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.view === state.view)));
   $('#inbox-demo').hidden = !(state.view === 'mine' && state.demo);
 }
@@ -119,11 +133,25 @@ async function load(more = false) {
     list.replaceChildren(errorState(() => load(), err));
     return;
   }
+  if (state.view === 'waiting' && state.type && !(data.types || []).some((x) => x.type === state.type)) {
+    state.type = '';
+    await load();
+    return;
+  }
   state.items = [...state.items, ...data.items];
   state.total = data.total;
-  if (state.view === 'waiting') renderTypes(data.types || []);
+  if (state.view === 'waiting') redraw($('#inbox-types'), () => renderTypes(data.types || []), '[aria-pressed="true"]');
   else $('#inbox-types').hidden = true;
   draw();
+}
+
+const placeOf = (id) => Math.max(0, state.items.findIndex((x) => x.id === id));
+
+async function moveOn(place) {
+  await summary();
+  await load();
+  const next = [...$('#inbox-list').querySelectorAll('[data-focus^="open-"]')];
+  (next[Math.min(place, next.length - 1)] || $(`#tab-${state.view}`)).focus();
 }
 
 function renderTypes(types) {
@@ -131,7 +159,7 @@ function renderTypes(types) {
   box.hidden = types.length < 2 && !state.type;
   const all = types.reduce((n, x) => n + x.count, 0);
   const chip = (type, label) => {
-    const el = h('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.type === type) }, label);
+    const el = h('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.type === type), 'data-focus': `type-${type}` }, label);
     el.addEventListener('click', () => {
       state.type = type;
       state.selected.clear();
@@ -147,9 +175,9 @@ function draw() {
   const waiting = state.view === 'waiting';
   const ids = new Set(state.items.map((x) => x.id));
   [...state.selected].forEach((id) => { if (!ids.has(id)) state.selected.delete(id); });
-  list.replaceChildren(...(state.items.length
+  redraw(list, () => list.replaceChildren(...(state.items.length
     ? state.items.map((x) => row(x, waiting))
-    : [emptyState(t(waiting ? 'inbox.empty.waiting' : 'inbox.empty.mine'))]));
+    : [emptyState(t(waiting ? 'inbox.empty.waiting' : 'inbox.empty.mine'))])));
   $('#inbox-bulk').hidden = !waiting || !state.items.length;
   $('#inbox-all').checked = state.items.length > 0 && state.items.every((x) => state.selected.has(x.id));
   const approve = $('#inbox-approve');
@@ -159,9 +187,9 @@ function draw() {
 }
 
 function row(x, waiting) {
-  const open = h('button', { type: 'button', class: 'btn btn--soft btn--sm' }, t('inbox.open'));
+  const open = h('button', { type: 'button', class: 'btn btn--soft btn--sm', 'data-focus': `open-${x.id}` }, t('inbox.open'));
   open.addEventListener('click', () => openCase(x.id));
-  const pickBox = waiting ? h('input', { type: 'checkbox', 'aria-label': t('inbox.pick', { title: pick(x.title) }), checked: state.selected.has(x.id) }) : null;
+  const pickBox = waiting ? h('input', { type: 'checkbox', 'aria-label': t('inbox.pick', { title: caseTitle(x) }), checked: state.selected.has(x.id), 'data-focus': `pick-${x.id}` }) : null;
   if (pickBox) {
     pickBox.addEventListener('change', () => {
       if (pickBox.checked) state.selected.add(x.id);
@@ -185,26 +213,26 @@ function row(x, waiting) {
     h('div', { class: 'job__head' },
       h(pickBox ? 'label' : 'span', { class: 'job__pick' }, pickBox),
       h('div', { class: 'job__main' },
-        h('p', { class: 'job__title' }, pick(x.title)),
+        h('p', { class: 'job__title' }, caseTitle(x)),
         h('p', { class: 'job__who' }, [pick(x.typeName), subject].filter(Boolean).join(' · ')),
-        h('p', { class: 'job__meta' }, `${x.reference} · ${t('inbox.sentOn', { date: formatDate(x.createdAt) })}${step && step.dueAt ? ` · ${t('workflow.due', { date: formatDateTime(step.dueAt) })}` : ''}`),
+        h('p', { class: 'job__meta' }, `${x.filedAs || x.reference} · ${t('inbox.sentOn', { date: formatDate(x.filedAt || x.createdAt) })}${step && step.dueAt ? ` · ${t('workflow.due', { date: formatDateTime(step.dueAt) })}` : ''}`),
         h('div', { class: 'job__badges' }, badges)),
       open));
 }
 
 async function approveSelected(event) {
   const items = state.items.filter((x) => state.selected.has(x.id)).map((x) => ({ id: x.id, version: x.version }));
+  const button = event.currentTarget;
   if (!items.length) return;
   if (!(await confirmBox(t('inbox.bulkConfirm', { count: items.length }), { confirmLabel: t('inbox.approve') }))) return;
-  const button = event.currentTarget;
   button.setAttribute('aria-busy', 'true');
+  const place = placeOf(items[0].id);
   try {
     const out = await withProof((proof) => api('/workflow/bulk', { method: 'POST', body: { items, action: 'approve', ...proof } }));
     const failed = out.results.filter((r) => !r.ok);
     toast(t('inbox.bulkDone', { ok: out.approved, total: items.length }), { tone: failed.length ? 'error' : undefined });
     state.selected.clear();
-    await summary();
-    await load();
+    await moveOn(place);
   } catch (err) {
     if (err.code !== 'cancelled') toast(errorFor(err), { tone: 'error' });
   } finally {
@@ -215,12 +243,12 @@ async function approveSelected(event) {
 function detailRows(c) {
   const rows = [
     [t('inbox.type'), pick(c.typeName)],
-    [t('inbox.reference'), c.reference],
+    [t('inbox.reference'), c.filedAs || c.reference],
     c.subject ? [t('inbox.caseFor'), `${c.subject.name}${c.subject.studentId ? ` (${c.subject.studentId})` : ''}`] : null,
     c.createdBy && (!c.subject || c.createdBy.id !== c.subject.id) ? [t('inbox.createdBy'), c.createdBy.name] : null,
     c.unit ? [t('inbox.unit'), pick(c.unit)] : null,
-    [t('inbox.sent'), formatDateTime(c.createdAt)],
-    ...c.details.map((d) => [pick(d.label), d.value]),
+    [t('inbox.sent'), formatDateTime(c.filedAt || c.createdAt)],
+    ...caseRows(c),
   ].filter(Boolean);
   return h('dl', { class: 'case-facts' }, rows.map(([k, v]) => h('div', { class: 'case-facts__row' }, h('dt', {}, k), h('dd', {}, v))));
 }
@@ -238,17 +266,28 @@ function decideForm(c, dialog) {
       note.focus();
       return;
     }
-    if (action === 'approve' && !(await confirmBox(t('inbox.confirmApprove', { title: pick(c.title) }), { confirmLabel: t('inbox.approve') }))) return;
     const button = event.currentTarget;
+    if (action === 'approve' && !(await confirmBox([t('inbox.confirmApprove', { title: caseTitle(c) }), ...caseWarnings(c)].join(' · '), { confirmLabel: t('inbox.approve') }))) return;
+    if (action === 'reject' && !(await confirmBox(t('inbox.confirmReject', { title: caseTitle(c) }), { danger: true, confirmLabel: t('inbox.reject'), title: t('inbox.confirmRejectTitle') }))) return;
     button.setAttribute('aria-busy', 'true');
+    const place = placeOf(c.id);
     try {
-      await withProof((proof) => api(`/workflow/cases/${encodeURIComponent(c.id)}/decide`, { method: 'POST', body: { action, version: c.version, note: note.value.trim(), ...proof } }));
+      const out = await withProof((proof) => api(`/workflow/cases/${encodeURIComponent(c.id)}/decide`, { method: 'POST', body: { action, version: c.version, note: note.value.trim(), ...proof } }));
       toast(t(`inbox.done.${action}`));
       dialog.close();
-      await summary();
-      await load();
+      if (c.type === 'grades.appeal' && out.case && out.case.status === 'approved') {
+        location.assign(`/grade-entry?fix=${encodeURIComponent(c.id)}#changes`);
+        return;
+      }
+      await moveOn(place);
     } catch (err) {
       if (err.code === 'cancelled') return;
+      if (taken(err)) {
+        toast(t('inbox.error.decidedByOther'), { tone: 'error' });
+        dialog.close();
+        await moveOn(place);
+        return;
+      }
       formError.textContent = errorFor(err);
       formError.hidden = false;
       if (err.code === 'case_changed') {
@@ -284,7 +323,7 @@ function ownerTools(c, dialog) {
   if (c.can.cancel) {
     const cancel = h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm' }, t('inbox.cancel'));
     cancel.addEventListener('click', async () => {
-      if (!(await confirmBox(t('inbox.cancelConfirm', { title: pick(c.title) }), { danger: true, confirmLabel: t('inbox.cancel') }))) return;
+      if (!(await confirmBox(t('inbox.cancelConfirm', { title: caseTitle(c) }), { danger: true, confirmLabel: t('inbox.cancel'), cancelLabel: t('inbox.keep') }))) return;
       cancel.setAttribute('aria-busy', 'true');
       try {
         await api(`/workflow/cases/${encodeURIComponent(c.id)}/cancel`, { method: 'POST', body: {} });
@@ -335,7 +374,7 @@ function effectNote(c, dialog) {
 async function openCase(id) {
   let c;
   try {
-    c = (await api(`/workflow/cases/${encodeURIComponent(id)}`)).case;
+    c = (await api(`/workflow/cases/${encodeURIComponent(id)}?lang=${getLang()}`)).case;
   } catch (err) {
     toast(errorFor(err), { tone: 'error' });
     return;
@@ -346,7 +385,7 @@ async function openCase(id) {
     h('div', { class: 'sheet__body' },
       h('div', { class: 'case-head' },
         h('div', { class: 'case-head__main' },
-          h('h2', { class: 'sheet__title', id: 'case-title' }, pick(c.title)),
+          h('h2', { class: 'sheet__title', id: 'case-title' }, caseTitle(c)),
           caseStatus(c.status)),
         close),
       detailRows(c),
@@ -354,7 +393,7 @@ async function openCase(id) {
       h('h3', { class: 'case-decide__title' }, t('workflow.steps')),
       caseTimeline(c),
       effectNote(c, dialog),
-      c.href ? h('p', { class: 'case-decide__note' }, h('a', { href: c.href }, t('approvals.openRecord'))) : null,
+      c.href ? h('a', { class: 'btn btn--outline btn--sm', href: c.href }, t('approvals.openRecord')) : null,
       c.can.decide ? decideForm(c, dialog) : null,
       ownerTools(c, dialog)));
   close.addEventListener('click', () => dialog.close());

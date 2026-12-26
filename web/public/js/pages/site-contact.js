@@ -76,4 +76,16 @@ function showSent(form) {
 const shown = document.querySelector('.ct-alert[tabindex="-1"]');
 if (shown) shown.focus({ preventScroll: !location.hash });
 
+const sheet = document.querySelector('#st-menu-toggle');
+if (sheet) {
+  addEventListener('pageshow', (event) => {
+    if (event.persisted) sheet.checked = false;
+  });
+  addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !sheet.checked) return;
+    sheet.checked = false;
+    sheet.focus();
+  });
+}
+
 document.dispatchEvent(new Event('scx:ready'));

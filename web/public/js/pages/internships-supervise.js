@@ -18,6 +18,7 @@ function linkBox(i, say) {
   if (i.status !== 'approved' || i.evaluations.mentor || i.evaluations.mentorWaived) return null;
   out.append(h('p', { class: 'in-hint' }, i.link.active ? t('internships.linkActive', { at: when(i.link.expiresAt) }) : t('internships.linkNone')),
     h('p', { class: 'in-hint' }, t('internships.linkFrom', { date: day(i.evaluateFrom) })));
+  if (i.evaluationOpen === false) return out;
   const shown = h('div', { class: 'in-link', hidden: true });
   out.append(btn(t(i.link.active ? 'internships.linkReplace' : 'internships.linkCreate'), async () => {
     const res = await api(`/internships/${enc(i.id)}/link`, { method: 'POST', body: { version: i.version } });
@@ -36,6 +37,7 @@ function linkBox(i, say) {
 
 function supervisorForms(i, reload, say) {
   if (i.status !== 'approved') return [];
+  if (i.evaluationOpen === false) return [h('p', { class: 'in-hint' }, t('internships.evaluationFrom', { date: day(i.evaluateFrom) }))];
   const out = [];
   const given = i.evaluations.supervisor ? i.evaluations.supervisor.scores : {};
   const scores = scoreForm(i.criteria, given);
@@ -156,7 +158,7 @@ export async function staffDetail(box, url, { mode, say }) {
     ]),
     h('h3', { class: 'in-subtitle' }, t('internships.evaluations')),
     ev.mentor ? evaluationBlock(ev.mentor, t('internships.mentorEvaluation')) : h('p', { class: 'in-hint' }, ev.mentorWaived ? t('internships.mentorWaivedBecause', { reason: t(`internships.waive.${ev.mentorWaived.reason}`) }) : t('internships.noMentorEvaluation')),
-    evaluationBlock(ev.supervisor, t('internships.supervisorEvaluation')),
+    evaluationBlock(ev.supervisor, t('internships.supervisorEvaluation')) || '',
     linkBox(cur, say) || '',
     ...(mode === 'supervisor' ? supervisorForms(cur, reload, say) : officeForms(cur, reload, say)),
     logsBox,
@@ -172,7 +174,7 @@ export async function supervisingView(box, say, f = { offset: 0, status: '', q: 
   const data = await api(`/internships/supervising?${qs}`);
   const status = h('select', {}, h('option', { value: '' }, t('internships.allStatuses')), ...['approved', 'done'].map((s) => h('option', { value: s, selected: s === f.status }, t(`internships.status.${s}`))));
   const q = h('input', { type: 'search', maxlength: '60', value: f.q });
-  const bar = h('form', { class: 'in-bar', role: 'search' }, field(t('internships.statusLabel'), status), field(t('internships.search'), q), h('button', { type: 'submit', class: 'btn btn--primary' }, t('internships.filter')));
+  const bar = h('form', { class: 'in-bar', role: 'search' }, field(t('internships.statusLabel'), status), field(t('internships.search'), q), h('button', { type: 'submit', class: 'btn btn--outline' }, t('internships.filter')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     supervisingView(box, say, { offset: 0, status: status.value, q: q.value.trim(), id: '' }).catch((err) => say(inError(err)));

@@ -1,4 +1,5 @@
-.doc-list { display: grid; gap: .75rem; }
+.doc-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.doc-card { min-width: 0; overflow-wrap: anywhere; }
 .doc-list > .skeleton--card { height: 9.3125rem; }
 
 .doc-card {

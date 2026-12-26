@@ -5,7 +5,7 @@ const { evaluate, ACTIONS, ADDS } = require('./rules');
 const TYPES = { request: 'registration.request', import: 'registration.import' };
 const MAX_ITEMS = 20;
 const REQUEST_ID = /^rr_[0-9a-f-]{36}$/;
-const STATUSES = ['draft', 'pending', 'applied', 'partly_applied', 'rejected', 'returned', 'withdrawn', 'stale'];
+const STATUSES = ['pending', 'applied', 'partly_applied', 'rejected', 'returned', 'withdrawn', 'stale'];
 const CLOSED = { cancelled: 'withdrawn', rejected: 'rejected', returned: 'returned' };
 const NAMED = new Set(['advisor', 'context']);
 
@@ -21,14 +21,23 @@ function targetsOf(c, user, step) {
 
 const personal = (step) => (step && Array.isArray(step.approvers) ? step.approvers : []).some((a) => a && NAMED.has(a.kind));
 
+function reviewersOf(steps) {
+  const list = (steps || []).filter((s) => s.status !== 'skipped');
+  const extra = list.filter((s) => s.onlyIf === 'exceptions');
+  return (extra.length ? extra : list).map((s) => s.name).filter(Boolean);
+}
+
+const joined = (names, lang) => names.map((n) => n[lang] || n.en || '').filter(Boolean).join(' · ');
+
 function describe(c) {
   const p = c.payload || {};
   const ex = (c.context && Array.isArray(c.context.exceptions)) ? c.context.exceptions : [];
+  const who = reviewersOf(c.steps);
   return [
     { key: 'requestId', label: { en: 'Request', th: 'คำขอ' }, value: String(p.requestId || '') },
     { label: { en: 'Term', th: 'ภาคเรียน' }, value: String(p.termId || '') },
     { label: { en: 'Items', th: 'จำนวนรายการ' }, value: String(p.count || 0) },
-    ...(ex.length ? [{ label: { en: 'Needs the head of department', th: 'ต้องผ่านหัวหน้าสาขา' }, value: ex.join(', ') }] : []),
+    ...(ex.length ? [{ label: { en: `For ${joined(who, 'en')} to consider`, th: `ให้${joined(who, 'th')}พิจารณา` }, value: ex.join(', ') }] : []),
   ];
 }
 
@@ -111,23 +120,53 @@ function createRequests(svc) {
       const draft = await draftOf(user.id, termId);
       const expected = draft ? draft.version : 0;
       if (body.version !== expected) throw svc.fail(409, 'cart_changed');
-      const before = new Map((draft ? draft.items : []).map((x) => [`${x.action}|${x.sectionId}`, x.itemId]));
-      const items = wanted.map((x) => ({ ...x, itemId: before.get(`${x.action}|${x.sectionId}`) || svc.newId('ri_') }));
-      const ev = await evaluate(svc, { student: user, termId, items });
-      const r = {
-        id: draft ? draft.id : svc.newId('rr_'), userId: user.id, termId, items: itemsFrom(ev.details, { baseStatus: null }), exceptions: ev.exceptions, status: 'draft', caseId: null,
-        source: 'student', createdBy: user.id, unitId: null, expiresAt: null,
-      };
-      r.digest = svc.digestOf(r);
-      let saved;
-      try {
-        saved = await db.saveRegRequest(r, { expectedVersion: expected });
-      } catch (err) {
-        if (svc.conflict(err)) throw svc.fail(409, 'cart_changed');
-        throw err;
-      }
-      return { cart: svc.requestOut(saved), checks: ev.checks };
+      return writeDraft(user, termId, draft, wanted, replacedBy(draft));
     });
+  }
+
+  const replacedBy = (draft) => [...new Set((draft ? draft.items : []).flatMap((x) => x.replaces || []))];
+
+  async function writeDraft(user, termId, draft, wanted, replaces) {
+    const expected = draft ? draft.version : 0;
+    const before = new Map((draft ? draft.items : []).map((x) => [`${x.action}|${x.sectionId}`, x.itemId]));
+    const items = wanted.map((x) => ({ ...x, itemId: before.get(`${x.action}|${x.sectionId}`) || svc.newId('ri_') }));
+    const ev = await evaluate(svc, { student: user, termId, items });
+    const r = {
+      id: draft ? draft.id : svc.newId('rr_'), userId: user.id, termId, items: itemsFrom(ev.details, { baseStatus: null, ...(replaces.length ? { replaces } : {}) }), exceptions: ev.exceptions, status: 'draft', caseId: null,
+      source: 'student', createdBy: user.id, unitId: null, expiresAt: null,
+    };
+    r.digest = svc.digestOf(r);
+    let saved;
+    try {
+      saved = await db.saveRegRequest(r, { expectedVersion: expected });
+    } catch (err) {
+      if (svc.conflict(err)) throw svc.fail(409, 'cart_changed');
+      throw err;
+    }
+    return { cart: svc.requestOut(saved), checks: ev.checks };
+  }
+
+  async function revise(user, id) {
+    svc.requireStudent(user);
+    const r = typeof id === 'string' && REQUEST_ID.test(id) ? await db.getRegRequest(id) : null;
+    if (!r || r.userId !== user.id || r.source === 'import' || r.status === 'draft') throw svc.fail(404, 'not_found');
+    return svc.serial(`cart:${user.id}`, async () => {
+      const now = await db.getRegRequest(r.id);
+      if (now.status !== 'returned') throw svc.fail(409, 'case_closed');
+      const draft = await draftOf(user.id, now.termId);
+      const wanted = readItems([...(draft ? draft.items : []), ...now.items].map((x) => ({ action: x.action, sectionId: x.sectionId })));
+      return writeDraft(user, now.termId, draft, wanted, [...new Set([...replacedBy(draft), now.id])]);
+    });
+  }
+
+  async function closeReplaced(user, ids) {
+    for (const id of ids) {
+      const old = await db.getRegRequest(id);
+      if (!old || old.userId !== user.id || old.status !== 'returned') continue;
+      await db.saveRegRequest({ ...old, status: 'withdrawn' }, { expectedVersion: old.version });
+      const c = old.caseId && typeof db.getCase === 'function' ? await db.getCase(old.caseId) : null;
+      if (c && c.status === 'returned') await svc.requireEngine().cancel(c.id, user);
+    }
   }
 
   async function holdFor(request) {
@@ -152,8 +191,9 @@ function createRequests(svc) {
       if (svc.conflict(err)) throw svc.fail(409, 'cart_changed');
       throw err;
     }
-    const seats = await holdFor(saved);
+    let seats;
     try {
+      seats = await holdFor(saved);
       await startCase(saved, { creator, unitId: student ? student.orgUnitId || null : request.unitId });
     } catch (err) {
       await db.releaseSeats({ requestId: saved.id }).catch(() => {});
@@ -177,6 +217,7 @@ function createRequests(svc) {
       const request = { ...draft, items: itemsFrom(ev.details), exceptions: ev.exceptions, status: 'pending', source: 'student', caseId: svc.newCaseId() };
       request.digest = svc.digestOf(request);
       const out = await launch(request, { creator: user, student: user, expectedVersion: draft.version });
+      await closeReplaced(user, replacedBy(draft)).catch((err) => svc.log.warn(`[registration] a returned request was not closed (${err && (err.code || err.message)})`));
       return { request: svc.requestOut(await db.getRegRequest(out.request.id)), caseId: request.caseId, held: out.held, full: out.full };
     });
   }
@@ -229,7 +270,7 @@ function createRequests(svc) {
         if (!c || c.status !== 'pending') throw svc.fail(409, 'case_closed');
         await svc.requireEngine().cancel(now.caseId, user);
       } else {
-        await svc.closeOffer(now, 'withdrawn', user);
+        if (!(await svc.closeOffer(now, 'withdrawn', user))) throw svc.fail(409, 'case_closed');
       }
       return { request: svc.requestOut(await db.getRegRequest(r.id)) };
     });
@@ -250,7 +291,9 @@ function createRequests(svc) {
       if (ev.refusals.length) throw refuse(ev);
       const next = { ...now, exceptions: ev.exceptions, caseId: svc.newCaseId() };
       next.digest = svc.digestOf(next);
-      const saved = await db.saveRegRequest(next, { expectedVersion: now.version });
+      const saved = await db.saveRegRequest(next, { expectedVersion: now.version }).catch((err) => {
+        throw svc.conflict(err) ? svc.fail(409, 'case_closed') : err;
+      });
       try {
         await startCase(saved, { creator: user, unitId: user.orgUnitId || null });
       } catch (err) {
@@ -276,7 +319,7 @@ function createRequests(svc) {
     }
     const q = svc.get(query, 'q').trim().slice(0, 80);
     const { limit, offset } = svc.pageOf(query);
-    const filter = { ...(termId ? { termId } : {}), ...(unitIds ? { unitIds } : {}), ...(q.length >= 2 ? { q } : {}), status: status || ['pending', 'applied', 'partly_applied', 'rejected', 'returned', 'withdrawn', 'stale'] };
+    const filter = { ...(termId ? { termId } : {}), ...(unitIds ? { unitIds } : {}), ...(q.length >= 2 ? { q } : {}), status: status || STATUSES };
     const list = await db.listRegRequests({ ...filter, limit, offset });
     const total = await db.countRegRequests(filter);
     const counts = await db.regRequestCounts(filter);
@@ -362,9 +405,9 @@ function createRequests(svc) {
     const request = await requestFor(c);
     if (!request || request.status !== 'pending') return;
     if (CLOSED[c.status]) {
-      await db.releaseSeats({ requestId: request.id });
       await db.saveRegRequest({ ...request, status: CLOSED[c.status] }, { expectedVersion: request.version });
       if (request.source === 'waitlist') await svc.leaveQueue(request, null);
+      await db.releaseSeats({ requestId: request.id });
       return;
     }
     if (c.status !== 'approved') return;
@@ -374,13 +417,18 @@ function createRequests(svc) {
       requestId: request.id, expectedVersion: request.version, items: request.items, at: svc.nowIso(), by,
       history: { source: request.source, batchId: request.id, waitlist: cfg.waitlist.enabled, waitlistMax: cfg.waitlist.max, keepDrops: cfg.dropKeepsHistory },
     });
-    const n = out.results.filter((r) => r.result === 'applied').length;
+    const applied = new Set(out.results.filter((r) => r.result === 'applied').map((r) => r.itemId));
+    for (const x of request.items) {
+      if (!ADDS.includes(x.action) || !applied.has(x.itemId)) continue;
+      await svc.dropOffer(x.userId || request.userId, x.sectionId, request).catch((err) => svc.log.warn(`[registration] an offer was not closed (${err && (err.code || err.message)})`));
+    }
+    const n = applied.size;
     svc.audit({ action: request.source === 'import' ? 'registration_import' : 'registration_applied', name: `${request.id} ${c.reference || ''}: ${n}/${out.results.length} ${out.request.status}` });
   }
 
   return {
-    saveCart, submit, behalf, startImport, withdraw, confirm, officeList, requestFor, eligible, guard, onDecided, personal, titleOf, REQUEST_ID, TYPES,
+    saveCart, revise, submit, behalf, startImport, withdraw, confirm, officeList, requestFor, eligible, guard, onDecided, personal, titleOf, REQUEST_ID, TYPES,
   };
 }
 
-module.exports = { createRequests, TYPES, targetsOf, personal, describe, REQUEST_ID };
+module.exports = { createRequests, TYPES, targetsOf, personal, describe, reviewersOf, REQUEST_ID };

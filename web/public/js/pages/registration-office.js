@@ -4,6 +4,7 @@ import { t, pick } from '../core/i18n.js';
 import { api } from '../core/api.js';
 import { errorText } from '../core/errors.js';
 import { caseTimeline, caseStatus } from '../components/case-timeline.js';
+import { caseRows } from '../components/case-facts.js';
 import { holdBanner } from '../components/hold-notice.js';
 import { setUpRequests, setUpBehalf, setUpWaitlists } from './registration-office-requests.js';
 import { setUpSettings, setUpImports } from './registration-office-settings.js';
@@ -37,7 +38,7 @@ async function showCase(box, caseId) {
   }
   box.replaceChildren(...[back(),
     h('div', { class: 'rg-case-head' }, h('div', {}, h('h2', { class: 'section-title' }, pick(c.title)), h('p', { class: 'rg-row__meta' }, `${pick(c.typeName)} · ${c.reference}`)), caseStatus(c.status)),
-    h('dl', { class: 'rg-facts' }, c.details.map((d) => [h('dt', {}, pick(d.label)), h('dd', {}, d.value)])),
+    h('dl', { class: 'rg-facts' }, caseRows(c).map(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])),
     c.can && c.can.decide ? h('p', {}, h('a', { class: 'btn btn--primary btn--sm', href: `/inbox?open=${encodeURIComponent(c.id)}` }, icon('check'), h('span', {}, t('registration.office.decide')))) : null,
     h('h3', { class: 'section-title' }, t('workflow.steps')),
     caseTimeline(c)].filter(Boolean));
@@ -79,7 +80,7 @@ start(async () => {
     can('registration.manage') ? 'waitlists' : '',
     me && me.registration && me.registration.settings ? 'settings' : '',
     office ? 'imports' : '',
-  ].filter(Boolean);
+  ].filter((name) => name && !(name === 'settings' && document.documentElement.dataset.siteMode === 'demo'));
   views.requests = setUpRequests();
   views.behalf = setUpBehalf();
   views.waitlists = setUpWaitlists();

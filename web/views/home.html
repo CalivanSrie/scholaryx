@@ -33,7 +33,7 @@
             <span class="topbar__slot" aria-hidden="true"></span>
           </div>
           <div class="greeting">
-            <span class="avatar" id="avatar" aria-hidden="true"></span>
+            <a class="avatar" id="avatar" href="/profile" data-i18n-label="nav.profile"></a>
             <div>
               <h1 class="greeting__hello" id="hello"></h1>
               <p class="greeting__sub" id="hello-sub"></p>
@@ -56,7 +56,7 @@
                 <path class="gauge__track" d="M10 62 A50 50 0 0 1 110 62" pathLength="100"/>
                 <path class="gauge__value" d="M10 62 A50 50 0 0 1 110 62" pathLength="100"/>
               </svg>
-              <span class="gauge__number" id="pending-count">0</span>
+              <span class="gauge__number" id="pending-count">–</span>
             </span>
             <span class="stat-card__label" data-i18n="home.pending"></span>
           </a>
@@ -89,7 +89,22 @@
               <strong data-i18n="home.go.sign"></strong>
               <small data-i18n="home.go.signSub"></small>
             </a>
-            <a class="quick-tile" href="/status" id="go-status">
+            <a class="quick-tile" href="/grades" id="go-grades" hidden>
+              <span class="quick-tile__icon quick-tile__icon--status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#cap"/></svg></span>
+              <strong data-i18n="home.go.grades"></strong>
+              <small data-i18n="home.go.gradesSub"></small>
+            </a>
+            <a class="quick-tile" href="/assignments" id="go-assignments" hidden>
+              <span class="quick-tile__icon quick-tile__icon--sign"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#clipboard"/></svg></span>
+              <strong data-i18n="home.go.assignments"></strong>
+              <small data-i18n="home.go.assignmentsSub"></small>
+            </a>
+            <a class="quick-tile" href="/fees" id="go-fees" hidden>
+              <span class="quick-tile__icon quick-tile__icon--files"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#coins"/></svg></span>
+              <strong data-i18n="home.go.fees"></strong>
+              <small data-i18n="home.go.feesSub"></small>
+            </a>
+            <a class="quick-tile" href="/status" id="go-status" hidden>
               <span class="quick-tile__icon quick-tile__icon--status"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#clock"/></svg></span>
               <strong data-i18n="home.go.status"></strong>
               <small data-i18n="home.go.statusSub"></small>

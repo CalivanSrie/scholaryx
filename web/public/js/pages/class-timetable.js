@@ -3,21 +3,19 @@ import { api } from '../core/api.js';
 import { $, h } from '../core/dom.js';
 import { t, pick } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { renderWeekGrid } from '../components/week-grid.js';
 import { drawExams, examsOn } from './class-timetable-exams.js';
+import { printHead } from './print-head.js';
 
 const KINDS = ['C', 'L', 'R', 'S', 'T'];
 const view = { terms: [], termId: '', me: null };
 
 const yearOf = (term) => String(term.id).split('-')[0];
 const termName = (term) => pick(term.name) || term.id;
-const credits = (s) => (Number(s.credits) > 0 ? `(${s.credits})` : '');
+const credits = (s) => (Number(s.credits) > 0 ? t('classtime.creditCount', { n: s.credits }) : '');
 
-function say(text) {
-  const box = $('#ct-message');
-  box.textContent = text;
-  box.hidden = !text;
-}
+const say = (text) => tell($('#ct-message'), text);
 
 function fact(label, value) {
   return value ? h('div', { class: 'ct-fact' }, h('dt', {}, label), h('dd', {}, value)) : null;
@@ -30,7 +28,7 @@ function openDetails(s, m) {
       h('h2', { class: 'sheet__title', id: 'ct-dlg-title' }, `${s.code} ${pick(s.name)}`),
       h('dl', { class: 'ct-facts' },
         fact(t('classtime.section'), s.section),
-        fact(t('classtime.credits'), s.creditPattern ? `${s.credits} (${s.creditPattern})` : String(s.credits || '')),
+        fact(t('classtime.credits'), String(s.creditPattern || '').includes('(') ? s.creditPattern : s.creditPattern ? `${s.credits} (${s.creditPattern})` : String(s.credits || '')),
         fact(t('classtime.time'), `${t(`academics.day.${m.day}`)} ${m.start}–${m.end}`),
         fact(t('classtime.kind'), m.kind ? `${m.kind} ${t(`classtime.kind.${m.kind}`)}` : ''),
         fact(t('classtime.campus'), campus),
@@ -98,8 +96,7 @@ function drawPickers(data) {
   yearBox.replaceChildren(...years.map((y) => h('option', { value: y, selected: y === year, disabled: !data.terms.some((x) => yearOf(x) === y && x.hasData) }, y)));
   const termBox = $('#ct-term');
   termBox.replaceChildren(...data.terms.filter((x) => yearOf(x) === year).map((x) => h('option', { value: x.id, selected: x.id === data.termId, disabled: !x.hasData }, termName(x))));
-  yearBox.disabled = !view.terms.length;
-  termBox.disabled = !view.terms.length;
+  $('.ct-head').hidden = !view.terms.length;
   yearBox.onchange = () => {
     const first = view.terms.find((x) => yearOf(x) === yearBox.value);
     if (first) load(first.id);
@@ -114,6 +111,8 @@ async function load(termId = '') {
     const data = await api(`/me/class-timetable${qs}`);
     view.termId = data.termId;
     drawPickers(data);
+    const picked = data.terms.find((x) => x.id === data.termId);
+    printHead(view.me, { title: $('.topbar__title').textContent, term: picked ? termName(picked) : '' });
     draw(data);
     await drawExams(data.termId, view.me);
   } catch (err) {

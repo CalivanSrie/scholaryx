@@ -21,6 +21,7 @@ const FILE_ERRORS = {
 };
 const ACCEPT = '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const SHOWN_ERRORS = 200;
+const SHOWN_CHANGES = 20;
 
 let typesLoad = null;
 
@@ -36,7 +37,7 @@ function loadTypes() {
 export async function addImportButton({ type, place, onDone = () => {} }) {
   const def = (await loadTypes()).find((x) => x.key === type);
   if (!def) return null;
-  const button = h('button', { type: 'button', class: 'btn btn--outline btn--sm import-open' }, icon('send'), h('span', {}, t('imports.open')));
+  const button = h('button', { type: 'button', class: 'btn btn--outline btn--sm import-open' }, icon(def.exportOnly ? 'download' : 'send'), h('span', {}, t(def.exportOnly ? 'imports.export' : 'imports.open')));
   button.addEventListener('click', () => openImportPanel(def, { onDone }));
   place(button);
   return button;
@@ -59,11 +60,16 @@ function columnLabel(def, key) {
   return col ? `${pick(col.name)} (${key})` : key || '–';
 }
 
+const whyOf = (def, e) => {
+  const col = e.code === 'not_allowed' ? def.columns.find((c) => c.key === e.column) : null;
+  return col && col.enum && col.enum.length ? t('imports.reason.allowedOnly', { values: col.enum.join(', ') }) : reasonText(e.code);
+};
+
 function errorItems(def, errors) {
   return errors.slice(0, SHOWN_ERRORS).map((e) => h('li', { class: 'imp-errors__item' },
     h('strong', {}, e.line ? t('imports.line', { line: e.line }) : t('imports.wholeFile')),
     h('span', {}, columnLabel(def, e.column)),
-    h('span', {}, reasonText(e.code))));
+    h('span', {}, whyOf(def, e))));
 }
 
 function errorBlock(def, errors, total) {
@@ -77,14 +83,36 @@ function errorBlock(def, errors, total) {
 function sampleTable(def, data) {
   if (!data.sample || !data.sample.length) return null;
   const keys = data.columns || def.columns.map((c) => c.key);
-  const status = (s) => h('span', { class: `imp-status imp-status--${s}` }, t(`imports.status.${s}`));
+  const status = (s) => h('span', { class: `imp-status imp-status--${s.status}` }, t(`imports.status.${s.status === 'ok' && s.mode ? s.mode : s.status}`));
   return h('div', { class: 'imp-block' },
     h('h3', { class: 'imp-block__title' }, t('imports.sampleTitle', { count: data.sample.length })),
     h('div', { class: 'imp-table', tabindex: '0', role: 'region', 'aria-label': t('imports.sampleTitle', { count: data.sample.length }) },
       h('table', {},
         h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('imports.lineHead')), h('th', { scope: 'col' }, t('imports.statusHead')), keys.map((k) => h('th', { scope: 'col' }, columnLabel(def, k))))),
         h('tbody', {}, data.sample.map((s) => h('tr', { class: s.status === 'error' ? 'imp-row--error' : null },
-          h('td', {}, String(s.line)), h('td', {}, status(s.status)), keys.map((k) => h('td', {}, s.cells[k] || ''))))))));
+          h('td', {}, String(s.line)), h('td', {}, status(s)), keys.map((k) => h('td', {}, s.cells[k] || ''))))))));
+}
+
+function changesBlock(def, data) {
+  const rows = (data.changes || []).filter((c) => c.items.length);
+  if (!rows.length) return null;
+  const blank = t('imports.changes.blank');
+  const line = (c) => h('li', {}, h('strong', {}, [t('imports.line', { line: c.line }), c.label].filter(Boolean).join(' · ')),
+    c.items.map((x) => h('small', {}, t('imports.changes.fromTo', { column: columnLabel(def, x.column), from: x.from || blank, to: x.to || blank }))));
+  const more = rows.slice(SHOWN_CHANGES);
+  return h('div', { class: 'imp-block' },
+    h('h3', { class: 'imp-block__title' }, t('imports.changesTitle', { count: data.update })),
+    h('ul', { class: 'imp-guide__list' }, rows.slice(0, SHOWN_CHANGES).map(line)),
+    more.length ? h('details', { class: 'imp-guide' }, h('summary', {}, t('imports.changes.rest', { count: more.length })), h('ul', { class: 'imp-guide__list' }, more.map(line))) : null,
+    data.update > data.changes.length ? h('p', { class: 'field__hint' }, t('imports.changesMore', { shown: data.changes.length })) : null);
+}
+
+function warningsBlock(data) {
+  const list = data.warnings || [];
+  if (!list.length) return null;
+  return h('div', { class: 'imp-block', role: 'note' },
+    h('h3', { class: 'imp-block__title' }, t('imports.warningsTitle', { count: data.warningCount || list.length })),
+    h('ul', { class: 'imp-guide__list' }, list.map((w) => h('li', {}, h('strong', {}, t('imports.line', { line: w.line })), ' ', t(`imports.warn.${w.code}`, { value: w.value })))));
 }
 
 const readyOf = (data) => (Number.isFinite(data.ready) ? data.ready : (data.valid || 0) - (data.unchanged || 0));
@@ -104,7 +132,7 @@ export function previewNotice(data) {
 function counts(data) {
   const items = [
     ['total', data.total],
-    ['valid', readyOf(data)],
+    ...(Number.isInteger(data.create) && Number.isInteger(data.update) ? [['create', data.create], ['update', data.update]] : [['valid', readyOf(data)]]),
     ['unchanged', data.unchanged || 0],
     ['invalid', data.invalid || 0],
   ];
@@ -178,10 +206,10 @@ export function openImportPanel(def, { onDone = () => {} } = {}) {
 
   const dialog = h('dialog', { class: 'sheet sheet--import', 'aria-labelledby': 'imp-title' },
     h('div', { class: 'sheet__body' },
-      h('h2', { class: 'sheet__title', id: 'imp-title' }, t('imports.title', { name: pick(def.name) })),
-      h('p', { class: 'sheet__intro' }, t('imports.intro', { rows: formatNumber(def.maxRows) })),
+      h('h2', { class: 'sheet__title', id: 'imp-title' }, def.exportOnly ? pick(def.name) : t('imports.title', { name: pick(def.name) })),
+      h('p', { class: 'sheet__intro' }, def.exportOnly ? t('imports.exportOnly') : t('imports.intro', { rows: formatNumber(def.maxRows) })),
       h('section', { class: 'imp-step' },
-        h('h3', { class: 'imp-step__title' }, h('span', { class: 'imp-step__no' }, '1'), t('imports.step.template')),
+        def.exportOnly ? null : h('h3', { class: 'imp-step__title' }, h('span', { class: 'imp-step__no' }, '1'), t('imports.step.template')),
         h('div', { class: 'imp-pickers' },
           h('label', { class: 'field' }, h('span', { class: 'field__label' }, t('imports.format')), format),
           h('label', { class: 'field', hidden: langs.length < 2 }, h('span', { class: 'field__label' }, t('imports.language')), language)),
@@ -191,7 +219,7 @@ export function openImportPanel(def, { onDone = () => {} } = {}) {
           h('ul', { class: 'imp-guide__list' }, def.columns.map((c) => h('li', {},
             h('code', {}, c.key), ' ', h('strong', {}, pick(c.name)), c.required ? h('span', { class: 'imp-required' }, ` · ${t('imports.required')}`) : null,
             c.help ? h('small', {}, pick(c.help)) : null))))),
-      h('section', { class: 'imp-step' },
+      def.exportOnly ? null : h('section', { class: 'imp-step' },
         h('h3', { class: 'imp-step__title' }, h('span', { class: 'imp-step__no' }, '2'), t('imports.step.file')),
         h('label', { class: 'file-pick', for: 'imp-file' },
           icon('folder', 'icon--lg'),
@@ -222,6 +250,8 @@ export function openImportPanel(def, { onDone = () => {} } = {}) {
     if (data.summary && def.key === 'accounts') parts.push(h('p', { class: 'field__hint' }, t('imports.summary.accounts', data.summary)));
     if (data.summary && def.key === 'org-units') parts.push(h('p', { class: 'field__hint' }, t('imports.summary.units', data.summary)));
     parts.push(errorBlock(def, data.errors, data.errors.length));
+    parts.push(warningsBlock(data));
+    parts.push(changesBlock(def, data));
     parts.push(sampleTable(def, data));
     const notice = previewNotice(data);
     if (notice) {

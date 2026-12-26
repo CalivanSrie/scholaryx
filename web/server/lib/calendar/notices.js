@@ -2,7 +2,7 @@
 
 const STOPPED = new Set(['account', 'admin', 'idle']);
 const TITLE = {
-  account: { en: 'A calendar link was stopped because your account was signed out everywhere', th: 'ลิงก์ปฏิทินถูกหยุดเพราะบัญชีของคุณออกจากระบบทุกอุปกรณ์' },
+  account: { en: 'A calendar link was stopped because your account was signed out everywhere', th: 'ลิงก์ปฏิทินถูกหยุดเพราะบัญชีของท่านออกจากระบบทุกอุปกรณ์' },
   admin: { en: 'A calendar link was stopped by the administrator', th: 'ผู้ดูแลระบบหยุดลิงก์ปฏิทิน' },
   idle: { en: 'A calendar link was stopped because it was not used for a long time', th: 'ลิงก์ปฏิทินถูกหยุดเพราะไม่ได้ใช้เป็นเวลานาน' },
 };

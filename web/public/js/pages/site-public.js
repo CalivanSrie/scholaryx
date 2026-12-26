@@ -2,6 +2,28 @@
 // slides and turns them every 6 seconds while nobody is touching them (never with reduced motion).
 // Loaded late by core/lazy.js, so it does not slow the first paint.
 
+const clips = document.querySelectorAll('video[data-ambient]');
+const saving = Boolean(navigator.connection && navigator.connection.saveData);
+if (clips.length && !saving && 'IntersectionObserver' in window) {
+  const near = new Set();
+  const turn = (clip) => {
+    if (near.has(clip) && !document.hidden) {
+      clip.muted = true;
+      clip.play().catch(() => {});
+    } else if (!clip.paused) clip.pause();
+  };
+  const watch = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting, intersectionRatio } of entries) {
+      if (isIntersecting && intersectionRatio >= 0.25) near.add(target);
+      else near.delete(target);
+      turn(target);
+    }
+  }, { threshold: [0, 0.25] });
+  clips.forEach((clip) => watch.observe(clip));
+  const all = () => clips.forEach(turn);
+  document.addEventListener('visibilitychange', all);
+}
+
 const track = document.querySelector('.st-slides__track');
 if (track && track.children.length > 1) {
   const { prev = '', next = '' } = track.parentElement.dataset;
@@ -42,6 +64,18 @@ if (track && track.children.length > 1) {
       if (!paused && !document.hidden) step(1);
     }, 6000);
   }
+}
+
+const sheet = document.querySelector('#st-menu-toggle');
+if (sheet) {
+  addEventListener('pageshow', (event) => {
+    if (event.persisted) sheet.checked = false;
+  });
+  addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !sheet.checked) return;
+    sheet.checked = false;
+    sheet.focus();
+  });
 }
 
 // core/lazy.js holds a form sent before this file arrives (the search box) until this signal.

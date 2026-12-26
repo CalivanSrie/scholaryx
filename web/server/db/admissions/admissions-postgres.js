@@ -11,7 +11,7 @@ const iso = (v) => (v ? new Date(v).toISOString() : null);
 const n = (v) => (v === null || v === undefined ? null : Number(v));
 
 const toRound = (r) => r && {
-  id: r.id, code: r.code, unitId: r.unit_id || null, name: R.multi(r.name), kind: r.kind, opensAt: iso(r.opens_at), closesAt: iso(r.closes_at), announceAt: iso(r.announce_at),
+  id: r.id, code: r.code, unitId: r.unit_id || null, name: R.multi(r.name), kind: r.kind, academicYear: n(r.academic_year), opensAt: iso(r.opens_at), closesAt: iso(r.closes_at), announceAt: iso(r.announce_at),
   confirmBy: iso(r.confirm_by), status: r.status, committeeIds: r.committee_ids || [], scoreItems: r.score_items || [], passScore: n(r.pass_score), privacyNotice: R.multi(r.privacy_notice, R.NOTICE_MAX), idemKey: r.idem_key || null,
   idemHash: r.idem_hash || null, createdBy: r.created_by || null, createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), version: Number(r.version),
 };
@@ -152,7 +152,7 @@ module.exports = async function createAdmissionsPostgres(options, { ConflictErro
     return R.numberOf(r.code, Number(c.seq));
   }
 
-  const roundVals = (x) => [x.code, x.unitId, json(x.name), x.kind, x.opensAt, x.closesAt, x.announceAt, x.confirmBy, x.status, x.committeeIds, json(x.scoreItems), x.passScore, json(x.privacyNotice)];
+  const roundVals = (x) => [x.code, x.unitId, json(x.name), x.kind, x.opensAt, x.closesAt, x.announceAt, x.confirmBy, x.status, x.committeeIds, json(x.scoreItems), x.passScore, json(x.privacyNotice), x.academicYear];
   const programmeVals = (x) => [x.curriculumId, x.majorId, x.level, x.programType, x.seats, x.waitlist, x.minQualification, x.sort];
   const applicantVals = (x) => [x.emailHash, x.emailSealed, x.sealed, x.lang, x.lastSignInAt];
 
@@ -186,8 +186,8 @@ module.exports = async function createAdmissionsPostgres(options, { ConflictErro
           const again = await replay('adm_rounds', toRound, x);
           if (again) return again;
           const made = await one(`INSERT INTO adm_rounds (id, code, unit_id, name, kind, opens_at, closes_at, announce_at, confirm_by, status, committee_ids, score_items, pass_score,
-            privacy_notice, idem_key, idem_hash, created_by, created_at, updated_at, version)
-            VALUES ($1, $2, $3, $4::jsonb, $5, $6::timestamptz, $7::timestamptz, $8::timestamptz, $9::timestamptz, $10, $11::text[], $12::jsonb, $13, $14::jsonb, $15, $16, $17, $18::timestamptz, now(), 1)
+            privacy_notice, academic_year, idem_key, idem_hash, created_by, created_at, updated_at, version)
+            VALUES ($1, $2, $3, $4::jsonb, $5, $6::timestamptz, $7::timestamptz, $8::timestamptz, $9::timestamptz, $10, $11::text[], $12::jsonb, $13, $14::jsonb, $15, $16, $17, $18, $19::timestamptz, now(), 1)
             ON CONFLICT DO NOTHING RETURNING *`, [x.id, ...roundVals(x), x.idemKey, x.idemHash, x.createdBy, x.createdAt]);
           if (made) return toRound(made);
           const again2 = await replay('adm_rounds', toRound, x);
@@ -201,10 +201,22 @@ module.exports = async function createAdmissionsPostgres(options, { ConflictErro
         if (!x.code) throw new TypeError('admissions: round code missing');
         const saved = await one(`UPDATE adm_rounds SET code = $3, unit_id = $4, name = $5::jsonb, kind = $6, opens_at = $7::timestamptz, closes_at = $8::timestamptz,
           announce_at = $9::timestamptz, confirm_by = $10::timestamptz, status = $11, committee_ids = $12::text[], score_items = $13::jsonb, pass_score = $14,
-          privacy_notice = $15::jsonb, updated_at = now(), version = version + 1 WHERE id = $1 AND version = $2 RETURNING *`, [x.id, Number(expectedVersion), ...roundVals(x)]);
+          privacy_notice = $15::jsonb, academic_year = $16, updated_at = now(), version = version + 1 WHERE id = $1 AND version = $2 RETURNING *`, [x.id, Number(expectedVersion), ...roundVals(x)]);
         if (!saved) throw new ConflictError('version');
         return toRound(saved);
       });
+    },
+
+    async deleteRound(id, { expectedVersion = 0 } = {}) {
+      return guard(() => inTransaction(async (q) => {
+        const [cur] = await q('SELECT status, version FROM adm_rounds WHERE id = $1 FOR UPDATE', [String(id)]);
+        if (!cur || Number(cur.version) !== Number(expectedVersion)) throw new ConflictError('version');
+        if (cur.status !== 'draft') throw new ConflictError('status');
+        if ((await q('SELECT 1 FROM adm_applications WHERE round_id = $1 LIMIT 1', [String(id)])).length) throw new ConflictError('applications');
+        await q('DELETE FROM adm_counters WHERE round_id = $1', [String(id)]);
+        await q('DELETE FROM adm_rounds WHERE id = $1', [String(id)]);
+        return true;
+      }));
     },
 
     async listProgrammes(roundId) {
@@ -396,6 +408,7 @@ module.exports = async function createAdmissionsPostgres(options, { ConflictErro
     async saveApplyCode(c) {
       const row = AR.code(c);
       return guard(() => inTransaction(async (q) => {
+        await q('SELECT 1 FROM adm_applicants WHERE id = $1 FOR UPDATE', [row.applicantId]);
         await q('DELETE FROM adm_codes WHERE applicant_id = $1', [row.applicantId]);
         const [made] = await q('INSERT INTO adm_codes (id, applicant_id, code_hash, expires_at, tries, created_at) VALUES ($1, $2, $3, $4::timestamptz, 0, $5::timestamptz) RETURNING *',
           [row.id, row.applicantId, row.codeHash, row.expiresAt, row.createdAt]);

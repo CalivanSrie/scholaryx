@@ -8,16 +8,27 @@ import { toast } from '../core/toast.js';
 import { errorText } from '../core/errors.js';
 import { withProof } from '../components/proof-dialog.js';
 import { barList, groupedBars, lineChart, sparkline, dataTable, tableToggle } from './dashboard-charts.js';
+import { lockedNote } from './view-only.js';
+import { unitLabeller } from './unit-label.js';
 
 const enc = encodeURIComponent;
 const AGE_ORDER = ['0-2', '3-6', '7-13', '14+'];
 const MEASURE_UNIT = { overdue: 'cases', awards: 'people', satang: 'satang' };
 const COUNT_MEASURES = new Set(['overdue', 'awards']);
-const state = { unitId: '', termId: '', data: null, me: null, trendKey: '' };
+const state = { unitId: '', termId: '', data: null, view: false, settings: false, trendKey: '' };
 
-function say(text) {
+function say(text, retry = null) {
   const box = $('#db-message');
-  box.textContent = text || '';
+  box.replaceChildren(text || '');
+  if (text && retry) {
+    const again = h('button', { type: 'button', class: 'btn btn--outline btn--sm', 'data-retry': '' }, t('common.retry'));
+    again.addEventListener('click', async () => {
+      again.setAttribute('aria-busy', 'true');
+      await retry();
+      again.removeAttribute('aria-busy');
+    });
+    box.append(again);
+  }
   box.hidden = !text;
 }
 
@@ -43,7 +54,7 @@ function valueLabel(dim, v, names = {}) {
   if (v === null || v === undefined || v === '') return t('dashboard.none');
   if (dim === 'unit') {
     const u = (names.unit || {})[v];
-    return u ? [u.code, pick(u.name)].filter(Boolean).join(' · ') : String(v);
+    return u ? unitLabeller(state.data.units)(u) : String(v);
   }
   if (dim === 'term') {
     const n = (names.term || {})[v];
@@ -71,7 +82,8 @@ function setUrl() {
 
 function fillPickers() {
   const d = state.data;
-  $('#db-unit').replaceChildren(...d.units.map((u) => h('option', { value: u.id, selected: u.id === state.unitId }, [u.code, pick(u.name)].filter(Boolean).join(' · '))));
+  const label = unitLabeller(d.units);
+  $('#db-unit').replaceChildren(...d.units.map((u) => h('option', { value: u.id, selected: u.id === state.unitId }, label(u))));
   const terms = $('#db-term');
   terms.replaceChildren(...d.terms.map((x) => h('option', { value: x.id, selected: x.id === state.termId }, pick(x.name) || x.id)));
   terms.disabled = !d.terms.length;
@@ -108,7 +120,7 @@ function card(id, title, hint, chart, table) {
     h('h2', { class: 'db-card__title', id: `${id}-title` }, title),
     hint ? h('p', { class: 'db-hint' }, hint) : null,
     chart,
-    tableToggle(t('dashboard.showTable'), table));
+    table ? tableToggle(t('dashboard.showTable'), table) : null);
 }
 
 async function detail(key, by) {
@@ -122,7 +134,7 @@ async function gradesCard() {
   const items = out.rows.map((r) => ({ label: valueLabel('letter', r.letter), value: r.value, suppressed: r.suppressed, text: formatValue(r.value, 'cases') }));
   const chart = items.length ? barList({ items, label: pick(m.name) }) : h('p', { class: 'db-hint' }, t('dashboard.empty'));
   const table = dataTable({ caption: pick(m.name), columns: [{ label: dimName('letter') }, { label: t('dashboard.count'), numeric: true }], rows: items.map((i) => [i.label, i.text]) });
-  return card('db-grades', pick(m.name), t('dashboard.gradesHint'), chart, table);
+  return card('db-grades', pick(m.name), t('dashboard.gradesHint'), chart, items.length ? table : null);
 }
 
 async function retentionCard() {
@@ -141,7 +153,7 @@ async function retentionCard() {
     return [t('dashboard.cohort', { year: y }), t('dashboard.afterYears', { n: a }), cell(r).text, r && r.of !== null ? formatNumber(r.of) : '—'];
   }));
   const table = dataTable({ caption: pick(m.name), columns: [{ label: dimName('admitYear') }, { label: dimName('after') }, { label: t('dashboard.share'), numeric: true }, { label: t('dashboard.cohortSize'), numeric: true }], rows });
-  return card('db-retention', pick(m.name), t('dashboard.retentionHint'), chart, table);
+  return card('db-retention', pick(m.name), t('dashboard.retentionHint'), chart, groups.length ? table : null);
 }
 
 async function pendingCard() {
@@ -193,7 +205,7 @@ async function renderCharts() {
       const el = await make();
       if (el) parts.push(el);
     } catch (err) {
-      say(errorText(err));
+      say(errorText(err), tryLoad);
     }
   }
   parts.push(trendCard());
@@ -263,13 +275,32 @@ async function load() {
   fillExplore();
   $('#db-x-result').replaceChildren();
   setUrl();
+  $('#db-main').hidden = false;
   await renderCharts();
 }
 
+async function tryLoad() {
+  say('');
+  try {
+    if (state.view) await load();
+    if (state.settings && $('#db-settings').hidden) await loadSettings();
+  } catch (err) {
+    if (err.status === undefined) throw err;
+    const badAddress = !state.data && (state.unitId || state.termId) && err.status >= 400 && err.status < 429;
+    if (badAddress) {
+      state.unitId = '';
+      state.termId = '';
+      await tryLoad();
+      return;
+    }
+    $('#db-main').hidden = !state.data;
+    say(errorText(err), tryLoad);
+  }
+}
+
 async function loadSettings() {
-  const box = $('#db-settings');
-  box.hidden = false;
   const { settings } = await api('/dashboard/settings');
+  $('#db-settings').hidden = false;
   $('#db-s-min').value = String(settings.minCell);
   const afters = $('#db-s-after');
   afters.replaceChildren(...[1, 2, 3, 4, 5, 6].map((n) => h('label', { class: 'db-check' },
@@ -284,7 +315,7 @@ async function saveSettings(event) {
     const retentionAfter = [...$('#db-s-after').querySelectorAll('input:checked')].map((i) => Number(i.value));
     await withProof((proof) => api('/dashboard/settings', { method: 'POST', body: { minCell: Number($('#db-s-min').value), retentionAfter, ...proof } }));
     toast(t('dashboard.settingsSaved'));
-    if (state.me.dashboard.view) await load();
+    if (state.view) await tryLoad();
   } catch (err) {
     say(errorText(err));
   } finally {
@@ -310,38 +341,32 @@ function closePrintTables() {
 
 start(async () => {
   const { me } = await boot({ page: 'dashboard', titleKey: 'dashboard.pageTitle' });
-  state.me = me || {};
-  const dash = state.me.dashboard || {};
+  const dash = (me && me.dashboard) || {};
+  state.view = Boolean(dash.view);
+  state.settings = Boolean(dash.settings) && document.documentElement.dataset.siteMode !== 'demo';
   const params = new URLSearchParams(location.search);
   state.unitId = params.get('unitId') || '';
   state.termId = params.get('termId') || '';
-  if (dash.settings && document.documentElement.dataset.siteMode !== 'demo') {
-    await loadSettings().catch((err) => say(errorText(err)));
-    $('#db-settings-form').addEventListener('submit', saveSettings);
-  }
-  if (!dash.view) {
+  $('#db-settings-form').addEventListener('submit', saveSettings);
+  if (!state.view) {
+    $('#db-settings .fold').open = true;
     $('#db-main').hidden = true;
+    if (!state.settings && document.documentElement.dataset.siteMode === 'demo') lockedNote($('#db-message'));
+    else await tryLoad();
     return;
   }
   $('#db-unit').addEventListener('change', (event) => {
     state.unitId = event.target.value;
-    load().catch((err) => say(errorText(err)));
+    tryLoad();
   });
   $('#db-term').addEventListener('change', (event) => {
     state.termId = event.target.value;
-    load().catch((err) => say(errorText(err)));
+    tryLoad();
   });
   $('#db-print').addEventListener('click', () => window.print());
   $('#db-x-metric').addEventListener('change', fillDims);
   $('#db-explore-form').addEventListener('submit', explore);
   window.addEventListener('beforeprint', openTablesForPrint);
   window.addEventListener('afterprint', closePrintTables);
-  try {
-    await load();
-  } catch (err) {
-    if (!state.unitId && !state.termId) throw err;
-    state.unitId = '';
-    state.termId = '';
-    await load();
-  }
+  await tryLoad();
 });

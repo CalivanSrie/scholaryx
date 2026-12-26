@@ -1,6 +1,11 @@
 'use strict';
 
 const LIST = 200;
+const hooks = [];
+
+function onOffered(fn) {
+  if (typeof fn === 'function' && !hooks.includes(fn)) hooks.push(fn);
+}
 
 module.exports = function confirm(svc) {
   const { db } = svc;
@@ -34,6 +39,7 @@ module.exports = function confirm(svc) {
     return {
       applicationId: app.id, number: app.number, published: true, status: app.status, programme,
       confirmBy: app.status === 'passed' ? r.confirmBy : null,
+      promoted: Boolean(r.offerKey),
       can: { confirm: app.status === 'passed' && open, decline: OPEN.includes(app.status) && open },
     };
   };
@@ -72,8 +78,16 @@ module.exports = function confirm(svc) {
 
   svc.offer = async (round, programmeId) => {
     const at = svc.clock();
-    const made = await adb().offerSeats({ programmeId, at: new Date(at).toISOString(), confirmBy: svc.offerDeadline(round, at) });
+    const confirmBy = svc.offerDeadline(round, at);
+    const made = await adb().offerSeats({ programmeId, at: new Date(at).toISOString(), confirmBy });
     for (const o of made) svc.note('admissions.seat_offered', { roundId: round.id, applicationId: o.applicationId, detail: { key: o.offerKey } });
+    for (const fn of made.length ? hooks : []) {
+      try {
+        await fn(svc.ctx, { roundId: round.id, applicationIds: made.map((o) => o.applicationId), confirmBy });
+      } catch (err) {
+        svc.log.warn(`[admissions] a seat offer hook failed: ${err.message}`);
+      }
+    }
     return made;
   };
 
@@ -93,3 +107,4 @@ module.exports = function confirm(svc) {
   };
 };
 
+module.exports.onOffered = onOffered;

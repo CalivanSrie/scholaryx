@@ -38,7 +38,7 @@ function createStats({ db, settings, access, features = null, ctx = null, log = 
       if (await db.getStatsTemplateByCode(s.code)) continue;
       try {
         await db.saveStatsTemplate({
-          id: T.newId(), ...s, agency: '', headerLang: languages.defaultLang(settings), status: 'active', createdBy: 'system', updatedAt: new Date().toISOString(),
+          id: T.newId(), ...s, agency: '', headerLang: T.OWN_LANG, status: 'active', createdBy: 'system', updatedAt: new Date().toISOString(),
         }, { expectedVersion: 0 });
         made += 1;
       } catch (err) {
@@ -303,9 +303,9 @@ function createStats({ db, settings, access, features = null, ctx = null, log = 
     };
   };
 
-  svc.produce = async (user, p) => {
+  svc.produce = async (user, p, asked = languages.forUser(user, settings)) => {
     const table = await svc.table(p);
-    const file = R.fileOf(table, { template: p.t, lang: p.t.headerLang, currency: svc.metrics().currency() });
+    const file = R.fileOf(table, { template: p.t, lang: p.t.headerLang === T.OWN_LANG ? asked : p.t.headerLang, currency: svc.metrics().currency() });
     const hash = R.sha256(file.body);
     await db.addStatsRun({
       templateId: p.t.id, templateVersion: p.t.version, unitId: p.unitId, params: { termId: p.termId || null, year: p.year }, rows: table.total, cells: table.cells, sha256: hash, by: user.id, at: svc.nowIso(),

@@ -187,7 +187,7 @@
       },
       "description": {
         "en": "Confirms that you are currently a student here.",
-        "th": "ยืนยันว่าคุณกำลังเรียนอยู่ที่นี่"
+        "th": "ยืนยันว่าท่านกำลังเรียนอยู่ที่นี่"
       }
     },
     {
@@ -202,7 +202,7 @@
       },
       "description": {
         "en": "Confirms that you have completed your degree.",
-        "th": "ยืนยันว่าคุณเรียนจบหลักสูตรแล้ว"
+        "th": "ยืนยันว่าท่านเรียนจบหลักสูตรแล้ว"
       }
     },
     {
@@ -354,7 +354,7 @@
       },
       "body": {
         "en": "Check your exam dates and rooms before the end of the month.",
-        "th": "ตรวจสอบวันและห้องสอบของคุณก่อนสิ้นเดือนนี้"
+        "th": "ตรวจสอบวันและห้องสอบของท่านก่อนสิ้นเดือนนี้"
       }
     },
     {

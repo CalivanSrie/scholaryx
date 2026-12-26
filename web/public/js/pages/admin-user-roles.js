@@ -89,8 +89,7 @@ export async function openAssignments(u, { onDone = () => {} } = {}) {
     try {
       const res = await withProof((proof) => api(`/admin/users/${encodeURIComponent(u.id)}/roles`, { method: 'POST', body: { orgUnitId: home.value, roles, ...proof } }), ROLE_CHANGE);
       dialog.close();
-      const said = grantMessage(res, t('admin.assign.saved'));
-      toast(said.text, { tone: said.tone, persist: true });
+      (await import('./grant-said.js')).sayGrant(res, grantMessage(res, t('admin.assign.saved')));
       await onDone();
     } catch (err) {
       if (err.code === 'cancelled') return;

@@ -321,7 +321,7 @@ async function s13bNavChecks({ check, root }) {
     assert.match(read(root, 'public', 'js', 'core', 'nav.js'), /label: 'inbox\.nav', group: 'requests'/);
     const known = new Set([...read(root, 'public', 'assets', 'icons.svg').matchAll(/symbol id="([^"]+)"/g)].map((m) => m[1]));
     const icons = [...menus.matchAll(/\{ id: '[a-z]+', label: 'menu\.group\.[a-z]+', icon: '([a-z-]+)' \}/g)].map((m) => m[1]);
-    assert.equal(icons.length, 9, 'every category has an icon');
+    assert.equal(icons.length, 10, 'every category has an icon');
     for (const name of [...icons, 'chevron-right', 'chevron-left']) assert.ok(known.has(name), name);
     const doc = read(root, '..', 'docs', 'UI_STANDARD.md');
     assert.match(doc, /^### 2\.1 /m);

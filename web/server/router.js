@@ -6,7 +6,8 @@ const { POLICIES, isUnsafeName, UploadRejected } = require('./lib/uploads');
 const { createRateLimits, RateLimited } = require('./lib/rate-limits');
 const { createRateLimiter } = require('./lib/rate-limit');
 const { createSecondStep } = require('./lib/second-step');
-const { createNetwork, actsAsAdmin } = require('./lib/network');
+const { rememberAddress } = require('./lib/attempts');
+const { createNetwork, actsAsAdmin, limitKeyOf } = require('./lib/network');
 const { createFeatures, validSpec } = require('./lib/features');
 const { isAppClient } = require('./lib/app-client');
 const { createSignIns } = require('./lib/sign-ins');
@@ -126,7 +127,7 @@ function createApiRouter(ctx) {
    *           sets the size limit here and the accepted file types in the handler.
    *   download: the route sends a stored file, counted against the download limit
    */
-  function route(method, pattern, handler, { public: isPublic = false, upload = null, download = false, early = null, feature = null, machine = null } = {}) {
+  function route(method, pattern, handler, { public: isPublic = false, upload = null, download = false, early = null, feature = null, machine = null, maxJson } = {}) {
     if (upload && !POLICIES[upload]) throw new Error(`route ${pattern}: unknown upload purpose "${upload}"`);
     if (feature !== null && !validSpec(feature)) throw new Error(`route ${pattern}: unknown feature "${feature}"`);
     const keys = [];
@@ -139,7 +140,7 @@ function createApiRouter(ctx) {
       machineRoutes.add({ method, pattern, re: new RegExp(`^${source}$`), keys, handler, feature, machine, upload, isPublic, download });
       return;
     }
-    routes.push({ method, re: new RegExp(`^${source}$`), keys, handler, isPublic, upload, download, early, feature });
+    routes.push({ method, re: new RegExp(`^${source}$`), keys, handler, isPublic, upload, download, early, feature, maxJson });
   }
 
   // Allowed addresses and live limits (server/lib/network.js), then rate limits (server/lib/rate-limits.js).
@@ -149,11 +150,16 @@ function createApiRouter(ctx) {
   const rateLimits = createRateLimits(ctx.config.app.security, ctx.network);
   ctx.rateLimits = rateLimits;
   ctx.secureCookies = ctx.secureCookies || (() => secureCookiesFrom(ctx.settings, ctx.config.app.server || {}));
-  ctx.secondStep = createSecondStep({ secure: ctx.secureCookies });
+  ctx.secondStep = createSecondStep({
+    secure: ctx.secureCookies,
+    db: ctx.db,
+    remember: (userId, req) => rememberAddress(ctx.db, userId, limitKeyOf(clientIp(req, (ctx.config.app.server || {}).trustProxy)))
+      .catch((err) => console.warn(`[auth] a sign-in address could not be saved: ${(err && err.code) || 'failed'}`)),
+  });
   ctx.signIns = createSignIns({ db: ctx.db, features: ctx.features, config: ctx.config, demo: ctx.siteMode === 'demo' });
   const endAllSessions = ctx.auth.endAllSessions;
   ctx.auth.endAllSessions = async (userId) => {
-    ctx.secondStep.dropUser(userId);
+    await ctx.secondStep.dropUser(userId);
     await endAllSessions(userId);
   };
   // How the visitor's address is read behind a proxy (server/lib/security.js clientIp), for every caller.
@@ -206,6 +212,7 @@ function createApiRouter(ctx) {
 
   async function dispatch(req, res, url, state) {
     const applied = await applicantOf(req, url.pathname);
+    if (ctx.fresh && isMachinePath(url.pathname)) await ctx.fresh();
     if (isMachinePath(url.pathname)) return machineRoutes.dispatch(req, res, url, state);
     if (admissionsGate.isAdmissionsApi(url.pathname) && admissionsGate.gone(ctx)) {
       const upload = routes.find((r) => r.upload && r.method === req.method && r.re.test(url.pathname));
@@ -274,7 +281,10 @@ function createApiRouter(ctx) {
         throw new HttpError(403, 'two_factor_setup_required');
       }
 
-      if (ctx.demoGuard) ctx.demoGuard.before({ method, pathname: url.pathname, user, upload: r.upload, req });
+      if (ctx.demoGuard) {
+        ctx.demoGuard.before({ method, pathname: url.pathname, user, upload: r.upload, req });
+        ctx.demoGuard.takeWrite(method, url.pathname, clientIp(req, trustProxy));
+      }
       if (r.upload && !actorId) throw new HttpError(401, 'unauthorized');
       if (r.upload) rateLimits.take('uploads', actorId);
       // Every upload: a name with a code extension anywhere ("photo.jpg.json.js") is refused before reading the file.
@@ -284,7 +294,7 @@ function createApiRouter(ctx) {
       let slot = null;
       if (r.upload) {
         const mine = uploadsInFlight.get(actorId) || 0;
-        if (mine >= MAX_UPLOADS_PER_USER || uploadsTotal >= MAX_UPLOADS_TOTAL) throw new RateLimited('too_many_uploads', 5000);
+        if (mine >= MAX_UPLOADS_PER_USER || uploadsTotal >= MAX_UPLOADS_TOTAL) throw new RateLimited('too_many_uploads', 5);
         const declared = Number(req.headers['content-length']);
         if (declared > uploadMax(r.upload)) throw new UploadRejected(413, 'file_too_large');
         uploadsInFlight.set(actorId, mine + 1);
@@ -297,8 +307,17 @@ function createApiRouter(ctx) {
         if (r.early) await r.early({ user, size: Number(req.headers['content-length']) || 0 });
         let body = {};
         state.reading = true;
-        if (method !== 'GET') body = r.upload ? await readRawBody(req, uploadMax(r.upload)) : await readJsonBody(req);
+        if (method !== 'GET') body = r.upload ? await readRawBody(req, uploadMax(r.upload)) : await readJsonBody(req, r.maxJson);
+        if (method !== 'GET' && user && ctx.fresh) await ctx.fresh();
+        if (r.feature && !ctx.features.on(r.feature)) throw new HttpError(404, 'not_found');
         if (ctx.demoGuard && !r.upload) ctx.demoGuard.body({ method, pathname: url.pathname, body, user });
+        if (ctx.demoGuard && method !== 'GET') {
+          if (!r.upload) req.typedBody = body;
+          const { body: kept, name, changed } = r.upload ? await ctx.demoGuard.sampleUpload(r.upload, body) : ctx.demoGuard.sample(url.pathname, body);
+          body = kept;
+          if (name) req.headers['x-file-name'] = name;
+          if (name || changed) res.setHeader('X-Demo-Sample', '1');
+        }
 
         const result = await r.handler({ req, res, url, params, query: url.searchParams, body, user, applicant, purpose: r.upload });
         if (r.upload) stored = body.length;

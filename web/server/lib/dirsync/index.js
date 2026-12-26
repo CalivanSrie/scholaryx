@@ -241,7 +241,7 @@ function createDirSync({ db, settings, access, auth, forgetResetLinks = () => {}
       }
       if (u.changes.includes('roles') || u.changes.includes('email')) {
         await auth.endAllSessions(fresh.id);
-        forgetResetLinks(fresh.id);
+        await forgetResetLinks(fresh.id);
       }
     }
     for (const d of plan.deactivate) {
@@ -252,7 +252,7 @@ function createDirSync({ db, settings, access, auth, forgetResetLinks = () => {}
       }
       await db.updateUser(fresh.id, { active: false });
       await auth.endAllSessions(fresh.id);
-      forgetResetLinks(fresh.id);
+      await forgetResetLinks(fresh.id);
       done.deactivated.push(fresh.id);
       appEvents.emit('account.deactivated', { userId: fresh.id, kind: appEvents.accountKind(fresh) });
     }

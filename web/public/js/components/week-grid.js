@@ -81,7 +81,7 @@ function narrowDay({ label, items, clashing, clashLabel, level = 3 }) {
     h('ul', { class: 'wk-list__items' }, sorted.map((item) => h('li', { class: `wk-list__item${item.kind ? ` wk-list__item--${item.kind}` : ''}${clashing.has(item) ? ' wk-item--clash' : ''}` },
       h('span', { class: 'wk-list__time' }, timeText(item)),
       h('span', { class: 'wk-list__text' },
-        item.onOpen ? h('button', { type: 'button', class: 'wk-list__open' }, linesOf(item)) : linesOf(item),
+        item.onOpen ? h('button', { type: 'button', class: 'wk-list__open', onclick: () => item.onOpen(item) }, linesOf(item)) : linesOf(item),
         item.title ? h('span', { class: 'wk-item__line wk-item__line--title' }, item.title) : null,
         clashing.has(item) && clashLabel ? h('span', { class: 'wk-item__warn' }, clashLabel) : null)))));
 }

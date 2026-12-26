@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 const S = require('./scale');
-const { sealOf, sealOk, signingKey } = require('./digest');
+const { sealOf, sealOk, carriedOk, signingKey } = require('./digest');
 const { targetsOf } = require('./rights');
 
 const COMPONENT_ID = /^[a-z][a-z0-9_]{0,19}$/;
@@ -85,10 +85,12 @@ function createSheets(svc) {
   }
 
   function sheetOut(sheet) {
+    const key = signingKey(svc.settings);
+    const before = (s) => carriedOk(key, s, { sectionId: sheet.sectionId, round: s.round === undefined ? sheet.round : s.round });
     return {
       sectionId: sheet.sectionId, termId: sheet.termId, courseCode: sheet.courseCode, unitId: sheet.unitId, mode: sheet.mode, components: sheet.components, cutoffs: sheet.cutoffs,
       showScores: sheet.showScores, status: sheet.status, version: sheet.version, round: sheet.round, digest: sheet.digest || '', scale: sheet.scale, caseId: sheet.caseId,
-      returned: sheet.returned, signatures: (sheet.signatures || []).map((s) => ({ step: s.step, by: s.by, at: s.at, digest: s.digest, seal: s.seal })),
+      returned: sheet.returned, signatures: (sheet.signatures || []).map((s) => ({ step: s.step, by: s.by, at: s.at, digest: s.digest, seal: s.seal, ...(before(s) ? { beforeKeyChange: true } : {}) })),
       editors: sheet.editors, deciders: sheet.deciders, releaseOn: sheet.releaseOn, publishedAt: sheet.publishedAt, publishedBy: sheet.publishedBy,
       createdAt: sheet.createdAt, updatedAt: sheet.updatedAt,
     };
@@ -115,8 +117,11 @@ function createSheets(svc) {
       const live = new Map((await db.listGrades({ sectionId: section.id, status: 'current', limit: 5000 })).map((g) => [g.userId, g.letter]));
       for (const e of entries) e.currentLetter = live.get(e.userId) || null;
     }
+    const out = sheetOut(sheet);
+    const signers = await svc.namesOf([...new Set(out.signatures.map((s) => s.by))]);
+    out.signatures = out.signatures.map((s) => ({ ...s, byName: (signers.get(s.by) || {}).name || '' }));
     return {
-      sheet: sheetOut(sheet),
+      sheet: out,
       section: { id: section.id, section: section.section, courseCode: section.courseCode, courseName: course ? course.name : null, credits: course ? course.credits : null, termId: section.termId },
       entries,
       scale: S.publicScale(scale),

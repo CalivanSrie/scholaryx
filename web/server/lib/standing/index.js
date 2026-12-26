@@ -9,7 +9,7 @@ const { rowsFor } = require('../grades/summary');
 const { sha256 } = require('../grades/digest');
 const { createApprover } = require('../graduation/approver');
 const GR = require('../graduation/rules');
-const { yearOfStudy } = require('../graduation');
+const { yearOfStudy, curriculaOf } = require('../graduation');
 const SR = require('./rules');
 
 const TYPE = 'standing.term';
@@ -415,7 +415,7 @@ function createStandingService({ db, settings, access, features = null, engine =
     try {
       mail.letter(person, { en: `Academic standing for ${termName.en || termId}`, th: `สถานภาพทางวิชาการ ${termName.th || termId}` }, {
         heading: { en: 'Your academic standing is available', th: 'ประกาศสถานภาพทางวิชาการแล้ว' },
-        body: { en: [`Your academic standing for ${termName.en || termId} is available. See it in the system.`], th: [`สถานภาพทางวิชาการของภาค ${termName.th || termId} ประกาศแล้ว ดูได้ในระบบ`] },
+        body: { en: [`Your academic standing for ${termName.en || termId} is available. See it in the system.`], th: [`สถานภาพทางวิชาการ ${termName.th || termId} ประกาศแล้ว ดูได้ในระบบ`] },
         rows: [{ en: 'Term', th: 'ภาคเรียน', value: termId }],
         path: '/graduation', button: { en: 'Open the graduation check', th: 'เปิดหน้าตรวจสอบจบ' },
       });
@@ -458,11 +458,12 @@ function createStandingService({ db, settings, access, features = null, engine =
       if (list.length < 500) break;
     }
     const list = withHonours.slice(offset, offset + limit);
+    const curricula = await curriculaOf(db, list);
     const users = await namesOf([...new Set(list.map((a) => a.userId))]);
     return {
       items: list.map((a) => {
         const u = users.get(a.userId);
-        return { applicationId: a.id, userId: a.userId, studentId: u ? u.studentId : '', name: u ? u.name : '', curriculumId: a.curriculumId, termId: a.termId, status: a.status, honours: a.honours };
+        return { applicationId: a.id, userId: a.userId, studentId: u ? u.studentId : '', name: u ? u.name : '', curriculumId: a.curriculumId, curriculum: curricula.get(a.curriculumId) || null, termId: a.termId, status: a.status, honours: a.honours };
       }),
       total: withHonours.length,
     };

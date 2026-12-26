@@ -6,14 +6,15 @@ import { toast } from '../core/toast.js';
 import { withProof } from '../components/proof-dialog.js';
 import { openCaseDialog, loadScope } from './grade-staff-common.js';
 import { addImportButton } from '../components/import-panel.js';
+import { cardTable } from '../components/table-cards.js';
 
 const fail = (root, err) => root.replaceChildren(h('p', { class: 'gd-note', role: 'alert' }, errorText(err)));
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 
 function table(head, rows) {
   return h('div', { class: 'table-scroll gd-scroll', tabindex: '0', role: 'region', 'aria-label': head.filter(Boolean).join(', ') },
-    h('table', { class: 'data-table gd-table cp-entry' }, h('thead', {}, h('tr', {}, head.map((x) => h('th', { scope: 'col' }, x)))),
-      h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: head.length }, t('common.empty'))))));
+    cardTable(h('table', { class: 'data-table gd-table cp-entry' }, h('thead', {}, h('tr', {}, head.map((x) => h('th', { scope: 'col' }, x)))),
+      h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: head.length }, t('common.empty')))))));
 }
 
 function batchEditor(root, id, back) {
@@ -121,14 +122,13 @@ export function setUpOffice(root) {
     });
     const bar = h('div', { class: 'gd-bar' },
         h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'cp-type' }, t('competency.type')), type),
-        scope.units.length ? h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'cp-unit' }, t('standing.unit')), unit) : null, create,
-        h('a', { class: 'btn btn--outline btn--sm', href: '/api/imports/competency-results/export?format=xlsx' }, t('competency.export')));
+        scope.units.length ? h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'cp-unit' }, t('standing.unit')), unit) : null, create);
     addImportButton({ type: 'competency-results', place: (b) => bar.append(b), onDone: list });
     root.replaceChildren(bar,
-      table([t('competency.type'), t('competency.col.status'), t('competency.col.count'), t('graduation.col.date'), ''], data.items.map((b) => {
-        const open = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('graduation.office.open'));
+      table([t('competency.type'), t('competency.col.status'), t('competency.col.count'), t('graduation.col.date')], data.items.map((b) => {
+        const open = h('button', { type: 'button', class: 'gd-link' }, pick(b.type.name));
         open.addEventListener('click', () => openBatch(b.id));
-        return h('tr', {}, h('td', {}, pick(b.type.name)), h('td', {}, t(`competency.status.${b.status}`)), h('td', {}, String(b.count)), h('td', {}, formatDate(b.createdAt)), h('td', {}, open));
+        return h('tr', {}, h('td', {}, open), h('td', {}, t(`competency.status.${b.status}`)), h('td', {}, String(b.count)), h('td', {}, formatDate(b.createdAt)));
       })));
   };
   return list;

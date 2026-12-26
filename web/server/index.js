@@ -14,6 +14,11 @@ const { loadConfig } = require('./lib/config');
 const { createDb } = require('./db');
 const { createSessionStore } = require('./lib/session');
 const { openDbSessionStore, supportsDbSessions } = require('./lib/session-db');
+const { keepLinksInDb, supportsDbLinks } = require('./lib/reset-links');
+const { shareAttempts, supportsAttempts } = require('./lib/attempts');
+const { shareSteps, supportsSteps } = require('./lib/signin-steps');
+const { noticeProcess, supportsProcesses } = require('./lib/processes');
+const { createSharedState, supportsSharedState } = require('./lib/shared-state');
 const { createAuth } = require('./lib/auth');
 const { createApiRouter } = require('./router');
 const { HttpError, sendJson, redirect, readFormBody, dropBody, clientErrorHandler } = require('./lib/http');
@@ -21,7 +26,8 @@ const { applySecurityHeaders, permissionsPolicy, clientIp, cspWith, assertSameSi
 const { createDenialLog } = require('./lib/denial-log');
 const { createTurnstile } = require('./lib/turnstile');
 const { safeJoin, sendFile, sendText } = require('./lib/static');
-const { withAssetVersions } = require('./lib/asset-version');
+const { withAssetVersions, IMMUTABLE } = require('./lib/asset-version');
+const { createAppFiles } = require('./lib/app-files');
 const { buildBrandCss } = require('./lib/branding');
 const { createFileStore, dropCancelledFiles } = require('./lib/uploads');
 const { createAccess } = require('./lib/access');
@@ -57,7 +63,7 @@ const { blocksText } = require('./lib/blocks');
 const { sendMedia } = require('./lib/static');
 const { renderErrorPage, wantsHtml } = require('./lib/error-page');
 const { withCreditYears } = require('./lib/credit');
-const { DEMO_LOGINS, isLive } = require('./lib/demo-accounts');
+const { DEMO_LOGINS, isLive, positionOf } = require('./lib/demo-accounts');
 const { logText } = require('./lib/log-text');
 const { refusePlainDb } = require('./lib/db-transport');
 const { refuseUnsafeLive } = require('./lib/live-guard');
@@ -69,6 +75,7 @@ const contactPages = require('./lib/contact-pages');
 const { jsonFileOf, markRunning, unmarkRunning, runningServer } = require('./lib/running-server');
 const { keepDataPrivate } = require('./lib/owner-only');
 const { isAppClient, isPublicPage } = require('./lib/app-client');
+const { linksOf, LINKS_PATH } = require('./lib/android-app');
 const { createFeatures } = require('./lib/features');
 const languages = require('./lib/languages');
 const { isPasskeyReady } = require('./api/passkey');
@@ -79,6 +86,8 @@ const { createSiteHost } = require('./lib/site-host');
 const { closeSiteParts } = require('./lib/site-close');
 const { createDemoGuard } = require('./lib/demo-guard');
 const { withDemoBanner } = require('./lib/demo-banner');
+const { withAppLook, withHomeScreen } = require('./lib/app-look');
+const { SIGN, SIGN_PATH } = require('./lib/app-client');
 const { createProtectedHolds } = require('./lib/protected-holds');
 const firstPaint = require('./lib/first-paint');
 const rolePages = require('./lib/role-pages');
@@ -233,6 +242,8 @@ async function buildSite(mode, siteHost, opened) {
   const demo = mode === 'demo';
   const dataSet = siteMode.paths(mode, config);
   const settings = siteMode.settingsFor(mode, { appConfig: config.app, envState });
+  const severalProcesses = !demo && siteMode.dbConfig(mode, config.database).adapter === 'postgres';
+  if (severalProcesses) settings.follow();
   const siteEnv = siteMode.envFor(mode);
   const features = createFeatures({ settings, env: siteEnv });
   const moved = features.start();
@@ -264,6 +275,11 @@ async function buildSite(mode, siteHost, opened) {
       ...(demo ? { maxTotal: DEMO_MAX_SESSIONS } : {}),
     });
   opened.push(() => sessions.close());
+  if (severalProcesses && supportsDbLinks(db)) opened.push(await keepLinksInDb(settings, db));
+  if (severalProcesses && supportsAttempts(db)) opened.push(await shareAttempts(db, { privateDir: settings.privateDir }));
+  if (severalProcesses && supportsAttempts(db) && supportsSteps(db)) opened.push(shareSteps(db));
+  const unnotice = severalProcesses && supportsProcesses(db) ? await noticeProcess(db) : null;
+  if (unnotice) opened.push(unnotice);
   const admissionsDb = features.locked('admissions') ? null : await openAdmissionsDb(config, mode, liveSite);
   if (admissionsDb) opened.push(() => admissionsDb.close());
   const secureCookies = () => secureCookiesFrom(settings, config.app.server);
@@ -273,7 +289,9 @@ async function buildSite(mode, siteHost, opened) {
   useProofAccess(db, access);
   const quickTry = [];
   const demoGuard = demo ? createDemoGuard({ access, protectedIds: [...protectedIds], quickTry, ...siteMode.demoLimits(), dirs: [dataSet.uploads, dataSet.site, dataSet.forms] }) : null;
-  const auth = createAuth({ db, sessions, secureCookies, idleMinutes: (user) => access.idleMinutes(user) });
+  let freshState = async () => {};
+  const fresh = () => freshState();
+  const auth = createAuth({ db, sessions, secureCookies, idleMinutes: (user) => access.idleMinutes(user), fresh });
   const denials = createDenialLog({ audit: (entry) => settings.audit(entry) });
   // Attached files live outside public/ (default data/uploads; move with SCX_UPLOAD_DIR).
   const uploads = createFileStore(dataSet.uploads);
@@ -319,6 +337,10 @@ async function buildSite(mode, siteHost, opened) {
       const person = await db.findUserByLogin(login);
       if (person && demoGuard.quickTryAllowed(person)) quickTry.push(who);
     }
+    for (const person of protectedIds.size ? await db.listUsers({ active: true, limit: 100000 }) : []) {
+      const position = positionOf(person);
+      if (quickTry.includes(position) && demoGuard.quickTryAllowed(person) && !demoGuard.adminReadOnly(person)) demoGuard.addQuickTryPerson(position, person.id);
+    }
   }
   const siteMedia = createSiteMedia({ sitePages, facultySites, settings });
   const swept = siteMedia.sweep();
@@ -337,6 +359,7 @@ async function buildSite(mode, siteHost, opened) {
   const protectedHolds = createProtectedHolds({ db, settings, access, mail, demoGuard, supportEmail: config.branding.supportEmail || '' });
   await protectedHolds.load();
   access.useHolds(protectedHolds.heldUntil);
+  if (severalProcesses && supportsSharedState(db)) freshState = createSharedState({ db, settings, access, holds: protectedHolds });
   features.ready('passkey', () => isPasskeyReady(db, settings));
   features.ready('sso', () => isSsoReady(settings));
   const siteSettings = () => normalizeSiteSettings(settings.get().sitePages);
@@ -346,7 +369,7 @@ async function buildSite(mode, siteHost, opened) {
   const turnstile = createTurnstile(siteEnv, { siteUrls: () => writeRulesFrom(settings).allowedOrigins });
   if (turnstile.enabled) console.log('[turnstile] bot check is on');
   const messages = createMessages({ db, settings, mail, network, siteSettings, security: config.app.security, turnstile });
-  const apiCtx = { db, auth, config, settings, features, uploads, access, siteFiles, sitePages, facultySites, mail, network, messages, turnstile, secureCookies, siteMedia, formsDir: dataSet.forms, siteHost, siteMode: mode, demoGuard, protectedHolds, admissionsDb };
+  const apiCtx = { db, auth, config, settings, features, uploads, access, siteFiles, sitePages, facultySites, mail, network, messages, turnstile, secureCookies, siteMedia, formsDir: dataSet.forms, siteHost, siteMode: mode, demoGuard, protectedHolds, admissionsDb, fresh };
   features.ready('admissions', () => admissionsGate.forCtx(apiCtx).ready());
   const api = createApiRouter(apiCtx);
   await approvals.startUp(apiCtx);
@@ -358,12 +381,13 @@ async function buildSite(mode, siteHost, opened) {
   const brandCss = buildBrandCss(config.branding);
   const dictionaries = landingPage.createDictionaries(publicDir);
   const pageText = createPageText({ publicDir, viewsDir, dictionaries });
+  const appFiles = createAppFiles({ publicDir, brandCss });
   /** Published faculty and unit websites, for the /programs and /units cards. */
   const directory = (site) => facultySites.list().filter((x) => x.published).map((f) => ({
-    kind: f.kind, name: f.faculty, url: `/${site.folder}/${f.code}/`, cover: f.cover ? `/media/${f.code}/${f.cover}` : '',
+    kind: f.kind, name: f.faculty, url: `/${site.folder}/${f.code}/`, cover: f.cover ? `/media/${f.code}/${f.cover}` : '', aiPictures: Boolean(f.cover) && f.aiPictures === true,
   }));
   if (!demo) warnAboutTryOutSetup(db, settings).catch(() => {});
-  const banner = (html, lang) => (demo ? withDemoBanner(html, dictionaries(lang)) : html);
+  const banner = (html, lang, user = null) => (demo ? withDemoBanner(html, dictionaries(lang), { viewOnly: demoGuard.adminReadOnly(user) }) : html);
 
   /**
    * The public pages that exist right now. Each depends on the front page (and its news switch) or the
@@ -460,12 +484,14 @@ async function buildSite(mode, siteHost, opened) {
    * Sends an app page (views/*.html) with the browser tab title and page language already right for the
    * visitor ("Sign in · Scholaryx"), so the tab is correct before the page's script arrives.
    */
+  const phoneLanguage = (req) => (isAppClient(req) ? req.headers['accept-language'] : '');
+
   async function sendView(req, res, url, page, user = null) {
     const file = path.join(viewsDir, `${page.view}.html`);
     let html = await require('node:fs/promises').readFile(file, 'utf8');
     if (page.view === 'login') html = rolePages.withLegalLinks(rolePages.withNoticeLink(html, await privacyNoticeLive()), (await legalPages()).map((p) => p.slice(1)));
     if (page.view === 'profile' && user) html = rolePages.withIdLabel(html, access.is.student(user));
-    const { lang } = landingPage.pickLang(url, parseCookies(req.headers.cookie), settings, user);
+    const { lang } = landingPage.pickLang(url, parseCookies(req.headers.cookie), settings, user, phoneLanguage(req));
     const dict = dictionaries(lang);
     const appName = config.branding.appName || 'Scholaryx';
     let docTitle = '';
@@ -488,8 +514,8 @@ async function buildSite(mode, siteHost, opened) {
       const site = siteSettings();
       const home = inApp ? '' : site.enabled ? `/${site.folder}/` : publicView(settings.get().landing).enabled ? '/' : '';
       html = home
-        ? html.replace(/(<a class="auth__home" )href="\/" data-site-home/, `$1href="${esc(home)}"`)
-        : html.replace(/<a class="auth__home"[^>]*>(<img [^>]*>)<\/a>/, '$1');
+        ? html.replace(/(<a class="(?:auth__home|pn-brand|ap-back)" )href="[^"]*" data-site-home/, `$1href="${esc(home)}"`)
+        : html.replace(/<a class="auth__home"[^>]*>(<img [^>]*>)<\/a>/, '$1').replace(/\s*<a class="ap-back"[^>]*>[^<]*<\/a>/, '').replace(/ data-site-home/, '');
     }
     if (dict['langpolish.loginDescription']) html = html.replace(/<meta name="description" content="[^"]*">/, () => `<meta name="description" content="${esc(dict['langpolish.loginDescription'])}">`);
     html = firstPaint.withModules(firstPaint.withFonts(firstPaint.withText(html, dict), lang), publicDir);
@@ -499,6 +525,7 @@ async function buildSite(mode, siteHost, opened) {
         passkey: isPasskeyReady(db, settings),
         passwordReset: Boolean(mail && mail.passwordResetReady()) && typeof db.updateUser === 'function',
         notice: await privacyNoticeLive().catch(() => false),
+        demo: Boolean(demoGuard && demoGuard.quickTryRoles().length),
       });
     }
     html = firstPaint.withEarlyData(html, { text: pageText.addressOf(page.view, lang), fetches: inApp ? [] : ['/api/branding', ...(page.auth ? ['/api/me', ...firstPaint.pageData(page.view)] : [])] });
@@ -506,8 +533,9 @@ async function buildSite(mode, siteHost, opened) {
       const categories = await db.listCategories().catch(() => null);
       if (categories) html = firstPaint.hubParts(html, { categories, dict, lang, defaultLang: languages.defaultLang(settings), query: url.searchParams });
     }
-    html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>`).replace(/<html lang="[a-z]{2}"/, `<html lang="${lang}"${inApp ? ' data-app' : ''} data-langs="${languages.enabled(settings).join(' ')}"`);
-    html = withCreditYears(banner(html, lang));
+    html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>`).replace(/<html lang="[a-z]{2}"/, `<html lang="${lang}"${inApp ? ' data-app' : ''}${inApp && config.app.androidApp ? ' data-app-links' : ''} data-langs="${languages.enabled(settings).join(' ')}"`);
+    html = inApp ? withAppLook(html, publicDir) : withHomeScreen(html);
+    html = withCreditYears(banner(html, lang, user));
     if (page.camera) res.setHeader('Permissions-Policy', permissionsPolicy(['camera']));
     if (page.siteMode) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     if (page.noReferrer) {
@@ -518,8 +546,17 @@ async function buildSite(mode, siteHost, opened) {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
       'Content-Language': lang,
-    }, withAssetVersions(html, publicDir));
+    }, inApp ? appFiles.pin(withAssetVersions(html, publicDir)) : withAssetVersions(html, publicDir));
   }
+
+  const allowedOn = (page, user) => {
+    const needs = typeof page.needs === 'function' ? page.needs(features.on) : page.needs;
+    return !needs || [].concat(needs).some((p) => access.can(user, p));
+  };
+  apiCtx.mayOpen = (user, href) => {
+    const page = PAGES[String(href).split(/[?#]/)[0]];
+    return !page || allowedOn(page, user);
+  };
 
   /** Sends a server-made public page in the visitor's language (and remembers a language picked with ?lang=). */
   async function sendPublic(req, res, url, build, { frames = [], status = 200, bot = false, preview = false } = {}) {
@@ -563,7 +600,7 @@ async function buildSite(mode, siteHost, opened) {
   async function sendContactPage(req, res, url, kind, form = null, status = 200) {
     const site = siteSettings();
     const { contact } = site;
-    const state = { values: {}, errors: {}, wait: 0, ...(form || {}), sent: !form && url.searchParams.get('sent') === '1', token: messages.formToken(kind), turnstile: turnstile.siteKey };
+    const state = { values: {}, errors: {}, wait: 0, ...(form || {}), sent: !form && url.searchParams.get('sent') === '1', token: messages.formToken(kind), turnstile: turnstile.siteKey, demo: Boolean(demoGuard) };
     if (kind === 'contact') {
       const units = facultySites.list().filter((f) => f.published).map((f) => contactPages.unitOf(site, f));
       return await sendPublic(req, res, url, (options) => contactPages.renderContact({ ...options, site, contact, units, form: state }),
@@ -588,14 +625,17 @@ async function buildSite(mode, siteHost, opened) {
   async function receiveContactForm(req, res, url, kind) {
     try {
       assertSameSiteForm(req, writeRulesFrom(settings, config.app.server));
-      if (demoGuard) demoGuard.before({ method: req.method, pathname: url.pathname, user: await auth.currentUser(req) });
+      if (demoGuard) {
+        demoGuard.before({ method: req.method, pathname: url.pathname, user: await auth.currentUser(req) });
+        demoGuard.takeWrite(req.method, url.pathname, clientIp(req, Boolean(config.app.server.trustProxy)));
+      }
     } catch (err) {
       err.close = dropBody(req); // refused before reading: the body is dropped first, see dropBody
       throw err;
     }
     const input = await readFormBody(req);
     try {
-      await messages.submit(kind, input, { ip: clientIp(req, Boolean(config.app.server.trustProxy)) });
+      await messages.submit(kind, demoGuard ? demoGuard.sample(url.pathname, input).body : input, { ip: clientIp(req, Boolean(config.app.server.trustProxy)), typed: demoGuard ? input : null });
     } catch (err) {
       const values = Object.fromEntries(MESSAGE_FIELDS.filter((k) => typeof input[k] === 'string').map((k) => [k, input[k].slice(0, 4000)]));
       if (err.status === 400 && err.fields) return sendContactPage(req, res, url, kind, { values, errors: err.fields }, 400);
@@ -617,6 +657,7 @@ async function buildSite(mode, siteHost, opened) {
   }
 
   const handle = async (req, res) => {
+    settings.refresh();
     applySecurityHeaders(res, { secureCookies: secureCookies() });
     try {
       const url = URL.parse(req.url, 'http://localhost');
@@ -665,10 +706,23 @@ async function buildSite(mode, siteHost, opened) {
         throw notAllowed;
       }
 
+      if (pathname === SIGN_PATH) {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
+        return res.end(req.method === 'HEAD' ? undefined : JSON.stringify(SIGN));
+      }
+
+      if (pathname === LINKS_PATH && config.app.androidApp) {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
+        return res.end(req.method === 'HEAD' ? undefined : JSON.stringify(linksOf(config.app.androidApp)));
+      }
+
       if (pathname === '/brand.css') {
-        res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-cache' });
+        res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': appFiles.isBrand(url.search) ? IMMUTABLE : 'no-cache' });
         return res.end(req.method === 'HEAD' ? undefined : brandCss);
       }
+
+      const pinned = appFiles.script(pathname);
+      if (pinned && (await sendFile(req, res, pinned.file, { headers: pinned.headers }))) return undefined;
 
       // Pictures and clips of the university pages: public, named by content.
       // /media/<file> is the university's; /media/<faculty code>/<file> is that faculty's own folder.
@@ -823,7 +877,11 @@ async function buildSite(mode, siteHost, opened) {
       if (page) {
         const user = await auth.currentUser(req);
         if (await applyAccess.pageRefused(apiCtx, req, pathname, user)) throw new HttpError(404, 'not_found');
-        if (page.auth && !user) return redirect(res, auth.wasIdle(req) ? '/login?reason=idle' : '/login');
+        if (page.auth && !user) {
+          const query = new URLSearchParams(auth.wasIdle(req) ? { reason: 'idle' } : {});
+          if (pathname !== '/home') query.set('next', `${pathname}${url.search}`);
+          return redirect(res, query.size ? `/login?${query}` : '/login');
+        }
         if (!page.auth && !page.open && user) return redirect(res, access.homePath(user));
         if (user && user.mustChangePassword && pathname !== '/profile') return redirect(res, '/profile');
         if (user && access.needsTwoFactorSetup(user) && pathname !== '/profile') return redirect(res, '/profile');
@@ -883,7 +941,7 @@ async function buildSite(mode, siteHost, opened) {
     const viewer = await auth.currentUser(req).catch(() => null);
     const defaultLang = languages.defaultLang(settings);
     const langs = languages.enabled(settings);
-    const { lang } = landingPage.pickLang(url, parseCookies(req.headers.cookie), settings, viewer);
+    const { lang } = landingPage.pickLang(url, parseCookies(req.headers.cookie), settings, viewer, phoneLanguage(req));
     const signedIn = Boolean(viewer);
     const inApp = isAppClient(req);
     const site = inApp ? { enabled: false } : siteSettings();
@@ -900,8 +958,9 @@ async function buildSite(mode, siteHost, opened) {
       posts: site.enabled && status < 500 ? sitePages.list({ publishedOnly: true }).slice(0, 5) : [],
       pageOptions: {
         view: publicView(s.landing), origin: landingPage.originFor(req, (s.site || {}).publicUrl, (s.server || {}).allowedOrigins), defaultLang, langs, year: new Date().getFullYear(),
+        legal: status < 500 ? await legalPages().catch(() => []) : [],
       },
-    }), lang);
+    }), lang, viewer);
     return await sendText(req, res, status, {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -925,7 +984,7 @@ async function buildSite(mode, siteHost, opened) {
     handle,
     flush,
     close() {
-      return closeSiteParts({ jobs: apiCtx.jobs, flush, sessions, siteSync, privateDir: settings.privateDir, db, admissionsDb, unmark: () => unmarkRunning(jsonFile) });
+      return closeSiteParts({ jobs: apiCtx.jobs, flush, sessions, siteSync, privateDir: settings.privateDir, db, admissionsDb, unnotice, unmark: () => unmarkRunning(jsonFile) });
     },
   };
 }

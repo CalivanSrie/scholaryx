@@ -1,3 +1,5 @@
 .scho-scroll:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
 .scho-table th, .scho-table td { min-width: 5rem; }
 .scho-table select { max-width: 12rem; }
+.sch-actions--stack { flex-direction: column; align-items: flex-start; }
+.sch-actions--stack select { min-width: 11.75rem; }

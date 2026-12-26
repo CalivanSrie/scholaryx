@@ -1,7 +1,9 @@
 .status-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding-top: 1.125rem; }
-.status-list { display: grid; gap: .875rem; }
+.status-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; }
 
 .status-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 1rem;
   border-radius: var(--r-lg);
   background: var(--c-surface);
@@ -109,11 +111,17 @@
 .status-list { align-items: start; }
 .status-card__ref { font-family: var(--font-display); font-weight: 700; letter-spacing: .02em; color: var(--c-text); }
 .status-card__more { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .625rem; }
-.status-card--cancelled { opacity: .85; }
+.status-card__more > .btn { flex: 1 1 auto; }
+.status-card__end { display: grid; margin-top: .625rem; }
+.status-card--cancelled { background: var(--c-surface-2); }
 .status-card--cancelled .status-card__title { text-decoration: line-through; text-decoration-color: var(--c-text-3); }
 .status-card .btn--soft .msg-count { margin-left: auto; }
 @media (min-width: 960px) {
   .status-list:not(:has(.details:not([hidden]))) { align-items: stretch; }
   .status-card { display: flex; flex-direction: column; }
   .status-card > button[aria-controls] { margin-top: auto; }
+}
+@media (min-width: 36em) {
+  .status-card__more > .btn { flex: 0 1 auto; }
+  .status-card__end { justify-items: end; }
 }

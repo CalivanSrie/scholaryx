@@ -29,7 +29,7 @@ const CALL_COLUMNS = [
   col('awards', 'int', 'Number of awards', 'จำนวนทุน', 'How many awards, 1 to 10000.', 'จำนวนทุน 1 ถึง 10000', '5', { required: true }),
   col('opens_on', 'date', 'Opens on', 'วันเปิดรับ', 'First day of applications.', 'วันแรกที่รับสมัคร', '2027-01-04', { required: true }),
   col('closes_on', 'date', 'Closes on', 'วันปิดรับ', 'Last day of applications.', 'วันสุดท้ายที่รับสมัคร', '2027-01-31', { required: true }),
-  col('term', 'text', 'Term', 'ภาคการศึกษา', 'Term id such as 2569-1; required for tuition.', 'รหัสภาค เช่น 2569-1 ต้องมีสำหรับ tuition', '', { max: 20 }),
+  col('term', 'text', 'Term', 'ภาคเรียน', 'Term id such as 2569-1; required for tuition.', 'รหัสภาค เช่น 2569-1 ต้องมีสำหรับ tuition', '', { max: 20 }),
   col('unit', 'text', 'Unit code', 'รหัสหน่วยงาน', 'Code of the unit that runs the call.', 'รหัสหน่วยงานที่ดูแลทุน', 'university', { required: true, max: 80 }),
 ];
 

@@ -12,6 +12,7 @@ const { readImage } = require('./image');
 const T = require('./templates');
 const languages = require('../languages');
 const appEvents = require('../events');
+const AR = require('../academics/rules');
 const { facultyNames } = require('../org');
 
 const FONT_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
@@ -83,7 +84,7 @@ async function qrMatrix(text) {
   return (await qrModule).qrMatrix(text);
 }
 
-function formatDate(iso, lang, timeZone = 'Asia/Bangkok') {
+function formatDate(iso, lang, timeZone = current && current.timeZone ? current.timeZone() : AR.settingsOf(null).timezone) {
   try {
     return languages.formatDate(iso, { lang, timeZone });
   } catch {
@@ -106,6 +107,7 @@ function createDocgen({ db, access, settings, branding = {}, features = null, no
 
   const enabledLangs = () => languages.enabled(settings);
   const defaultLang = () => languages.defaultLang(settings);
+  const timeZone = () => AR.settingsOf(settings).timezone;
 
   const liveSources = () => [...SOURCES.values()].filter((s) => featureOn(s.feature));
   const textSources = () => liveSources().filter((s) => s.kind === 'text').map((s) => s.name);
@@ -162,6 +164,8 @@ function createDocgen({ db, access, settings, branding = {}, features = null, no
     return enabled.find(has) || LANGS.find((l) => Array.isArray(template.body[l]) && template.body[l].length) || 'en';
   }
 
+  const langFor = (asked, subject) => (languages.known(asked) ? asked : (subject && subject.lang) || '');
+
   function facultyOf(subject, lang) {
     const tree = access && typeof access.tree === 'function' ? access.tree() : null;
     return pick(facultyNames(subject, tree), lang) || String(subject.faculty || '');
@@ -202,7 +206,7 @@ function createDocgen({ db, access, settings, branding = {}, features = null, no
       'subject.name': String(subject.name || ''),
       'subject.studentId': String(subject.studentId || ''),
       'subject.faculty': facultyOf(subject, lang),
-      'issue.date': formatDate(issuedAt, lang),
+      'issue.date': formatDate(issuedAt, lang, timeZone()),
       'issue.code': code,
       'issue.verifyUrl': verifyUrl,
       'institution.name': institutionName(lang),
@@ -340,7 +344,7 @@ function createDocgen({ db, access, settings, branding = {}, features = null, no
     const { ConflictError } = require('../../db');
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = newCode();
-      const snapshot = await prepare({ template, subject, lang, fields, origin, code, viewer });
+      const snapshot = await prepare({ template, subject, lang: langFor(lang, subject), fields, origin, code, viewer });
       const fingerprint = fingerprintOf(snapshot);
       const { pdf } = await render({ ...snapshot, fingerprint });
       try {
@@ -416,11 +420,11 @@ function createDocgen({ db, access, settings, branding = {}, features = null, no
   }
 
   async function checkSources({ template, subject, lang: wanted, fields, viewer }) {
-    await sourceValues(template, chooseLang(template, wanted), subject, readFields(template, fields), { viewer });
+    await sourceValues(template, chooseLang(template, langFor(wanted, subject)), subject, readFields(template, fields), { viewer });
   }
 
   return {
-    checkSources, renderUnissued, usesFeature, hiddenFrom, getTemplate, listTemplates, saveTemplate, checkTemplate, checkFields: readFields, issue, pdfOf, preview, previewRender, revoke, render, prepare, openSnapshot, chooseLang, enabledLangs,
+    timeZone, checkSources, renderUnissued, usesFeature, hiddenFrom, getTemplate, listTemplates, saveTemplate, checkTemplate, checkFields: readFields, issue, pdfOf, preview, previewRender, revoke, render, prepare, openSnapshot, chooseLang, enabledLangs,
     sources: () => liveSources().map((s) => ({ name: s.name, kind: s.kind, describe: s.describe })),
   };
 }

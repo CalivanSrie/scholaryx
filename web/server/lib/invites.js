@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { HttpError } = require('./http');
 const { createRateLimiter } = require('./rate-limit');
 const { RateLimited } = require('./rate-limits');
-const { resetLinks, forgetResetLinks, hashOf } = require('../api/reset');
+const { saveLink, forgetResetLinks } = require('./reset-links');
 const { noteSecret } = require('./known-secrets');
 
 const DAYS = 7;
@@ -38,10 +38,10 @@ function createInvites({ db, settings, mail }, { now = Date.now } = {}) {
     if (wait) throw new RateLimited('too_many_invites', wait);
     perAdmin.hit(by.id);
     if (before) await before();
-    forgetResetLinks(settings, target.id);
+    await forgetResetLinks(settings, target.id);
     const token = crypto.randomBytes(32).toString('base64url');
-    resetLinks(settings).set(hashOf(token), { userId: target.id, kind: 'invite', by: String(by.id), expires: now() + DAYS * 24 * 60 * 60 * 1000 });
-    noteSecret(settings, target.id, by);
+    await saveLink(settings, token, { userId: target.id, kind: 'invite', by: String(by.id), expires: now() + DAYS * 24 * 60 * 60 * 1000 });
+    await noteSecret(settings, target.id, by);
     const invitedAt = new Date(now()).toISOString();
     const updated = (await db.updateUser(target.id, { invitedAt })) || { ...target, invitedAt };
     mail.invitation(updated, token, DAYS, by);

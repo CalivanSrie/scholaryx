@@ -1,20 +1,23 @@
 import { $, h } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
+import { startWaiting, problemBox } from '../core/page-load.js';
+import { cardTable } from '../components/table-cards.js';
 
-export function say(prefix, text) {
-  const box = $(`#${prefix}-message`);
-  box.textContent = text || '';
-  box.hidden = !text;
-}
+export const say = (prefix, text, how) => tell($(`#${prefix}-message`), text, how);
 
 export function failed(prefix, err) {
-  say(prefix, errorText(err));
+  say(prefix, errorText(err), { bad: true });
 }
 
+const settingsLocked = () => document.documentElement?.dataset?.siteMode === 'demo';
+
 export function setUpTabs(prefix, page, tabs, views) {
-  const list = tabs.filter(Boolean);
+  const list = tabs.filter((name) => name && !(name === 'settings' && settingsLocked()));
   const current = () => (list.includes(location.hash.slice(1)) ? location.hash.slice(1) : list[0]);
+  let shows = 0;
+  let problem = null;
   async function show() {
     say(prefix, '');
     document.querySelectorAll(`.${prefix}-view`).forEach((v) => { v.hidden = v.id !== `${prefix}-view-case` ? true : v.hidden; });
@@ -29,11 +32,20 @@ export function setUpTabs(prefix, page, tabs, views) {
       return;
     }
     const box = $(`#${prefix}-view-${name}`);
+    const turn = (shows += 1);
     box.hidden = false;
+    if (problem) problem.remove();
+    problem = null;
+    const waited = startWaiting();
     try {
       await views[name](box);
     } catch (err) {
-      failed(prefix, err);
+      if (turn !== shows) return;
+      box.hidden = true;
+      problem = problemBox(err, show);
+      box.before(problem);
+    } finally {
+      waited();
     }
   }
   document.querySelectorAll(`#${prefix}-tabs [role="tab"]`).forEach((tab) => {
@@ -47,9 +59,9 @@ export function setUpTabs(prefix, page, tabs, views) {
 
 export function table(prefix, columns, rows) {
   return h('div', { class: `table-scroll ${prefix}-scroll`, tabindex: '0' },
-    h('table', { class: `data-table ${prefix}-table` },
+    cardTable(h('table', { class: `data-table ${prefix}-table` },
       h('thead', {}, h('tr', {}, ...columns.map((c) => h('th', { scope: 'col' }, c)))),
-      h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell) => h('td', {}, cell === null || cell === undefined ? '-' : cell)))))));
+      h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell) => h('td', {}, cell === null || cell === undefined ? '-' : cell))))))));
 }
 
 export function field(label, input) {
@@ -60,16 +72,9 @@ export function field(label, input) {
 }
 
 export function caseLink(caseId) {
-  return caseId ? h('a', { href: `/inbox?view=mine&open=${encodeURIComponent(caseId)}` }, t('exams.openCase')) : '-';
+  return caseId ? h('a', { class: 'link', href: `/inbox?view=mine&open=${encodeURIComponent(caseId)}` }, t('exams.openCase')) : '-';
 }
 
 export function empty(prefix, key) {
   return h('p', { class: `${prefix}-message` }, t(key));
-}
-
-export function markRefused(inputs, err) {
-  for (const el of Object.values(inputs)) el.removeAttribute('aria-invalid');
-  const fields = err && err.code === 'invalid_fields' && err.data && err.data.fields;
-  if (!fields) return;
-  for (const key of Object.keys(fields)) if (inputs[key]) inputs[key].setAttribute('aria-invalid', 'true');
 }

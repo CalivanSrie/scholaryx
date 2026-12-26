@@ -332,8 +332,10 @@ async function s13bPolishChecks({ check, root }) {
     assert.match(status, /@media \(min-width: 960px\) \{\n {2}\.status-list:not\(:has\(\.details:not\(\[hidden\]\)\)\) \{ align-items: stretch; \}\n {2}\.status-card \{ display: flex; flex-direction: column; \}\n {2}\.status-card > button\[aria-controls\] \{ margin-top: auto; \}\n\}/);
     assert.match(read(root, 'public', 'css', 'pages', 'site-contact.css'), /\.ct-columns > \.ct-info:first-child \{ position: sticky; top: 1\.5rem; \}/);
     const teacher = read(root, 'public', 'css', 'pages', 'teacher.css');
-    assert.match(teacher, /\.home > section:has\(> \.quick-grid\) \{ grid-column: 1; grid-row: 2 \/ span 2; \}/);
-    assert.match(teacher, /\.home > #announcements \{ grid-column: 2; grid-row: 3 \/ span 2; \}/);
+    assert.match(teacher, /\.home__col \{ display: contents; \}/);
+    assert.match(teacher, /@media \(min-width: 960px\) \{\n {2}\.home__col \{ display: grid;[^}]*align-content: start;/);
+    const columns = read(root, 'views', 'teacher.html').split('<div class="home__col">').slice(1);
+    assert.deepEqual(columns.map((part) => [...part.matchAll(/<section (?:id="([\w-]+)"|aria-labelledby="([\w-]+)")/g)].map((m) => m[1] || m[2])), [['tc-shortcuts', 'teaching'], ['tc-waiting-title', 'announcements']]);
     assert.match(read(root, 'public', 'css', 'pages', 'profile.css'), /@media \(min-width: 80em\) \{\n {2}\.profile \{ display: block;[^}]*columns: 2;/);
   });
 

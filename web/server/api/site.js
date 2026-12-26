@@ -8,9 +8,10 @@
  */
 
 const { HttpError } = require('../lib/http');
-const { inspect, cleanName } = require('../lib/uploads');
+const { cleanName } = require('../lib/uploads');
+const { checkUpload } = require('../lib/file-checks/pool');
 const { clientIp } = require('../lib/security');
-const { blockErrors, groupsToText } = require('../lib/blocks');
+const { blockErrors, blocksForEditor, MAX_SITE_JSON } = require('../lib/blocks');
 const site = require('../lib/site-pages');
 const { createProof } = require('../lib/proof');
 const { SITE_SHAPE, rejectUnknown } = require('../lib/admin-guard');
@@ -19,6 +20,7 @@ const { nameMissing } = require('../lib/languages');
 function register(route, { db, auth, config, settings, access, sitePages, siteMedia, mail = null }) {
   const trustProxy = Boolean((config.app.server || {}).trustProxy);
   const requireEditor = (user) => access.require(user, 'site.edit');
+  const bare = (v) => (typeof v === 'string' ? v.replace(/[<>]/g, '') : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bare(x)])) : v);
   const current = () => site.normalizeSettings(settings.get().sitePages);
   const who = (req, user) => ({ by: user.id, byName: user.name, ip: clientIp(req, trustProxy) });
   const proof = createProof({ db, auth, mail, audit: (user, req, entry) => settings.audit({ ...entry, ...who(req, user) }) });
@@ -31,12 +33,7 @@ function register(route, { db, auth, config, settings, access, sitePages, siteMe
     ...p,
     coverUrl: site.mediaUrl(p.cover),
     attachments: p.attachments.map((a) => ({ ...a, url: site.mediaUrl(a.file) })),
-    blocks: p.blocks.map((b) => ({
-      ...b,
-      ...(b.image !== undefined ? { imageUrl: site.mediaUrl(b.image) } : {}),
-      ...(b.video !== undefined ? { videoUrl: site.mediaUrl(b.video) } : {}),
-      ...(b.type === 'list' ? { text: Object.fromEntries(Object.entries(b.groups).map(([l, g]) => [l, groupsToText(g)])) } : {}),
-    })),
+    blocks: blocksForEditor(p.blocks, site.mediaUrl),
   });
   const snapshot = (user) => {
     const home = sitePages.get('index');
@@ -73,8 +70,8 @@ function register(route, { db, auth, config, settings, access, sitePages, siteMe
     const isHome = original === 'index' || (!original && body.slug === 'index');
     // The content is ready-made blocks only (server/lib/blocks.js); HTML sent by anyone is never kept.
     const problems = blockErrors(body.blocks);
-    // Judged on the title as it will be kept: one made only of "<", ">" or control characters is empty.
-    if (nameMissing(site.normalizePage({ title: body.title, summary: body.summary, blocks: Array.isArray(body.blocks) ? body.blocks : [] }).title, settings)) problems.title = 'required';
+    // Judged on the words of the title: one made only of "<", ">" or control characters is empty.
+    if (nameMissing(site.normalizePage({ title: bare(body.title), summary: body.summary, blocks: Array.isArray(body.blocks) ? body.blocks : [] }).title, settings)) problems.title = 'required';
     if (Object.keys(problems).length) throw fieldError(problems);
     const before = original ? sitePages.get(original) : (isHome ? sitePages.get('index') : null);
     if (original && !before) throw new HttpError(404, 'not_found');
@@ -92,6 +89,7 @@ function register(route, { db, auth, config, settings, access, sitePages, siteMe
       cover: body.cover,
       published: body.published !== false,
       pinned: body.pinned === true,
+      aiPictures: body.aiPictures === undefined ? Boolean(before && before.aiPictures) : body.aiPictures,
       createdAt: before ? before.createdAt : now,
       updatedAt: now,
       author: before && before.author ? before.author : user.name,
@@ -99,7 +97,7 @@ function register(route, { db, auth, config, settings, access, sitePages, siteMe
     siteMedia.dropSite(dropped);
     settings.audit({ action: 'site_page_saved', name: slug, ...who(req, user) });
     return { page: withUrls(saved), ...snapshot(user) };
-  }, { feature: 'website' });
+  }, { feature: 'website', maxJson: MAX_SITE_JSON });
 
   route('POST', '/api/site/pages/:slug/delete', async ({ req, user, params }) => {
     requireEditor(user);
@@ -113,7 +111,7 @@ function register(route, { db, auth, config, settings, access, sitePages, siteMe
 
   route('POST', '/api/site/media/image', async ({ user, body, purpose }) => {
     requireEditor(user);
-    const type = inspect(body, purpose);
+    const type = await checkUpload(body, purpose);
     return { ...sitePages.saveMedia(body, 'webp'), width: type.width, height: type.height };
   }, { feature: 'website', upload: 'siteImage' });
 
@@ -121,19 +119,19 @@ function register(route, { db, auth, config, settings, access, sitePages, siteMe
   // no scripts, no links that open other files, nothing hidden after the end.
   route('POST', '/api/site/media/file', async ({ req, user, body, purpose }) => {
     requireEditor(user);
-    inspect(body, purpose);
+    await checkUpload(body, purpose);
     return { ...sitePages.saveMedia(body, 'pdf'), name: cleanName(req.headers['x-file-name'], 'pdf'), size: body.length };
   }, { feature: 'website', upload: 'siteFile' });
 
   route('POST', '/api/site/media/video', async ({ user, body, purpose }) => {
     requireEditor(user);
-    inspect(body, purpose);
+    await checkUpload(body, purpose);
     return sitePages.saveMedia(body, 'webm');
   }, { feature: 'website', upload: 'siteVideo' });
 
   route('POST', '/api/site/slides', async ({ req, user, body, purpose }) => {
     requireEditor(user);
-    const type = inspect(body, purpose);
+    const type = await checkUpload(body, purpose);
     if (type.width < type.height) throw new HttpError(422, 'banner_not_wide');
     const now = current();
     if (now.slides.length >= 10) throw new HttpError(400, 'too_many');

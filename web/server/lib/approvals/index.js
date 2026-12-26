@@ -25,6 +25,7 @@ const IS = require('./internships');
 const RTN = require('./retention');
 const ITG = require('./integrations');
 const ADM = require('./admissions');
+const F = require('./facts');
 const grants = require('../grants');
 
 const flows = new WeakMap();
@@ -49,6 +50,8 @@ function registerTypes(registry = workflow) {
     defaultSteps: R.STEPS,
     quiet: true,
     describe: R.describe,
+    facts: F.documentRequest,
+    filed: F.documentFiled,
     href: R.href,
     actions: R.actions,
     guard: (c, opts) => flowFor(opts.db).requests.guard(c, opts),
@@ -70,6 +73,7 @@ function registerTypes(registry = workflow) {
     name: { en: 'Course registration', th: 'การลงทะเบียนรายวิชา' },
     defaultSteps: E.STEPS,
     describe: E.describe,
+    facts: F.enrolment,
     onDecided: (c, { db }) => flowFor(db).enrolment.onDecided(c),
   });
   RC.registerTypes(registry, flowFor);

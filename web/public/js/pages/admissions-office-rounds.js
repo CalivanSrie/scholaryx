@@ -2,7 +2,11 @@ import { api } from '../core/api.js';
 import { h } from '../core/dom.js';
 import { t, pick, formatDate, langLabel } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { showRefusal, clearRefusal } from '../core/field-errors.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { cardTable } from '../components/table-cards.js';
+import { confirmBox } from '../components/confirm.js';
+import { yearToShown, yearFromShown } from '../components/record/logic.js';
 
 const PAGE = 50;
 const DATES = ['opensAt', 'closesAt', 'announceAt', 'confirmBy'];
@@ -22,8 +26,12 @@ const ERRORS = {
   unit_inactive: 'admissions.rounds.error.unit',
   not_draft: 'admissions.rounds.error.notDraft',
   idempotency_mismatch: 'admissions.rounds.error.changed',
+  counts_changed: 'admissions.rounds.error.countsChanged',
+  not_open: 'admissions.rounds.error.notOpen',
+  has_applications: 'admissions.rounds.error.hasApplications',
 };
 const filter = { status: '', unitId: '', offset: 0 };
+let yearEra = 'CE';
 
 export const ready = (me) => Boolean(me.admissions && me.admissions.manage);
 
@@ -46,17 +54,21 @@ function field(label, input, hint = '') {
 
 function table(columns, rows, caption = '') {
   return h('div', { class: 'table-scroll ao-scroll', tabindex: '0' },
-    h('table', { class: 'data-table ao-table' },
+    cardTable(h('table', { class: 'data-table ao-table' },
       caption ? h('caption', { class: 'ao-caption' }, caption) : '',
       h('thead', {}, h('tr', {}, ...columns.map((c) => h('th', { scope: 'col' }, c)))),
-      h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell) => h('td', {}, cell === null || cell === undefined || cell === '' ? '-' : cell)))))));
+      h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell) => h('td', {}, cell === null || cell === undefined || cell === '' ? '-' : cell))))))));
 }
 
-function showError(box, err) {
+const must = (text) => `${text} ${t('apply.requiredMark')}`;
+const group = (label, ...children) => h('div', { class: 'ao-panel', role: 'group', 'aria-label': label }, ...children);
+
+function showError(box, err, inputs = {}) {
   if (err && err.code === 'invalid_fields') {
-    const fields = (err.data && err.data.fields) || {};
-    box.replaceChildren(t('admissions.rounds.error.fields'), h('ul', { class: 'ao-list' }, ...Object.entries(fields).slice(0, 20).map(([k, v]) => h('li', {}, `${k}: ${v}`))));
-  } else if (err && ERRORS[err.code]) {
+    showRefusal({ inputs, err, box, text: () => t('admissions.rounds.error.fields') });
+    return;
+  }
+  if (err && ERRORS[err.code]) {
     let problems = [];
     try {
       problems = (JSON.parse((err.data && err.data.detail) || '{}').problems || []).filter((p) => ERRORS[p]);
@@ -97,14 +109,17 @@ function rowList(title, items, makeRow, blank, locked) {
   items.forEach(add);
   const more = h('button', { type: 'button', class: 'btn btn--outline btn--sm', hidden: locked }, t('admissions.rounds.add'));
   more.addEventListener('click', () => add(blank()));
-  return { node: h('div', { class: 'ao-panel' }, h('h3', { class: 'ao-subtitle' }, title), list, h('div', { class: 'ao-actions' }, more)), read: () => rows.map((r) => r.read()) };
+  const inputsOf = (name) => Object.fromEntries(rows.flatMap((r, i) => Object.entries(r.inputs || {}).map(([key, el]) => [`${name}.${i}.${key}`, el])));
+  const node = h('div', { class: 'ao-panel', role: 'group', 'aria-label': title }, h('h3', { class: 'ao-subtitle' }, title), list, h('div', { class: 'ao-actions' }, more));
+  return { node, read: () => rows.map((r) => r.read()), inputs: (name) => ({ [name]: node, ...inputsOf(name) }) };
 }
 
 function pairFields(label, value, { max = 160, long = false, need = 'required', disabled = false } = {}) {
   const make = (v) => (long ? h('textarea', { rows: '6', maxlength: String(max), disabled }, v || '') : h('input', { type: 'text', maxlength: String(max), value: v || '', disabled }));
   const en = make(value && value.en);
   const th = make(value && value.th);
-  return { nodes: [field(langLabel(label, 'en', { need }), en), field(langLabel(label, 'th'), th)], read: () => ({ en: en.value, th: th.value }) };
+  const enLabel = langLabel(label, 'en', { need });
+  return { nodes: [field(need === 'required' && !long ? must(enLabel) : enLabel, en), field(langLabel(label, 'th'), th)], read: () => ({ en: en.value, th: th.value }), first: en };
 }
 
 async function editor(box, say, data, units) {
@@ -120,6 +135,8 @@ async function editor(box, say, data, units) {
   unit.disabled = !creating;
   const kind = select(['quota', 'portfolio', 'exam', 'direct'].map((k) => ({ value: k, label: t(`admissions.rounds.kind.${k}`) })), round.kind);
   kind.disabled = locked;
+  const year = h('input', { type: 'text', inputmode: 'numeric', maxlength: '4', autocomplete: 'off', value: yearToShown(round.academicYear, yearEra) });
+  const yearRead = () => (year.value.trim() ? yearFromShown(year.value, yearEra) ?? year.value.trim() : null);
   const name = pairFields(t('admissions.rounds.name'), round.name);
   const dates = Object.fromEntries(DATES.map((k) => [k, h('input', { type: 'datetime-local', value: localValue(round[k]) })]));
   const notice = pairFields(t('admissions.rounds.notice'), round.privacyNotice, { max: 20000, long: true, disabled: locked });
@@ -140,15 +157,17 @@ async function editor(box, say, data, units) {
       const qual = select(listOptions(lists.qualification), p.minQualification || '', { empty: '-' });
       [cur, major, level, type, seats, waitlist, qual].forEach((x) => { x.disabled = locked; });
       return {
-        nodes: [h('div', { class: 'ao-grid' }, field(t('admissions.rounds.curriculum'), cur), field(t('admissions.rounds.major'), major), field(t('admissions.rounds.level'), level),
+        nodes: [h('div', { class: 'ao-grid' }, field(must(t('admissions.rounds.curriculum')), cur), field(t('admissions.rounds.major'), major), field(t('admissions.rounds.level'), level),
           field(t('admissions.rounds.programType'), type), field(t('admissions.rounds.seats'), seats), field(t('admissions.rounds.waitlist'), waitlist), field(t('admissions.rounds.minQualification'), qual))],
+        inputs: { curriculumId: cur, majorId: major, level, programType: type, seats, waitlist, minQualification: qual },
         read: () => ({
           ...(p.id ? { id: p.id } : {}), curriculumId: cur.value, majorId: major.value.trim() || null, level: level.value || null, programType: type.value || null,
           seats: Number(seats.value), waitlist: Number(waitlist.value), minQualification: qual.value || null,
         }),
       };
     }, () => ({ seats: 0, waitlist: 0 }), locked);
-    programmesBox.replaceChildren(options ? programmes.node : h('p', { class: 'ao-hint' }, t('admissions.rounds.unitFirst')));
+    const none = options && !options.curricula.some((c) => c.active);
+    programmesBox.replaceChildren(...(options ? [none ? h('p', { class: 'ao-warn' }, t('admissions.rounds.noCurricula')) : '', programmes.node] : [h('p', { class: 'ao-hint' }, t('admissions.rounds.unitFirst'))]));
   };
   drawProgrammes(data ? data.programmes : []);
   unit.addEventListener('change', async () => {
@@ -160,7 +179,8 @@ async function editor(box, say, data, units) {
     const key = h('input', { type: 'text', maxlength: '30', value: d.key || '', autocomplete: 'off', spellcheck: 'false', disabled: locked });
     const dn = pairFields(t('admissions.rounds.docName'), d.name, { disabled: locked });
     const required = h('input', { type: 'checkbox', checked: d.required === true, disabled: locked });
-    return { nodes: [field(t('admissions.rounds.key'), key, t('admissions.rounds.keyHint')), ...dn.nodes, h('label', { class: 'ao-check' }, required, t('admissions.rounds.required'))],
+    return { nodes: [field(must(t('admissions.rounds.key')), key, t('admissions.rounds.keyHint')), ...dn.nodes, h('label', { class: 'ao-check' }, required, t('admissions.rounds.required'))],
+      inputs: { key, name: dn.first, required },
       read: () => ({ key: key.value.trim(), name: dn.read(), required: required.checked }) };
   }, () => ({}), locked);
 
@@ -169,7 +189,8 @@ async function editor(box, say, data, units) {
     const xn = pairFields(t('admissions.rounds.itemName'), x.name, { disabled: locked });
     const max = h('input', { type: 'number', min: '1', max: '1000', step: 'any', value: x.max === undefined ? '100' : String(x.max), disabled: locked });
     const weight = h('input', { type: 'number', min: '0.01', max: '100', step: 'any', value: x.weight === undefined ? '1' : String(x.weight), disabled: locked });
-    return { nodes: [h('div', { class: 'ao-grid' }, field(t('admissions.rounds.key'), key, t('admissions.rounds.keyHint')), field(t('admissions.rounds.max'), max), field(t('admissions.rounds.weight'), weight)), ...xn.nodes],
+    return { nodes: [h('div', { class: 'ao-grid' }, field(must(t('admissions.rounds.key')), key, t('admissions.rounds.keyHint')), field(must(t('admissions.rounds.max')), max), field(t('admissions.rounds.weight'), weight)), ...xn.nodes],
+      inputs: { key, name: xn.first, max, weight },
       read: () => ({ key: key.value.trim(), name: xn.read(), max: Number(max.value), weight: Number(weight.value) }) };
   }, () => ({}), locked);
 
@@ -217,18 +238,55 @@ async function editor(box, say, data, units) {
     try {
       const out = await api(`/admissions/rounds/${encodeURIComponent(round.id)}/publish`, { method: 'POST', body: { version: round.version } });
       say(t('admissions.rounds.published'));
-      await editor(box, say, out, units);
+      await editor(box, say, { ...out, options: out.options || options }, units);
     } catch (err) {
       showError(error, err);
     }
   });
 
-  const form = h('form', { class: 'ao-panel' },
+  const step = (button, path, body, done) => async () => {
+    error.hidden = true;
+    button.setAttribute('aria-busy', 'true');
+    try {
+      await done(await api(`/admissions/rounds/${encodeURIComponent(round.id)}/${path}`, { method: 'POST', body }));
+    } catch (err) {
+      button.removeAttribute('aria-busy');
+      showError(error, err);
+    }
+  };
+  const closing = data && data.closing;
+  const close = h('button', { type: 'button', class: 'btn btn--danger-soft', hidden: creating || round.status !== 'open' || !closing }, t('admissions.rounds.closeNow'));
+  close.addEventListener('click', async () => {
+    if (!(await confirmBox(t('admissions.rounds.closeAsk', closing), { title: t('admissions.rounds.closeNow'), confirmLabel: t('admissions.rounds.closeNow'), danger: true }))) return;
+    await step(close, 'close', { version: round.version, ...closing }, async (out) => {
+      say(t('admissions.rounds.closed'));
+      await editor(box, say, { ...out, options }, units);
+    })();
+  });
+  const remove = h('button', { type: 'button', class: 'btn btn--danger-soft', hidden: creating || !draft || data.sent > 0 }, t('admissions.rounds.delete'));
+  remove.addEventListener('click', async () => {
+    if (!(await confirmBox(t('admissions.rounds.deleteAsk', { code: round.code }), { title: t('admissions.rounds.delete'), confirmLabel: t('admissions.rounds.delete'), danger: true }))) return;
+    await step(remove, 'delete', { version: round.version }, async () => {
+      await listView(box, say);
+      say(t('admissions.rounds.deleted'));
+    })();
+  });
+
+  const committeeBox = group(t('admissions.rounds.committee'), h('h3', { class: 'ao-subtitle' }, t('admissions.rounds.committee')), h('p', { class: 'ao-hint' }, t('admissions.rounds.committeeHint')), memberList,
+    h('div', { class: 'ao-bar' }, field(t('admissions.rounds.findReviewer'), search), find), found);
+  const noticeBox = group(t('admissions.rounds.noticeTitle'), h('h3', { class: 'ao-subtitle' }, t('admissions.rounds.noticeTitle')), h('p', { class: 'ao-hint' }, t('admissions.rounds.noticeHint')), ...notice.nodes);
+  const controls = () => ({
+    code, unitId: unit, name: name.first, kind, academicYear: year, ...dates, passScore: pass, committeeIds: committeeBox, privacyNotice: noticeBox,
+    ...(programmes && options ? programmes.inputs('programmes') : {}), ...documents.inputs('documents'), ...items.inputs('scoreItems'),
+  });
+
+  const form = h('form', { class: 'ao-panel', novalidate: true },
     h('div', { class: 'ao-actions' }, back),
     h('h2', { class: 'ao-title' }, creating ? t('admissions.rounds.new') : t('admissions.rounds.edit', { code: round.code })),
     creating ? '' : h('p', { class: 'ao-hint' }, t(`admissions.rounds.status.${round.status}`), ' · ', t('admissions.rounds.sent', { n: data.sent })),
     locked ? h('p', { class: 'ao-warn' }, t('admissions.rounds.lockedNote')) : '',
-    h('div', { class: 'ao-grid' }, field(t('admissions.rounds.code'), code, t('admissions.rounds.codeHint')), field(t('admissions.rounds.unit'), unit), field(t('admissions.rounds.kindLabel'), kind)),
+    h('div', { class: 'ao-grid' }, field(must(t('admissions.rounds.code')), code, t('admissions.rounds.codeHint')), field(must(t('admissions.rounds.unit')), unit), field(t('admissions.rounds.kindLabel'), kind),
+      field(t('admissions.rounds.academicYear'), year, t('admissions.rounds.academicYearHint'))),
     ...name.nodes,
     h('div', { class: 'ao-grid' }, ...DATES.map((k) => field(t(`admissions.rounds.date.${k}`), dates[k]))),
     h('p', { class: 'ao-hint' }, t('admissions.rounds.datesHint')),
@@ -236,16 +294,15 @@ async function editor(box, say, data, units) {
     documents.node,
     items.node,
     field(t('admissions.rounds.passScore'), pass, t('admissions.rounds.passHint')),
-    h('div', { class: 'ao-panel' }, h('h3', { class: 'ao-subtitle' }, t('admissions.rounds.committee')), h('p', { class: 'ao-hint' }, t('admissions.rounds.committeeHint')), memberList,
-      h('div', { class: 'ao-bar' }, field(t('admissions.rounds.findReviewer'), search), find), found),
-    h('div', { class: 'ao-panel' }, h('h3', { class: 'ao-subtitle' }, t('admissions.rounds.noticeTitle')), h('p', { class: 'ao-hint' }, t('admissions.rounds.noticeHint')), ...notice.nodes),
+    committeeBox,
+    noticeBox,
     error,
-    h('div', { class: 'ao-actions' }, save, publish));
+    h('div', { class: 'ao-actions' }, save, publish, close, remove));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    error.hidden = true;
+    clearRefusal(controls(), error);
     const body = {
-      name: name.read(), committeeIds: [...committee.keys()], passScore: pass.value === '' ? null : Number(pass.value),
+      name: name.read(), committeeIds: [...committee.keys()], passScore: pass.value === '' ? null : Number(pass.value), academicYear: yearRead(),
       ...Object.fromEntries(DATES.map((k) => [k, isoValue(dates[k].value)])),
     };
     if (!locked) Object.assign(body, { kind: kind.value, privacyNotice: notice.read(), scoreItems: items.read(), documents: documents.read(), ...(programmes && options ? { programmes: programmes.read() } : {}) });
@@ -257,7 +314,7 @@ async function editor(box, say, data, units) {
       say(t('admissions.rounds.saved'));
       await editor(box, say, { ...out, options: out.options || options }, units);
     } catch (err) {
-      showError(error, err);
+      showError(error, err, controls());
     }
   });
   box.replaceChildren(form);
@@ -268,10 +325,11 @@ async function listView(box, say) {
   if (filter.status) qs.set('status', filter.status);
   if (filter.unitId) qs.set('unitId', filter.unitId);
   const data = await api(`/admissions/rounds?${qs}`);
+  yearEra = data.yearEra || 'CE';
   const status = select(data.statuses.map((s) => ({ value: s, label: t(`admissions.rounds.status.${s}`) })), filter.status, { empty: t('admissions.rounds.allStatuses') });
   const unit = select(data.units.map((u) => ({ value: u.id, label: pick(u.name) })), filter.unitId, { empty: t('admissions.rounds.allUnits') });
   const bar = h('form', { class: 'ao-bar' }, field(t('admissions.rounds.statusLabel'), status), field(t('admissions.rounds.unit'), unit),
-    h('button', { type: 'submit', class: 'btn btn--primary' }, t('admissions.rounds.show')));
+    h('button', { type: 'submit', class: 'btn btn--outline' }, t('admissions.rounds.show')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     Object.assign(filter, { status: status.value, unitId: unit.value, offset: 0 });
@@ -293,8 +351,8 @@ async function listView(box, say) {
   });
   box.replaceChildren(
     h('p', { class: 'ao-hint' }, t('admissions.rounds.intro')),
-    bar,
     h('div', { class: 'ao-actions' }, add),
+    bar,
     data.items.length ? table([t('admissions.rounds.code'), t('admissions.rounds.name'), t('admissions.rounds.kindLabel'), t('admissions.rounds.unit'), t('admissions.rounds.statusLabel'),
       t('admissions.rounds.date.opensAt'), t('admissions.rounds.date.closesAt'), ''], rows, t('admissions.rounds.total', { n: data.total })) : h('p', { class: 'empty' }, t('admissions.rounds.none')),
     pager(filter.offset, data.total, (offset) => {

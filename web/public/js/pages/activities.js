@@ -1,23 +1,21 @@
 import { boot, start } from '../core/boot.js';
 import { api } from '../core/api.js';
 import { $, h, icon } from '../core/dom.js';
+import { tell } from '../core/page-message.js';
 import { t, pick } from '../core/i18n.js';
 import { toast } from '../core/toast.js';
 import { confirmBox } from '../components/confirm.js';
-import { enc, newKey, acError, sessionText, categoryName, statusBadge, pager } from './activities-common.js';
+import { emptyState, nothingHere } from '../components/states.js';
+import { enc, newKey, acError, dayText, sessionText, categoryName, statusBadge, pager } from './activities-common.js';
 import { showCode } from './activities-code.js';
 import { showHours, showClaims } from './activities-hours.js';
 
 const PAGE = 20;
 const state = { categories: [], today: '', openId: '', mineOffset: 0, resultsOffset: 0 };
 
-function say(text) {
-  const box = $('#ac-message');
-  box.textContent = text || '';
-  box.hidden = !text;
-}
+const say = (text, how) => tell($('#ac-message'), text, how);
 
-const fail = (err) => say(acError(err));
+const fail = (err) => say(acError(err), { bad: true });
 
 function signUpLine(mine) {
   if (!mine) return '';
@@ -56,7 +54,7 @@ async function search(offset = 0) {
   }
   const list = $('#ac-results');
   list.replaceChildren(...data.items.map((a) => card(a, (id) => openDetail(id).catch(fail))));
-  if (!data.items.length) list.append(h('li', { class: 'ac-hint' }, t('activities.none')));
+  if (!data.items.length) list.append(emptyState(t('activities.none')));
   $('#ac-results-pager').replaceChildren(pager('ac', offset, PAGE, data.total, (o) => search(o).catch(fail)));
 }
 
@@ -80,7 +78,7 @@ async function openDetail(id, { focus = true } = {}) {
     [t('activities.place'), a.place || '-'],
     [t('activities.audience'), t(`activities.audience.${a.audience}`)],
     [t('activities.places'), a.capacity ? t('activities.seats', { taken: a.taken, capacity: a.capacity }) : t('activities.noLimit')],
-    [t('activities.signUpWindow'), a.signUpFrom && a.signUpTo ? `${a.signUpFrom} – ${a.signUpTo}` : '-'],
+    [t('activities.signUpWindow'), a.signUpFrom && a.signUpTo ? `${dayText(a.signUpFrom)} – ${dayText(a.signUpTo)}` : '-'],
     [t('activities.mode'), t(`activities.signUp.${a.signUp}`)],
   ];
   if (pick(a.description)) facts.push([t('activities.description'), pick(a.description)]);
@@ -151,7 +149,7 @@ async function mine(offset = 0) {
       minutes ? h('p', { class: 'ac-hint' }, t('activities.countedTime', { time: `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}` })) : null,
       h('div', { class: 'ac-actions' }, b));
   }));
-  if (!data.items.length) list.append(h('li', { class: 'ac-hint' }, t('activities.mineNone')));
+  if (!data.items.length) list.append(emptyState(t('activities.mineNone')));
   $('#ac-mine-pager').replaceChildren(pager('ac', offset, PAGE, data.total, (o) => mine(o).catch(fail)));
 }
 
@@ -159,6 +157,10 @@ start(async () => {
   const { me } = await boot({ page: 'activities', titleKey: 'activities.pageTitle' });
   const a = (me && me.activities) || {};
   const browse = Boolean(a.join || a.hours);
+  if (!browse && !a.claims) {
+    $('.ac-page').replaceChildren(nothingHere());
+    return;
+  }
   $('#ac-finder').hidden = !browse;
   $('#ac-mine').hidden = !browse;
   $('#ac-code').hidden = !browse;

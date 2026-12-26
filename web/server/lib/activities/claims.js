@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const R = require('./rules');
 const { createLive } = require('../exams/live');
+const { holdOwnFiles } = require('../keyed-lock');
 
 const TYPE = 'activities.claim';
 const CLAIM_FIELDS = ['category', 'title', 'organiser', 'on', 'minutes', 'fileIds', 'idemKey'];
@@ -241,6 +242,8 @@ module.exports = function claims(svc) {
     }
     throw svc.fail(409, 'claim_changed');
   };
+
+  holdOwnFiles(svc, ['createClaim']);
 };
 
 module.exports.TYPE = TYPE;

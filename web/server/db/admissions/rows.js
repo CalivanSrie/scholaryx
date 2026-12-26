@@ -64,6 +64,7 @@ function round(r, cur = null) {
     unitId: textOrNull(r.unitId === undefined && cur ? cur.unitId : r.unitId, 80),
     name: multi(r.name === undefined && cur ? cur.name : r.name),
     kind: oneOf(ROUND_KINDS, r.kind === undefined && cur ? cur.kind : r.kind, 'direct'),
+    academicYear: num(r.academicYear === undefined && cur ? cur.academicYear : r.academicYear),
     opensAt: iso(r.opensAt === undefined && cur ? cur.opensAt : r.opensAt),
     closesAt: iso(r.closesAt === undefined && cur ? cur.closesAt : r.closesAt),
     announceAt: iso(r.announceAt === undefined && cur ? cur.announceAt : r.announceAt),

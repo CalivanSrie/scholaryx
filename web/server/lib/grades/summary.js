@@ -2,6 +2,7 @@
 
 const S = require('./scale');
 const { lockedSections } = require('./lock');
+const { followUps } = require('./follow');
 const AR = require('../academics/rules');
 const { dayOf } = require('../attendance/rules');
 
@@ -69,6 +70,7 @@ async function studentView(ctx, viewer, student) {
   const { own, cfg, math, terms, per, locked, link, asOf } = await standing(ctx, viewer, student);
   const names = new Map(terms.map((t) => [t.id, t.name || { en: t.id, th: t.id }]));
   const appeals = await appealsOf(db, student.id);
+  const follow = await followUps(db, [...appeals.values()].filter((a) => !locked.has(a.sectionId)));
   const now = Date.now();
   const appealUntil = (r) => {
     if (!own || r.locked || !r.sectionId || !cfg.appealDays || !r.publishedAt) return null;
@@ -84,7 +86,7 @@ async function studentView(ctx, viewer, student) {
       list.push({
         gradeId: r.gradeId, courseCode: r.courseCode, courseName: r.courseName, credits: r.credits, creditPattern: r.creditPattern, letter: r.letter, points: r.points,
         locked: r.locked, status: !r.locked && r.letter === 'I' ? 'incomplete' : 'published', repeat: r.repeat === 'superseded' ? 'superseded' : 'counted',
-        appeal: a ? { id: a.id, status: a.status, caseId: a.caseId, note: await appealNote(db, a) } : until ? { canAppeal: true, until } : null,
+        appeal: a ? { id: a.id, status: a.status, caseId: a.caseId, note: await appealNote(db, a), follow: follow.get(a.id) || null } : until ? { canAppeal: true, until } : null,
       });
     }
     out.push({

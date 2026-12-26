@@ -77,7 +77,7 @@ async function authProofChecks({ check }) {
         db, auth, settings, config: { app: { server: {} } }, rateLimits: { take() {} },
         mail: { passwordResetReady: () => true, passwordReset(u, t) { token = t; } },
       });
-      require('../../server/api/users').register(route, { db, auth, settings, access: { require() {}, canManageAccount: () => true, adminCanHandleRequests: false, async reload() {} } });
+      require('../../server/api/users').register(route, { db, auth, settings, access: { require() {}, canManageAccount: () => true, adminCanHandleRequests: false, twoFactorRequired: () => false, async reload() {} } });
       const req = { headers: {}, socket: { remoteAddress: '127.0.0.1' } };
       const admin = await db.findUserById('a1');
       await routes['POST /api/auth/forgot']({ req, body: { identifier: 's-0001' } });

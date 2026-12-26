@@ -19,7 +19,7 @@ function monthRange(month, offsetMinutes) {
 function register(route, ctx) {
   const { db, settings, signIns } = ctx;
   const demo = ctx.siteMode === 'demo';
-  ctx.jobs = ctx.jobs || createJobs({ privateDir: settings.privateDir, features: () => ctx.features, start: process.env.SCX_JOBS !== '0', db: ctx.db });
+  ctx.jobs = ctx.jobs || createJobs({ privateDir: settings.privateDir, features: () => ctx.features, start: process.env.SCX_JOBS !== '0', db: ctx.db, fresh: ctx.fresh });
   if (!ctx.jobs.has('signins.cleanup')) ctx.jobs.every('signins.cleanup', { minutes: 360, feature: 'signInStats' }, () => signIns.prune());
 
   const ready = () => typeof db.listSignIns === 'function' && typeof db.signInMonths === 'function';
@@ -43,6 +43,7 @@ function register(route, ctx) {
       month: chosen,
       months,
       retentionDays: RETENTION_DAYS,
+      ...(demo ? { bare: true } : {}),
       signIns: rows.map((r) => ({ at: r.at, ok: r.ok, reason: r.reason, method: r.method, ip: demo ? '' : r.ip, device: demo ? '' : r.device })),
     };
   }, { feature: 'signInStats' });

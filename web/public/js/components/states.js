@@ -18,7 +18,7 @@ export function nothingHere() {
 }
 
 export function errorState(onRetry, error) {
-  const retry = h('button', { type: 'button', class: 'btn btn--outline' }, icon('refresh'), t('common.retry'));
+  const retry = h('button', { type: 'button', class: 'btn btn--outline', 'data-retry': '' }, icon('refresh'), t('common.retry'));
   retry.addEventListener('click', onRetry);
   return h('li', { class: 'empty' },
     h('p', { role: 'alert' }, errorText(error)),

@@ -86,6 +86,7 @@ async function loadList() {
       const card = document.getElementById(`req-${scrollTo}`);
       scrollTo = '';
       if (card) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      else if (!state.q && !state.status) toast(t('common.notFound'), { tone: 'error' });
     }
   } catch (err) {
     if (mine === seq) list.replaceChildren(errorState(loadList, err));
@@ -108,6 +109,13 @@ function stepsFor(status) {
     default:
       return [['submitted', 'done'], ['processing', 'todo'], ['approved', 'todo']];
   }
+}
+
+function refusedBy(r) {
+  const latest = new Map((featureOn('signatures') ? r.signers || [] : []).map((s) => [s.userId, s]));
+  if ([...latest.values()].some((s) => s.status === 'waiting')) return '';
+  const refused = [...latest.values()].find((s) => s.status === 'declined');
+  return refused ? refused.name : '';
 }
 
 const DOT_ICON = { done: 'check', error: 'x' };
@@ -154,7 +162,8 @@ function statusCard(r) {
     h('p', { class: 'details__heading' }, t('status.history')),
     timeline(r.history),
   );
-  const signers = signerList(r.signers, {
+  const closed = r.status === 'cancelled' || r.status === 'rejected';
+  const signers = signerList((r.signers || []).filter((s) => !closed || s.status !== 'waiting'), {
     canRemove: (s) => open && s.status === 'waiting' && s.addedByRole === 'student',
     onRemove: (s) => removeSigner(r, s),
   });
@@ -162,6 +171,7 @@ function statusCard(r) {
   // What the student can do now: one main action, the others smaller beside each other.
   const main = [];
   const more = [];
+  const last = [];
   if (r.status === 'attention') {
     const fix = h('button', { type: 'button', class: 'btn btn--primary btn--block' }, icon('send'), h('span', {}, t('files.resend')));
     fix.addEventListener('click', () => resend(r));
@@ -184,8 +194,10 @@ function statusCard(r) {
     }));
     const cancel = h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm' }, icon('x'), h('span', {}, t('status.cancel')));
     cancel.addEventListener('click', () => cancelRequest(r, title));
-    more.push(add, ...(canAsk && featureOn('signatures') ? [ask] : []), cancel);
+    more.push(add, ...(canAsk && featureOn('signatures') ? [ask] : []));
+    last.push(cancel);
   }
+  if (last.length) details.append(h('div', { class: 'status-card__end' }, last));
 
   const toggleLabel = h('span', {}, t(state.open.has(r.id) ? 'status.hideDetails' : 'status.showDetails'));
   const toggle = h('button', { type: 'button', class: 'btn btn--soft btn--block', 'aria-expanded': String(state.open.has(r.id)), 'aria-controls': detailsId },
@@ -215,6 +227,7 @@ function statusCard(r) {
       : null,
     fileList(r.files, 'issued', { verifiable: r.status === 'approved' && featureOn('verify') }),
     featureOn('signatures') ? signers : null,
+    open && refusedBy(r) ? h('p', { class: 'status-card__note', role: 'note' }, icon('alert'), h('span', {}, t(canAsk ? 'status.declinedNext' : 'status.declinedCancel', { name: refusedBy(r) }))) : null,
     main.length ? h('div', { class: 'status-card__actions' }, main) : null,
     more.length ? h('div', { class: 'status-card__more' }, more) : null,
     toggle,

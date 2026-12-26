@@ -27,7 +27,8 @@ function listed(dir) {
 }
 
 async function readinessChecks({ check, root }) {
-  const { checkReadiness, peopleFromJson, peopleFromPostgres } = require('../../server/lib/readiness');
+  const { checkReadiness, peopleFromJson, peopleFromPostgres, peopleFromDb } = require('../../server/lib/readiness');
+  const sorted = (p) => ({ demo: [...p.demo].sort(), admins: p.admins.map((a) => `${a.id} ${a.secondStep}`).sort() });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-ready-'));
   try {
     const project = path.join(tmp, 'project');
@@ -96,6 +97,12 @@ async function readinessChecks({ check, root }) {
       const then = await peopleFromJson(file);
       assert.ok(!then.demo.includes('64000001'), 'an account that is off cannot be used');
       assert.deepEqual(then.admins.map((a) => a.secondStep), [true, true]);
+      const running = await require('../../server/db/adapters/json')({ file, seed: SAMPLE_SEED }, { root });
+      try {
+        assert.deepEqual(sorted(await peopleFromDb(running)), sorted(then), 'System health sees the same accounts as security:check');
+      } finally {
+        await running.close();
+      }
       assert.deepEqual(await peopleFromJson(path.join(tmp, 'none.json')), { demo: [], admins: [] });
     });
 
@@ -112,6 +119,12 @@ async function readinessChecks({ check, root }) {
           assert.equal(sent.at(-1), 'ROLLBACK');
           assert.ok(people.admins.length > 0 && people.admins.every((a) => typeof a.secondStep === 'boolean'));
           assert.ok(Array.isArray(people.demo));
+          const db = await require('../../server/db').createDb(require('../../server/lib/config').loadConfig().database, { root });
+          try {
+            assert.deepEqual(sorted(await peopleFromDb(db)), sorted(people), 'System health sees the same accounts as security:check');
+          } finally {
+            await db.close();
+          }
         } finally {
           await client.end();
         }

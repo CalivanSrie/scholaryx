@@ -6,7 +6,7 @@ const landing = require('../landing');
 const site = require('../site-pages');
 const { MAX_NAME } = require('../org-rules');
 const selfGrant = require('../records/self-grant');
-const { groupsToText } = require('../blocks');
+const { groupsToText, tableToText, tableFromText } = require('../blocks');
 
 const N = {
   title: { en: 'Title', th: 'หัวข้อ' },
@@ -23,6 +23,8 @@ const N = {
   menu: { en: 'Menu item', th: 'รายการเมนู' },
   submenu: { en: 'Submenu item', th: 'รายการเมนูย่อย' },
   cta: { en: 'Highlighted button', th: 'ปุ่มเด่น' },
+  slideTitle: { en: 'Slide heading', th: 'หัวข้อบนสไลด์' },
+  slideText: { en: 'Slide text', th: 'ข้อความบนสไลด์' },
   address: { en: 'Footer address', th: 'ที่อยู่ท้ายหน้า' },
   footerLink: { en: 'Footer link', th: 'ลิงก์ท้ายหน้า' },
   contactIntro: { en: 'Contact page introduction', th: 'ข้อความนำหน้าติดต่อ' },
@@ -42,11 +44,27 @@ const BLOCK_PARTS = {
   caption: { name: { en: 'Caption', th: 'คำบรรยาย' }, max: 200 },
   place: { name: { en: 'Place', th: 'สถานที่' }, max: 150 },
   address: { name: { en: 'Address', th: 'ที่อยู่' }, max: 800, multiline: true },
+  quote: { name: { en: 'Quote', th: 'คำกล่าว' }, max: 400, multiline: true },
+  name: { name: { en: 'Name', th: 'ชื่อ' }, max: 120 },
+  role: { name: { en: 'Role', th: 'ตำแหน่ง' }, max: 120 },
+  alt: { name: { en: 'Picture description', th: 'คำอธิบายภาพ' }, max: 200 },
 };
-const BLOCK_PATH = /^blocks\.([0-9a-f]{12})\.(title|body|text|caption|place|address)$/;
+const TABLE_PART = { name: { en: 'Table', th: 'ตาราง' }, max: 24000, multiline: true };
+const part = (en, th, max, multiline = false) => ({ name: { en, th }, max, multiline });
+const ALT = part('Picture description', 'คำอธิบายภาพ', 200);
+const ITEM_PARTS = {
+  stats: { label: part('Label of number', 'คำอธิบายตัวเลขที่', 80) },
+  cards: { title: part('Heading of card', 'หัวข้อการ์ดที่', 120), text: part('Text of card', 'ข้อความการ์ดที่', 400, true), tag: part('Tag of card', 'ป้ายกำกับการ์ดที่', 40), alt: ALT },
+  people: { name: part('Name of person', 'ชื่อคนที่', 120), role: part('Role of person', 'ตำแหน่งคนที่', 120), note: part('Note on person', 'หมายเหตุคนที่', 200), alt: ALT },
+  items: { question: part('Question', 'คำถามที่', 200), answer: part('Answer', 'คำตอบที่', 800, true) },
+  pictures: { caption: part('Caption of picture', 'คำบรรยายภาพที่', 200), alt: ALT },
+};
+const BLOCK_PATH = /^blocks\.([0-9a-f]{12})\.([a-z]+(?:\.[a-z]+)?)$/;
 const FACULTY_PAGE_PATH = /^pages\.([1-9]\d{0,3})\.(.+)$/;
 const UNSAFE = /[\u0000-\u0009\u000b-\u001f\u007f<>]/g;
 const plain = (text) => String(text).replace(UNSAFE, '').trim();
+const PAGE_UNSAFE = /[\u0000-\u0009\u000b-\u001f\u007f]/g;
+const pageText = (text) => String(text).replace(PAGE_UNSAFE, '').trim();
 
 const BUTTON_NAMES = {
   news: { en: 'News', th: 'ข่าวสาร' },
@@ -81,28 +99,48 @@ function blockValue(b, key) {
 }
 
 const canon = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().map((k) => [k, canon(v[k])]) : v);
-const blockHash = (b, key) => crypto.createHash('sha256').update(JSON.stringify([b.type, key, canon(blockValue(b, key))])).digest('hex').slice(0, 12);
+const slotHash = (type, slot) => crypto.createHash('sha256').update(JSON.stringify([type, slot.key, canon(slot.value)])).digest('hex').slice(0, 12);
 const partField = (key) => (key === 'text' ? 'groups' : key);
 
+function tableSlot(b) {
+  const langs = [...new Set([...Object.keys(b.head || {}), ...Object.keys(b.rows || {})])];
+  return {
+    key: 'table', part: TABLE_PART,
+    value: Object.fromEntries(langs.map((l) => [l, tableToText({ head: (b.head || {})[l], rows: (b.rows || {})[l] })])),
+    set: (lang, text) => {
+      const { head, rows } = tableFromText(text);
+      return { ...b, head: withLang(b.head, lang, head), rows: withLang(b.rows, lang, rows) };
+    },
+  };
+}
+
+function itemSlots(b, listKey) {
+  return b[listKey].flatMap((item, n) => Object.entries(ITEM_PARTS[listKey]).filter(([key]) => item[key] !== undefined).map(([key, part]) => ({
+    key: `${listKey}.${key}`, part, n: n + 1, value: item[key],
+    set: (lang, text) => ({ ...b, [listKey]: b[listKey].map((x, i) => (i === n ? { ...x, [key]: withLang(x[key], lang, text) } : x)) }),
+  })));
+}
+
+function slotsOf(b) {
+  const own = Object.entries(BLOCK_PARTS).filter(([key]) => b[partField(key)] !== undefined).map(([key, part]) => ({
+    key, part, value: blockValue(b, key), set: (lang, text) => ({ ...b, [partField(key)]: withLang(b[partField(key)], lang, text) }),
+  }));
+  return [...own, ...(b.type === 'table' ? [tableSlot(b)] : []), ...Object.keys(ITEM_PARTS).filter((k) => Array.isArray(b[k])).flatMap((k) => itemSlots(b, k))];
+}
+
 function blockFields(blocks, prefix = '', nameOf = (n) => n) {
-  const out = [];
-  blocks.forEach((b, i) => {
-    for (const [key, part] of Object.entries(BLOCK_PARTS)) {
-      if (b[partField(key)] === undefined) continue;
-      out.push({ path: `${prefix}blocks.${blockHash(b, key)}.${key}`, name: nameOf(sectionName(i, part.name)), value: blockValue(b, key), max: part.max, multiline: part.multiline === true });
-    }
-  });
-  return out;
+  return blocks.flatMap((b, i) => slotsOf(b).map((slot) => {
+    const name = slot.n ? { en: `${slot.part.name.en} ${slot.n}`, th: `${slot.part.name.th} ${slot.n}` } : slot.part.name;
+    return { path: `${prefix}blocks.${slotHash(b.type, slot)}.${slot.key}`, name: nameOf(sectionName(i, name)), value: slot.value, max: slot.part.max, multiline: slot.part.multiline === true };
+  }));
 }
 
 function setBlock(blocks, path, lang, text) {
   const m = BLOCK_PATH.exec(path);
   if (!m) return null;
-  const field = partField(m[2]);
-  const hits = blocks.map((b, i) => i).filter((i) => blocks[i][field] !== undefined && blockHash(blocks[i], m[2]) === m[1]);
-  const at = hits.find((i) => !String((blocks[i][field] || {})[lang] || '').trim()) ?? hits[0];
-  if (at === undefined) return null;
-  return blocks.map((x, i) => (i === at ? { ...x, [field]: withLang(x[field], lang, text) } : x));
+  const hits = blocks.flatMap((b, i) => slotsOf(b).filter((slot) => slot.key === m[2] && slotHash(b.type, slot) === m[1]).map((slot) => ({ i, slot })));
+  const hit = hits.find(({ slot }) => !String((slot.value || {})[lang] || '').trim()) || hits[0];
+  return hit ? blocks.map((x, i) => (i === hit.i ? hit.slot.set(lang, text) : x)) : null;
 }
 
 registerSource('announcements', {
@@ -199,7 +237,7 @@ function landingFields(l) {
 registerSource('landing', {
   feature: 'landing',
   public: true,
-  clean: plain,
+  clean: pageText,
   name: { en: 'Front page', th: 'หน้าแรก' },
   list(ctx) {
     return [{ id: 'front', label: { en: 'Front page', th: 'หน้าแรก' }, fields: landingFields(landing.normalize(ctx.settings.get().landing)) }];
@@ -219,6 +257,10 @@ function siteFields(s, ctx) {
     m.children.forEach((c, j) => fields.push({ path: `menu.${i}.children.${j}.name`, name: N.submenu, value: c.name, max: 60 }));
   });
   fields.push({ path: 'cta.label', name: N.cta, value: s.cta.label, max: 30 });
+  s.slides.forEach((x, i) => {
+    if (x.title) fields.push({ path: `slides.${i}.title`, name: N.slideTitle, value: x.title, max: 120 });
+    if (x.text) fields.push({ path: `slides.${i}.text`, name: N.slideText, value: x.text, max: 240 });
+  });
   fields.push({ path: 'footer.address', name: N.address, value: s.footer.address, max: 300, multiline: true });
   s.footer.links.forEach((m, i) => fields.push({ path: `footer.links.${i}.name`, name: N.footerLink, value: m.name, max: 60 }));
   if (!ctx.features || ctx.features.on('messages')) fields.push({ path: 'contact.intro', name: N.contactIntro, value: s.contact.intro, max: 600, multiline: true });
@@ -228,10 +270,10 @@ function siteFields(s, ctx) {
 registerSource('website', {
   feature: 'website',
   public: true,
-  clean: plain,
+  clean: pageText,
   name: { en: 'University pages', th: 'หน้าเว็บมหาวิทยาลัย' },
   list(ctx) {
-    return [{ id: 'settings', label: { en: 'Menu, footer and contact page', th: 'เมนู ท้ายหน้า และหน้าติดต่อ' }, fields: siteFields(site.normalizeSettings(ctx.settings.get().sitePages), ctx) }];
+    return [{ id: 'settings', label: { en: 'Menu, slides, footer and contact page', th: 'เมนู สไลด์ ท้ายหน้า และหน้าติดต่อ' }, fields: siteFields(site.normalizeSettings(ctx.settings.get().sitePages), ctx) }];
   },
   save(ctx, id, path, lang, text) {
     if (id !== 'settings') return false;
@@ -275,7 +317,7 @@ function facultyWith(current, path, lang, text) {
 registerSource('facultySites', {
   feature: 'facultySites',
   public: true,
-  clean: plain,
+  clean: pageText,
   name: { en: 'Faculty websites', th: 'เว็บไซต์คณะและหน่วยงาน' },
   list(ctx) {
     if (!ctx.facultySites) return [];
@@ -301,7 +343,7 @@ function postFields(p) {
 registerSource('sitePosts', {
   feature: 'website',
   public: true,
-  clean: plain,
+  clean: pageText,
   name: { en: 'University posts and home page', th: 'ข่าวและหน้าแรกของเว็บมหาวิทยาลัย' },
   list(ctx) {
     if (!ctx.sitePages) return [];

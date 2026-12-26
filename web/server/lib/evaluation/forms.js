@@ -26,7 +26,7 @@ const STANDARD = {
     scale('questions', 'The teacher encouraged questions and discussion.', 'อาจารย์เปิดโอกาสให้ซักถามและแสดงความคิดเห็น'),
     scale('class_time', 'Class time was used well.', 'ใช้เวลาในชั้นเรียนได้อย่างคุ้มค่า'),
     scale('overall', 'Overall, the teaching in this course was good.', 'โดยรวมการสอนในรายวิชานี้ดี'),
-    { key: 'comment', kind: 'comment', text: { en: 'Other comments (please do not write anyone\'s name)', th: 'ข้อเสนอแนะอื่น ๆ (โปรดอย่าระบุชื่อบุคคล)' }, required: false },
+    { key: 'comment', kind: 'comment', text: { en: 'Other comments', th: 'ข้อเสนอแนะอื่น ๆ' }, required: false },
   ],
 };
 

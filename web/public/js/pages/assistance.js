@@ -5,7 +5,8 @@ import { t } from '../core/i18n.js';
 import { formatDate, formatDateTime } from '../core/format.js';
 import { errorText } from '../core/errors.js';
 import { withProof } from '../components/proof-dialog.js';
-import { setUpTabs, table, field, caseLink, failed, say, markRefused } from './office-tabs.js';
+import { showRefusal } from '../core/field-errors.js';
+import { setUpTabs, table, field, caseLink, failed, say } from './office-tabs.js';
 
 const P = 'as';
 const CASE_ID = /^[\w-]{1,64}$/;
@@ -22,9 +23,19 @@ function requestForm(needs, onDone) {
   const consent = h('input', { type: 'checkbox' });
   const file = h('input', { type: 'file', accept: 'application/pdf,image/jpeg,image/png', multiple: true });
   const error = h('p', { class: 'as-message', role: 'alert', hidden: true });
+  const extraPart = field(t('assist.extraMinutes'), extra);
+  const otherPart = field(t('assist.otherDetail'), other);
+  const needed = (key) => boxes.some((b) => b.value === key && b.checked);
+  const sync = () => {
+    extraPart.hidden = !needed('extra_time');
+    otherPart.hidden = !needed('other');
+  };
+  boxes.forEach((b) => b.addEventListener('change', sync));
+  sync();
+  const needBox = h('fieldset', {}, h('legend', {}, t('assist.needs')), h('div', { class: 'as-checks' }, ...boxes.map((b) => h('label', { class: 'as-check' }, b, h('span', {}, t(`assist.need.${b.value}`))))));
   const form = h('form', { class: 'as-form' },
-    h('fieldset', {}, h('legend', {}, t('assist.needs')), h('div', { class: 'as-checks' }, ...boxes.map((b) => h('label', {}, b, t(`assist.need.${b.value}`))))),
-    field(t('assist.extraMinutes'), extra), field(t('assist.otherDetail'), other), field(t('assist.description'), description),
+    needBox,
+    extraPart, otherPart, field(t('assist.description'), description),
     field(t('assist.validFrom'), from), field(t('assist.validTo'), to), field(t('assist.evidence'), file),
     h('label', { class: 'as-consent' }, consent, h('span', {}, t('assist.consent'))), error,
     h('div', { class: 'as-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, t('assist.send'))));
@@ -44,9 +55,7 @@ function requestForm(needs, onDone) {
       await withProof((proof) => api('/assistance/me/requests', { method: 'POST', body: { ...body, ...proof } }));
       onDone();
     } catch (err) {
-      markRefused({ extraMinutes: extra, otherDetail: other, description, validFrom: from, validTo: to }, err);
-      error.textContent = errorText(err);
-      error.hidden = false;
+      showRefusal({ inputs: { needs: needBox, extraMinutes: extra, otherDetail: other, description, validFrom: from, validTo: to, consentShare: consent, evidenceIds: file }, err, box: error });
     } finally {
       submit.removeAttribute('aria-busy');
     }
@@ -72,9 +81,11 @@ async function mine(box) {
     h('h2', { class: 'as-title' }, t('assist.newTitle')),
     requestForm(data.needs, () => { say(P, t('assist.sent')); mine(box); }),
     h('h2', { class: 'as-title' }, t('assist.myTitle')),
-    rows.length ? table(P, [t('assist.col.created'), t('assist.needs'), t('assist.col.valid'), t('assist.col.status'), ''], rows) : h('p', { class: 'as-message' }, t('assist.none')),
-    h('h2', { class: 'as-title' }, t('assist.viewsTitle')),
-    views.items.length ? table(P, [t('assist.col.viewer'), t('assist.col.at'), t('assist.col.what')], views.items.map((v) => [v.viewer.name, formatDateTime(v.at), t(`assist.what.${v.what}`)])) : h('p', { class: 'as-message' }, t('assist.noViews')),
+    rows.length ? table(P, [t('assist.col.created'), t('assist.needs'), t('assist.col.valid'), t('assist.col.status'), ''], rows) : h('p', { class: 'empty' }, t('assist.none')),
+    ...(rows.length || views.items.length ? [
+      h('h2', { class: 'as-title' }, t('assist.viewsTitle')),
+      views.items.length ? table(P, [t('assist.col.viewer'), t('assist.col.at'), t('assist.col.what')], views.items.map((v) => [v.viewer.name, formatDateTime(v.at), t(`assist.what.${v.what}`)])) : h('p', { class: 'empty' }, t('assist.noViews')),
+    ] : []),
   );
 }
 
@@ -83,7 +94,7 @@ async function teaching(box) {
   box.replaceChildren(...(data.sections.length ? data.sections.flatMap((s) => [
     h('h2', { class: 'as-title' }, `${s.courseCode} ${s.section}`),
     table(P, [t('assist.col.studentId'), t('assist.col.name'), t('assist.needs'), t('assist.extraMinutes')], s.items.map((i) => [i.student.studentId, i.student.name, needsText(i.needs), i.extraMinutes ? String(i.extraMinutes) : ''])),
-  ]) : [h('p', { class: 'as-message' }, t('assist.noStudents'))]));
+  ]) : [h('p', { class: 'empty' }, t('assist.noStudents'))]));
 }
 
 async function openRequest(id, reload) {
@@ -126,7 +137,7 @@ async function office(box) {
     open.addEventListener('click', () => openRequest(r.id, () => office(box)).catch((err) => failed(P, err)));
     return [r.student ? r.student.studentId : '', r.student ? r.student.name : '', formatDate(r.createdAt), t(`assist.status.${r.status}`), open];
   });
-  box.replaceChildren(rows.length ? table(P, [t('assist.col.studentId'), t('assist.col.name'), t('assist.col.created'), t('assist.col.status'), ''], rows) : h('p', { class: 'as-message' }, t('assist.none')));
+  box.replaceChildren(rows.length ? table(P, [t('assist.col.studentId'), t('assist.col.name'), t('assist.col.created'), t('assist.col.status'), ''], rows) : h('p', { class: 'empty' }, t('assist.none')));
 }
 
 start(async () => {

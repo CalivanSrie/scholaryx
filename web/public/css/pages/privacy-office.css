@@ -12,6 +12,12 @@
 .po-scroll:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
 .po-caption { padding: 0.5rem 0.75rem; text-align: start; font-size: var(--fs-xs); color: var(--c-text-3); overflow-wrap: anywhere; }
 .po-table th, .po-table td { min-width: 5rem; }
+.po-table td { vertical-align: middle; }
+.po-table time { white-space: nowrap; }
+.po-link { padding: 0; font: inherit; font-weight: 600; color: var(--c-primary-strong); text-align: start; text-decoration: underline; overflow-wrap: break-word; }
+@media (pointer: coarse) {
+  .po-link { min-height: 2.75rem; }
+}
 .po-ref { font-family: ui-monospace, monospace; font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .po-overdue { color: var(--c-warn-text); font-weight: 600; }
 .po-empty { margin: 0; padding: 1.5rem 1rem; text-align: center; color: var(--c-text-2); background: var(--c-surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow-wrap: anywhere; }

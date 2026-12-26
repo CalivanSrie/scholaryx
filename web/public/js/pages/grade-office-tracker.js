@@ -6,7 +6,8 @@ import { toast } from '../core/toast.js';
 import { skeletons, emptyState, errorState } from '../components/states.js';
 import { confirmBox } from '../components/confirm.js';
 import { selectAllBox } from '../components/select-all.js';
-import { gradeError, statusChip, sectionTitle, dateOrDash, filterBar, queryOf, moreButton, busy } from './grade-staff-common.js';
+import { cardTable } from '../components/table-cards.js';
+import { gradeError, statusChip, releaseBadge, sectionTitle, dateOrDash, filterBar, queryOf, moreButton, busy } from './grade-staff-common.js';
 
 const PAGE = 50;
 const STATUSES = ['open', 'submitted', 'approved', 'published'];
@@ -16,7 +17,7 @@ export function setUpTracker(root, { scope, canRemind }) {
   const filters = filterBar(scope, { onChange: () => load() });
   const chips = h('div', { class: 'chips', role: 'group', 'aria-label': t('gradestaff.tracker.statusFilter') });
   const list = h('div', { class: 'table-scroll gs-scroll' });
-  const remind = canRemind ? h('button', { type: 'button', class: 'btn btn--primary btn--sm' }, icon('bell'), h('span', {}, t('gradestaff.tracker.remind'))) : null;
+  const remind = canRemind ? h('button', { type: 'button', class: 'btn btn--primary' }, icon('bell'), h('span', {}, t('gradestaff.tracker.remind'))) : null;
   const head = h('div', { class: 'go-bar' }, filters.el, remind);
   root.replaceChildren(head, chips, list);
 
@@ -47,7 +48,7 @@ export function setUpTracker(root, { scope, canRemind }) {
       canRemind ? h('td', {}, pickBox) : null,
       h('th', { scope: 'row' }, sectionTitle(x), h('small', {}, ` ${t('gradestaff.sections.section', { no: x.section })}`)),
       h('td', {}, (x.teachers || []).map((p) => (typeof p === 'string' ? p : p.name)).join(', ')),
-      h('td', {}, statusChip(x.status), x.overdue ? h('span', { class: 'case-badge case-badge--warn' }, t('workflow.overdue')) : null),
+      h('td', {}, statusChip(x.status), releaseBadge(x), x.overdue ? h('span', { class: 'case-badge case-badge--warn' }, t('workflow.overdue')) : null),
       h('td', { class: 'gs-cell-num' }, String(x.students == null ? '' : x.students)),
       h('td', {}, dateOrDash(x.due)),
       h('td', {}, x.remindedAt ? formatDateTime(x.remindedAt) : '—'));
@@ -67,7 +68,7 @@ export function setUpTracker(root, { scope, canRemind }) {
     }
     const boxes = [];
     const body = h('tbody', {}, state.items.map((x) => row(x, boxes)));
-    list.replaceChildren(h('table', { class: 'data-table data-table--compact gs-table' },
+    list.replaceChildren(cardTable(h('table', { class: 'data-table data-table--compact gs-table' },
       h('thead', {}, h('tr', {},
         canRemind ? h('th', { scope: 'col' }, selectAllBox(() => boxes)) : null,
         h('th', { scope: 'col' }, t('gradestaff.tracker.course')),
@@ -76,7 +77,7 @@ export function setUpTracker(root, { scope, canRemind }) {
         h('th', { scope: 'col' }, t('gradestaff.tracker.students')),
         h('th', { scope: 'col' }, t('gradestaff.tracker.due')),
         h('th', { scope: 'col' }, t('gradestaff.tracker.reminded')))),
-      body));
+      body)));
     if (state.items.length < state.total) list.append(moreButton(() => load(true)));
     paintRemind();
   }

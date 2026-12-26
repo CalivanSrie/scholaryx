@@ -158,7 +158,7 @@ async function step10aBaseChecks({ check, root, call = null, signIn = null }) {
     const { MENU_GROUPS, MENU_ITEMS } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}#${Math.random()}`);
     const ids = MENU_GROUPS.map((g) => g.id);
     assert.equal(ids.indexOf('manage'), ids.indexOf('services') + 1);
-    const order = ['admin-users', 'dashboard', 'data-quality', 'system-health', 'access-log', 'stats-export', 'privacy-office', 'integrations', 'backups'];
+    const order = ['admin-users', 'dashboard', 'data-quality', 'system-health', 'access-log', 'stats-export', 'privacy-office', 'integrations', 'backups', 'site', 'faculty-site'];
     const manage = MENU_ITEMS.filter((i) => i.group === 'manage').map((i) => i.id);
     assert.deepEqual(manage, order.filter((id) => manage.includes(id)), 'manage items keep the final order and use only its ids');
     assert.ok(MENU_ITEMS.filter((i) => i.group === 'manage').every((i) => order.includes(i.id)));

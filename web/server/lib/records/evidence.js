@@ -5,7 +5,8 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const vault = require('../vault');
-const { inspect, sha256 } = require('../uploads');
+const { sha256 } = require('../uploads');
+const { checkUpload } = require('../file-checks/pool');
 
 const OWNER = /^[A-Za-z0-9-]{3,32}$/;
 const ID = /^ev_([a-f0-9]{32})$/;
@@ -26,17 +27,20 @@ function createEvidenceStore(dir) {
     return full.startsWith(root + path.sep) ? full : null;
   };
 
-  async function save(owner, buffer) {
-    const type = inspect(buffer, 'student');
-    if (!vault.hasKey('records')) {
-      const err = new Error('records_key_missing');
-      err.code = 'records_key_missing';
-      throw err;
-    }
-    const id = `ev_${crypto.randomBytes(16).toString('hex')}`;
-    await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
-    await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
-    return { id, ext: type.ext, size: buffer.length, sha256: sha256(buffer) };
+  async function save(owner, buffer, { room = async () => {}, alone = (fn) => fn() } = {}) {
+    const type = await checkUpload(buffer, 'student');
+    return alone(async () => {
+      await room();
+      if (!vault.hasKey('records')) {
+        const err = new Error('records_key_missing');
+        err.code = 'records_key_missing';
+        throw err;
+      }
+      const id = `ev_${crypto.randomBytes(16).toString('hex')}`;
+      await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
+      await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
+      return { id, ext: type.ext, size: buffer.length, sha256: sha256(buffer) };
+    });
   }
 
   function find(owner, id) {

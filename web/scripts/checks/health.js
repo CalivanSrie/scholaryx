@@ -528,4 +528,4 @@ async function healthScaleChecks({ check, root }) {
   }
 }
 
-module.exports = { healthChecks, healthScaleChecks };
+module.exports = { healthChecks, healthScaleChecks, healthWorld, routesOf };

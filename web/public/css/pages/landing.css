@@ -23,7 +23,9 @@
   overflow-x: clip;
   background: var(--c-bg);
   --lp-radius: 1.25rem;
+  --lp-legal: 0rem;
 }
+.landing-page:has(.lp-legal) { --lp-legal: 1.5rem; }
 .landing-page main { display: flex; flex-direction: column; flex: 1 0 auto; min-width: 0; }
 .lp-wrap { width: 100%; max-width: max(75rem, 62.5vw); margin-inline: auto; padding-inline: 1rem; }
 .landing-page :is(h1, p, small, strong) { overflow-wrap: anywhere; }
@@ -61,7 +63,7 @@
   color: #fff;
   text-wrap: balance;
 }
-.lp-hero__sub { max-width: 46ch; font-size: 1rem; color: var(--c-on-dark-2); }
+.lp-hero__sub { max-width: 46ch; font-size: 1rem; color: var(--c-on-dark-2); text-wrap: pretty; }
 .lp-hero__cta { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: .25rem; }
 .lp-hero__cta .btn {
   min-height: 3rem;
@@ -142,8 +144,43 @@
 .lp-chip--b { top: 60%; right: -8%; }
 .lp-chip--c { bottom: 8%; left: 4%; }
 
+.lp-hero--photo { isolation: isolate; align-items: flex-end; }
+.lp-hero__photo {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  width: 100%; height: 100%;
+  object-fit: cover;
+  object-position: 62% 50%;
+}
+.lp-hero--photo::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(0deg, rgb(11 22 64 / .96) 12%, rgb(11 22 64 / .8) 48%, rgb(11 22 64 / .12) 82%);
+}
+.lp-hero--photo .lp-hero__sub { color: #fff; }
+.lp-hero--photo .lp-hero__cta .btn { border-color: #fff; background: #fff; color: var(--c-navy); }
+.lp-hero--photo .lp-hero__cta .btn:hover { border-color: var(--c-line); background: var(--c-line); }
+.lp-hero--photo .lp-hero__cta .btn:focus-visible { outline: .1875rem solid var(--c-focus); outline-offset: .1875rem; }
+.lp-hero__cta .btn + .lp-hero__signin, .lp-hero--photo .lp-hero__cta .btn + .lp-hero__signin { border-color: #fff; background: rgb(11 22 64 / .4); color: #fff; }
+.lp-hero--photo .lp-hero__cta .btn + .lp-hero__signin:hover { background: rgb(11 22 64 / .72); }
+.lp-hero__made {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + .375rem);
+  right: calc(env(safe-area-inset-right) + .625rem);
+  padding: .0625rem .5rem;
+  border-radius: 999rem;
+  background: rgb(11 22 64 / .72);
+  font-size: .875rem;
+  line-height: 1.4;
+  color: #fff;
+}
+
 /* ---------- Hero: the admin's own picture ---------- */
 .lp-hero--banner {
+  position: relative;
   flex: 1 0 auto;
   display: grid;
   place-items: center;
@@ -157,14 +194,14 @@
   max-width: 100%;
   height: auto;
   /* Leaves room for the two buttons and the footer, so the page still fits one screen. */
-  max-height: max(12rem, calc(100dvh - 18.5rem));
+  max-height: max(12rem, calc(100dvh - 18.5rem - var(--lp-legal)));
 }
 /* Social links add a row (3rem) to the footer: the top gives up that much, so the page still fits one screen. */
-.lp-has-social .lp-banner__img { max-height: max(12rem, calc(100dvh - 21.5rem)); }
+.lp-has-social .lp-banner__img { max-height: max(12rem, calc(100dvh - 21.5rem - var(--lp-legal))); }
 /* Phones stack the two buttons (their text wraps more too), which takes about 5rem more under the picture. */
 @media (max-width: 44.99em) {
-  .lp-banner__img { max-height: max(12rem, calc(100dvh - 23rem)); }
-  .lp-has-social .lp-banner__img { max-height: max(12rem, calc(100dvh - 26.75rem)); }
+  .lp-banner__img { max-height: max(12rem, calc(100dvh - 23rem - var(--lp-legal))); }
+  .lp-has-social .lp-banner__img { max-height: max(12rem, calc(100dvh - 26.75rem - var(--lp-legal))); }
 }
 
 /* ---------- The two big buttons ---------- */
@@ -273,7 +310,7 @@
 .lp-social--youtube { color: #FF0000; }
 .lp-social--instagram { color: #E1306C; }
 .lp-social--tiktok { color: #0F1419; }
-.lp-social--line { color: #06C755; }
+.lp-social--line { color: #059A41; }
 
 /* ---------- Phones: the logo picture only when there is height to spare ---------- */
 @media (max-width: 44.99em) and (max-height: 57em) {
@@ -293,6 +330,14 @@
   .lp-has-social .lp-hero--default { padding-top: calc(env(safe-area-inset-top) + 1rem); }
   .lp-has-social .lp-hero__text { gap: .625rem; }
   .lp-has-social .lp-foot { gap: .375rem; padding: .75rem 1rem calc(env(safe-area-inset-bottom) + .75rem); }
+  .lp-front .lp-hero--default { padding-top: calc(env(safe-area-inset-top) + 1rem); }
+  .lp-front .lp-hero__text { gap: .5rem; }
+  .lp-front .lp-foot { gap: .1875rem; padding: .5rem 1rem calc(env(safe-area-inset-bottom) + .5rem); }
+}
+@media (max-width: 29.99em) {
+  .lp-hero__cta:has(> .btn + .btn) { gap: .375rem; }
+  .lp-hero__cta .btn + .lp-hero__signin { padding-inline: .875rem; }
+  .lp-hero__cta:has(> .btn + .btn) .btn { padding-inline: .75rem; font-size: .875rem; }
 }
 @media (max-width: 22.5em) {
   .lp-wrap { padding-inline: .75rem; }
@@ -309,8 +354,8 @@
   .lp-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: max(1.25rem, 1.15vw); }
   /* The banner is a share of the window's height (78%, or what is left above the buttons and footer on a
      short window), so the buttons sit at the same height on the screen at any zoom; the footer stays at the bottom. */
-  .lp-hero--default { flex: 0 0 auto; min-height: min(78dvh, calc(100dvh - 12.5rem)); }
-  .lp-has-social .lp-hero--default { min-height: min(calc(78dvh - 3rem), calc(100dvh - 15.5rem)); }
+  .lp-hero--default { flex: 0 0 auto; min-height: min(78dvh, calc(100dvh - 12.5rem - var(--lp-legal))); }
+  .lp-has-social .lp-hero--default { min-height: min(calc(78dvh - 3rem), calc(100dvh - 15.5rem - var(--lp-legal))); }
   .lp-actions--single { grid-template-columns: minmax(0, 35rem); justify-content: center; }
   .lp-card { min-height: 7rem; padding: 1.25rem 1.25rem 1.25rem 1.5rem; }
   .lp-card__icon { width: 3.5rem; height: 3.5rem; }
@@ -321,8 +366,11 @@
 /* ---------- Wide windows: text and picture side by side ---------- */
 @media (min-width: 60em) {
   .lp-hero--default { padding: calc(env(safe-area-inset-top) + 2rem) 0 6rem; }
+  .lp-hero--photo { align-items: center; }
+  .lp-hero__photo { object-position: 50% 50%; }
+  .lp-hero--photo::before { background: linear-gradient(90deg, rgb(11 22 64 / .88) 0%, rgb(11 22 64 / .74) 38%, rgb(11 22 64 / .08) 72%), linear-gradient(0deg, rgb(11 22 64 / .6) 0%, rgb(11 22 64 / 0) 40%); }
   .lp-hero__inner { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: max(3rem, 2.5vw); }
-  .lp-hero__title { font-size: 3.25rem; }
+  .lp-hero__title { font-size: 3.25rem; max-width: 22ch; }
   .lp-hero__sub { font-size: 1.125rem; }
   .lp-hero__art { width: min(100%, 24rem, 46dvh); }
   .lp-has-social .lp-hero__art { width: min(100%, 24rem, calc(46dvh - 3rem)); }
@@ -376,6 +424,10 @@
     background-color: var(--c-navy);
   }
   .lp-root .lp-hero--default, .lp-root .lp-hero--banner { min-height: 0; padding: 0; background: none; overflow: visible; }
+  .lp-root .landing-page main:has(> .lp-hero--photo) { position: relative; isolation: isolate; overflow: clip; }
+  .lp-root .lp-hero--photo { position: static; isolation: auto; }
+  .lp-root .lp-hero--photo::before { background: rgb(11 22 64 / .66); }
+  .lp-root .lp-hero__made { top: calc(env(safe-area-inset-top) + .0625rem); padding-block: 0; background: none; font-size: .75rem; line-height: 1.2; }
   .lp-root .lp-hero--default .lp-wrap { padding-inline: 0; }
   .lp-root .lp-hero__inner { grid-template-columns: minmax(0, 1fr); }
   .lp-root .lp-hero__art { display: none; }
@@ -441,6 +493,8 @@
    and the window kept at least 34rem wide (2.94vw), so each column keeps whole words. */
 @media (orientation: landscape) and (max-height: 30.5em), (orientation: landscape) and (max-height: 40em) and (max-width: 59.99em) {
   .lp-front { font-size: min(100%, 4.7vh, 2.94vw); font-size: min(100%, 4.7dvh, 2.94vw); }
+  .lp-front:has(.lp-legal) { font-size: min(100%, 4.55vh, 2.66vw); font-size: min(100%, 4.55dvh, 2.66vw); }
+  .lp-front:has(.lp-legal):has(.lp-hero__cta > .btn + .btn) { font-size: min(100%, 4.4vh, 2.15vw); font-size: min(100%, 4.4dvh, 2.15vw); }
 }
 
 /* ---------- /news and /programs (these pages scroll like any page) ---------- */
@@ -553,5 +607,6 @@ a.lp-programs__card:focus-visible { outline: .1875rem solid var(--c-focus); outl
   .lp-foot .segmented a { min-height: 2.75rem; }
 }
 @media (pointer: coarse) and (min-height: 34em) {
+  .lp-legal { row-gap: calc(2.75rem - 1.5rem); }
   .lp-legal a { min-height: 2.75rem; margin-block: calc((1.5rem - 2.75rem) / 2); }
 }

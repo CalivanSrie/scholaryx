@@ -9,6 +9,33 @@ const { SEED } = require('../server/lib/internships/settings');
 const R = require('../server/lib/internships/rules');
 const BR = require('../server/lib/bookings/rules');
 const AR = require('../server/lib/academics/rules');
+const { QUICK_TRY } = require('../server/lib/site-mode');
+const { sampleStudents } = require('./lib/demo-cast');
+
+const ROLES = ['ผู้ช่วยนักพัฒนาเว็บ', 'ผู้ช่วยดูแลเครือข่าย', 'ผู้ช่วยฝ่ายการตลาด', 'ผู้ช่วยฝ่ายบัญชี', 'ผู้ช่วยทดสอบระบบ'];
+const LOGS = [
+  'ปฐมนิเทศ ติดตั้งเครื่องมือ และอ่านเอกสารของทีม',
+  'เรียนรู้ขั้นตอนงานจากพี่เลี้ยง และช่วยเก็บความต้องการของผู้ใช้',
+  'เริ่มทำงานชิ้นแรกที่ได้รับมอบ ส่งให้พี่เลี้ยงตรวจสองรอบ',
+  'ช่วยทดสอบระบบรับสินค้า พบข้อผิดพลาด 4 จุดและบันทึกในใบงาน',
+  'แก้ข้อผิดพลาดที่ตรวจพบ และเขียนคู่มือใช้งานสั้นๆ',
+  'ประชุมทีมสรุปความคืบหน้า และนำเสนองานของตัวเองห้านาที',
+  'ปรับงานตามข้อเสนอแนะ และเตรียมข้อมูลสำหรับรายงานฝึกงาน',
+  'ส่งมอบงาน ตรวจความครบถ้วนกับพี่เลี้ยง และเขียนรายงานสรุป',
+];
+const COMMENTS = ['ทำงานละเอียด สัปดาห์หน้าลองเขียนกรณีทดสอบเอง', 'อธิบายงานได้ชัดดี ลองจดเวลาที่ใช้กับแต่ละงานด้วย', 'ถามเมื่อไม่แน่ใจเป็นเรื่องดี รักษาไว้'];
+const MENTOR = { name: 'คุณสมหญิง ตัวอย่างงาน', title: 'หัวหน้าทีมพัฒนา', email: 'mentor@example.com', phone: '+6621234568' };
+const MENTOR_NOTE = 'ตรงเวลา ทำงานเป็นทีมได้ดี เขียนรายงานการทดสอบได้ชัดเจน';
+const scoresOf = (values) => ({ scores: Object.fromEntries(SEED.map((c, i) => [c.key, values[i]])), total: values.reduce((a, b) => a + b, 0), max: SEED.reduce((a, c) => a + c.max, 0) });
+
+function daysWorked(week, fromDate, lastDate) {
+  let days = 0;
+  for (let k = 0; k < 7; k += 1) {
+    const date = R.addDays(week.from, k);
+    if (date >= fromDate && date <= lastDate && ![0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay())) days += 1;
+  }
+  return days;
+}
 
 const COMPANIES = [
   { name: { en: 'Example Software Co., Ltd.', th: 'บริษัท ตัวอย่างซอฟต์แวร์ จำกัด' }, registrationNo: 'DEMO-0105500000001', country: 'TH', address: { country: 'TH', region: 'Bangkok', city: 'Bangkok', postalCode: '10110', line1: '1 Example Road', line2: 'Floor 9' }, website: 'https://example.com', contact: { name: 'HR Team', email: 'hr@example.com', phone: '+6621234567' } },
@@ -52,34 +79,49 @@ async function main() {
       added += 1;
       if (dry) continue;
       await db.saveInternPlacement({
-        companyId: made[k % made.length].id, unitId: top.id, termId: term.id, kind: p.kind, title: p.title, description: { en: 'Work with a real team for the whole term.', th: 'ทำงานร่วมกับทีมจริงตลอดภาคการศึกษา' },
+        companyId: made[k % made.length].id, unitId: top.id, termId: term.id, kind: p.kind, title: p.title, description: { en: 'Work with a real team for the whole term.', th: 'ทำงานร่วมกับทีมจริงตลอดภาคเรียน' },
         seats: p.seats, fromDate: R.addDays(today, p.from), toDate: R.addDays(today, p.from + p.days), applyFrom: R.addDays(today, -7), applyTo: R.addDays(today, 21), unitIds: [], status: 'open',
         createdBy: 'demo',
       }, { expectedVersion: 0 });
     }
   }
-  const students = (await db.listUsers({ role: 'student', active: true, limit: 2 })).filter((u) => u.id);
+  const students = await sampleStudents(db, 7, 2);
   const sup = (await db.listRoles()).filter((r) => (r.permissions || []).includes('internships.supervise')).map((r) => r.id);
-  let supervisor = null;
-  for (const roleId of sup) {
-    supervisor = supervisor || (await db.listUsers({ roleId, active: true, limit: 1 }))[0] || null;
-  }
-  const s = students[0];
-  if (s && made.length && !(await db.countInternships({ studentId: s.id }))) {
-    const fromDate = R.addDays(today, -56);
-    const toDate = R.addDays(today, 28);
-    console.log(`  ${dry ? 'would add' : 'added'} an approved internship with weekly logs for ${s.studentId}`);
+  const able = [];
+  for (const roleId of sup) able.push(...await db.listUsers({ roleId, active: true, limit: 50 }));
+  const lead = await db.findUserByLogin(QUICK_TRY.teacher);
+  const supervisors = [...new Map([...able.filter((u) => lead && u.id === lead.id), ...able.sort((a, b) => String(a.studentId).localeCompare(String(b.studentId)))].map((u) => [u.id, u])).values()].slice(0, 2);
+  const before = terms.filter((t) => t.startsOn && term.startsOn && t.startsOn < term.startsOn).sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0];
+  const shapes = [
+    { from: -56, to: 28 }, { from: -56, to: 28 }, { from: -56, to: 28 }, { from: -56, to: 28 }, { from: -56, to: 28 },
+    { from: -70, to: 7, graded: 'mentor' },
+    before ? { fromDate: before.startsOn, toDate: R.addDays(before.startsOn, 60), graded: 'done', termId: before.id } : null,
+  ];
+  for (const [k, s] of (students.length > 2 ? students : students.slice(0, 1)).entries()) {
+    const shape = shapes[k];
+    if (!shape || !made.length || await db.countInternships({ studentId: s.id })) continue;
+    const fromDate = shape.fromDate || R.addDays(today, shape.from);
+    const toDate = shape.toDate || R.addDays(today, shape.to);
+    const supervisor = supervisors.length ? supervisors[k % supervisors.length] : null;
+    console.log(`  ${dry ? 'would add' : 'added'} ${shape.graded === 'done' ? 'a finished' : 'an approved'} internship with weekly logs for ${s.studentId}`);
     added += 1;
-    if (!dry) {
-      const i = await db.saveInternship({
-        studentId: s.id, unitId: s.orgUnitId || top.id, placementId: null, companyId: made[0].id, termId: term.id, kind: 'internship', fromDate, toDate, role: 'Junior developer',
-        status: 'approved', supervisorId: supervisor && supervisor.id !== s.id ? supervisor.id : null, supervisorAt: supervisor ? new Date().toISOString() : null,
-        mentor: { name: 'Example Mentor', title: 'Team lead', email: 'mentor@example.com', phone: '+6621234568' }, criteria: SEED, decidedAt: new Date().toISOString(),
-      }, { expectedVersion: 0 });
-      for (const w of R.weeksOf(fromDate, toDate).filter((x) => x.from <= R.addDays(today, -7)).slice(0, 6)) {
-        await db.saveInternLog({ internshipId: i.id, week: w.week, from: w.from, text: `Week ${w.week}: worked on the team's tasks and wrote notes.`, hours: 35, status: w.week < 4 ? 'reviewed' : 'submitted',
-          submittedAt: new Date().toISOString(), reviewedBy: w.week < 4 && supervisor ? supervisor.id : null, reviewedAt: w.week < 4 ? new Date().toISOString() : null, comment: w.week < 4 ? 'Good progress.' : '' }, { expectedVersion: 0 });
-      }
+    if (dry) continue;
+    const at = new Date().toISOString();
+    const done = shape.graded === 'done';
+    const i = await db.saveInternship({
+      studentId: s.id, unitId: s.orgUnitId || top.id, placementId: null, companyId: made[k % made.length].id, termId: shape.termId || term.id, kind: 'internship', fromDate, toDate, role: ROLES[k % ROLES.length],
+      status: done ? 'done' : 'approved', supervisorId: supervisor && supervisor.id !== s.id ? supervisor.id : null, supervisorAt: supervisor ? at : null,
+      mentor: MENTOR, criteria: SEED, decidedAt: at,
+      mentorEval: shape.graded ? { ...scoresOf([5, 5, 4, 4, 5, 4]), name: MENTOR.name, comment: MENTOR_NOTE, at } : null,
+      supervisorEval: done && supervisor ? { ...scoresOf([4, 5, 4, 4, 4, 5]), by: supervisor.id, at } : null,
+      ...(done ? { result: 'pass', resultBy: supervisor ? supervisor.id : null, resultAt: at } : {}),
+    }, { expectedVersion: 0 });
+    const last = R.addDays(today, -1) < toDate ? R.addDays(today, -1) : toDate;
+    const weeks = R.weeksOf(fromDate, toDate).filter((w) => daysWorked(w, fromDate, last) > 0 && (w.to <= last || last === toDate));
+    for (const [n, w] of weeks.entries()) {
+      const read = done || n < weeks.length - 2;
+      await db.saveInternLog({ internshipId: i.id, week: w.week, from: w.from, text: LOGS[n % LOGS.length], hours: daysWorked(w, fromDate, last) * 7, status: read ? 'reviewed' : 'submitted',
+        submittedAt: at, reviewedBy: read && supervisor ? supervisor.id : null, reviewedAt: read ? at : null, comment: read && n % 2 === 0 ? COMMENTS[(n / 2 + k) % COMMENTS.length] : '' }, { expectedVersion: 0 });
     }
   }
   console.log(added ? `${added} sample row(s) ${dry ? 'would be' : 'were'} added.` : 'Everything was already there.');

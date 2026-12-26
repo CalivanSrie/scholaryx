@@ -77,7 +77,8 @@ async function rowsOf(subject, opts) {
       if (sheet && sheet.mode === 'su') type = 'SU';
     }
     if (e.status === 'enrolled') credits += n;
-    rows.push([s.courseCode, name, type, c && c.creditPattern ? `${n} (${c.creditPattern})` : String(n), String(s.section || '')]);
+    const hours = (c && c.creditPattern) || '';
+    rows.push([s.courseCode, name, type, hours.includes('(') ? hours : hours ? `${n} (${hours})` : String(n), String(s.section || '')]);
   }
   rows.sort((a, b) => a[0].localeCompare(b[0]));
   return { rows, credits };

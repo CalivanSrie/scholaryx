@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const languages = require('../languages');
 const R = require('./rules');
 const { createLive } = require('../exams/live');
 
@@ -38,6 +39,7 @@ module.exports = function apply(svc) {
     supervisorId: i.supervisorId, supervisor: supervisor ? { id: supervisor.id, name: supervisor.name || '' } : null, note: i.note || '',
     resultBy: i.resultBy, link: { active: Boolean(i.linkHash) && Date.parse(i.linkExpiresAt) > svc.clock(), expiresAt: i.linkHash ? i.linkExpiresAt : null, at: i.linkAt },
     evaluateFrom: R.evaluateFrom(i, svc.config()),
+    evaluationOpen: svc.today() >= R.evaluateFrom(i, svc.config()),
   });
   svc.staffEvaluations = (i) => ({
     mentor: i.mentorEval ? { ...shares(i.mentorEval), name: i.mentorEval.name || '', comment: i.mentorEval.comment || '' } : null,
@@ -63,7 +65,7 @@ module.exports = function apply(svc) {
       const c = await db.getInternCompany(p.companyId);
       if (!c || c.status !== 'active') throw svc.fail(409, 'apply_closed');
       Object.assign(out, { placementId: p.id, companyId: c.id, termId: p.termId, kind: p.kind, fromDate: p.fromDate, toDate: p.toDate });
-      out.role = svc.text(given.role, 160) || p.title.en;
+      out.role = svc.text(given.role, 160) || svc.text(languages.pick(p.title, languages.forUser(user, svc.settings), svc.settings), 160);
       out.mentor = svc.readContact(given.mentor, fields, 'mentor', { title: true });
     } else {
       const comp = given.company && typeof given.company === 'object' && !Array.isArray(given.company) ? given.company : null;
@@ -260,7 +262,8 @@ module.exports = function apply(svc) {
     const sv = await svc.namesOf(list.map((i) => i.supervisorId));
     const since = R.addDays(svc.today(), -400);
     const terms = (await db.listTerms()).filter((t) => !t.endsOn || t.endsOn >= since).map((t) => ({ id: t.id, name: t.name, startsOn: t.startsOn || null, endsOn: t.endsOn || null }));
-    return { items: list.map((i) => svc.ownView(i, { company: cs.get(i.companyId), supervisor: sv.get(i.supervisorId) || null })), total, terms, logs: svc.config().logs };
+    const heldTerms = [...new Set((await db.listInternships({ studentId: user.id, status: R.HOLDING, limit: 50 })).map((i) => i.termId))];
+    return { items: list.map((i) => svc.ownView(i, { company: cs.get(i.companyId), supervisor: sv.get(i.supervisorId) || null })), total, terms, heldTerms, logs: svc.config().logs };
   };
 
   svc.mine = async (user, id) => {

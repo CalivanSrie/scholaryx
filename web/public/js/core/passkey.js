@@ -27,7 +27,8 @@ function deviceLabel() {
     : /Mac OS X/.test(ua) ? 'Mac'
     : /Windows/.test(ua) ? 'Windows'
     : /Linux/.test(ua) ? 'Linux' : '';
-  const browser = /Edg\//.test(ua) ? 'Edge'
+  const browser = /\bScholaryxApp\//.test(ua) ? 'Scholaryx'
+    : /Edg\//.test(ua) ? 'Edge'
     : /SamsungBrowser/.test(ua) ? 'Samsung Internet'
     : /Firefox\//.test(ua) ? 'Firefox'
     : /Chrome\//.test(ua) ? 'Chrome'
@@ -59,12 +60,75 @@ export async function addPasskey(proof = {}) {
   });
 }
 
+const OFFER_MS = 4 * 60 * 1000;
+let offer = null;
+
+const signInOptions = async (background) => {
+  const { publicKey: o } = await api('/auth/passkey/options', { method: 'POST', body: {}, redirectOn401: false, background });
+  return { ...o, challenge: toBuffer(o.challenge) };
+};
+
+export function stopPasskeyOffer() {
+  if (!offer) return;
+  const mine = offer;
+  offer = null;
+  mine.abort();
+}
+
+const canOffer = async () => {
+  if (/^[\d.]+$|:/.test(globalThis.location ? location.hostname : '')) return false;
+  if (!passkeySupported() || typeof PublicKeyCredential.isConditionalMediationAvailable !== 'function') return false;
+  return PublicKeyCredential.isConditionalMediationAvailable().catch(() => false);
+};
+
+export async function offerPasskey({ onDone, onError, keepMs = OFFER_MS }) {
+  if (offer || !await canOffer()) return false;
+  const session = new AbortController();
+  offer = session;
+  while (offer === session) {
+    const round = new AbortController();
+    const stop = () => round.abort();
+    session.signal.addEventListener('abort', stop, { once: true });
+    let renewed = false;
+    let timer = 0;
+    let credential = null;
+    try {
+      const publicKey = await signInOptions(true);
+      if (offer !== session) return true;
+      timer = setTimeout(() => {
+        renewed = true;
+        round.abort();
+      }, keepMs);
+      credential = await navigator.credentials.get({ publicKey, mediation: 'conditional', signal: round.signal });
+    } catch {
+      if (renewed && offer === session) continue;
+      if (offer === session) offer = null;
+      return true;
+    } finally {
+      clearTimeout(timer);
+      session.signal.removeEventListener('abort', stop);
+    }
+    if (offer === session) offer = null;
+    if (!credential) return true;
+    try {
+      await verifySignIn(credential);
+      onDone();
+    } catch (err) {
+      onError(err);
+    }
+    return true;
+  }
+  return true;
+}
+
 /** Signs in with a passkey. The device asks for fingerprint, face or PIN. */
 export async function signInWithPasskey() {
-  const { publicKey: o } = await api('/auth/passkey/options', { method: 'POST', body: {}, redirectOn401: false });
-  const credential = await navigator.credentials.get({
-    publicKey: { ...o, challenge: toBuffer(o.challenge) },
-  });
+  stopPasskeyOffer();
+  const publicKey = await signInOptions(false);
+  return verifySignIn(await navigator.credentials.get({ publicKey }));
+}
+
+function verifySignIn(credential) {
   const r = credential.response;
   return api('/auth/passkey/verify', {
     method: 'POST',

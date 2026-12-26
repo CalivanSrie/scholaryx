@@ -58,12 +58,13 @@ function register(route, ctx) {
 
   route('GET', '/api/admin/org-units', async ({ user }) => {
     access.requireAny(user, ['admin.org', 'admin.users', 'admin.roles']);
+    const folder = ((settings.get().sitePages || {}).folder) || 'edu';
     return {
       units: tree().list.map(unitView),
       rootId: tree().rootId,
       kinds: KINDS,
       subtypes: FACULTY_SUBTYPES,
-      sites: sites().map((s) => ({ code: s.code, name: s.faculty })),
+      sites: sites().map((s) => ({ code: s.code, name: s.faculty, path: `/${folder}/${s.code}/` })),
       canEdit: access.can(user, 'admin.org'),
     };
   }, { feature: 'accounts' });

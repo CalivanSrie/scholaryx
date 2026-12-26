@@ -5,6 +5,7 @@ import { formatNumber } from '../core/format.js';
 import { errorText } from '../core/errors.js';
 import { addImportButton } from '../components/import-panel.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { cardTable } from '../components/table-cards.js';
 
 const PAGE = 50;
 const STATUSES = ['sent', 'reviewing', 'passed', 'waitlist', 'failed', 'confirmed', 'declined', 'enrolled', 'withdrawn'];
@@ -20,9 +21,9 @@ export const tab = Object.freeze({ id: 'review', feature: 'admissions', label: '
 const n = (v) => formatNumber(v);
 const score = (v) => (Number.isFinite(v) ? formatNumber(Math.round(v * 100) / 100) : '–');
 const when = (iso) => (iso ? formatDate(iso, { withTime: true }) : '–');
-const wordOf = (prefix, key) => (hasText(`${prefix}.${key}`) ? t(`${prefix}.${key}`) : key);
-const statusText = (s) => wordOf('admissions.review.status', s);
-const outcomeText = (s) => wordOf('admissions.review.outcome', s);
+const wordOf = (name, key) => (hasText(name) ? t(name) : key);
+export const statusText = (s) => wordOf(`admissions.review.status.${s}`, s);
+export const outcomeText = (s) => wordOf(`admissions.review.outcome.${s}`, s);
 const nameText = (name) => {
   if (!name) return '';
   if (typeof name === 'string') return name;
@@ -46,9 +47,9 @@ function field(label, input, hint = '') {
 
 function table(heads, rows, label) {
   return h('div', { class: 'table-scroll ar-scroll', tabindex: '0', role: 'region', 'aria-label': label },
-    h('table', { class: 'data-table ar-table' },
+    cardTable(h('table', { class: 'data-table ar-table' },
       h('thead', {}, h('tr', {}, heads.map((x) => h('th', { scope: 'col' }, x)))),
-      h('tbody', {}, rows)));
+      h('tbody', {}, rows))));
 }
 
 function pager(data, go) {
@@ -122,20 +123,20 @@ async function openApplication(holder, id, programmes, onChange) {
     const app = data.application;
     const progName = (pid) => {
       const p = programmes.find((x) => x.id === pid);
-      return p ? t('admissions.review.programmeOf', { n: n(programmes.indexOf(p) + 1) }) : pid;
+      return p ? (p.name && pick(p.name)) || t('admissions.review.programmeOf', { n: n(programmes.indexOf(p) + 1) }) : pid;
     };
     const close = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('admissions.review.close'));
     close.addEventListener('click', () => holder.replaceChildren());
     const files = data.files.length
       ? h('ul', { class: 'ar-files' }, data.files.map((f) => h('li', {},
         h('a', { class: 'link', href: `/api/admissions/applications/${encodeURIComponent(app.id)}/files/${encodeURIComponent(f.id)}`, download: '' },
-          t('admissions.review.fileLink', { key: f.docKey || '–', size: n(Math.ceil(f.size / 1024)) })))))
+          t('admissions.review.fileLink', { key: (f.name && pick(f.name)) || f.docKey || '–', size: n(Math.ceil(f.size / 1024)) })))))
       : h('p', { class: 'field__hint' }, t('admissions.review.noFiles'));
     const details = (app.applicant && app.applicant.details) || {};
     holder.replaceChildren(h('section', { class: 'ar-detail', 'aria-label': t('admissions.review.detailTitle', { number: app.number || '' }) },
       h('div', { class: 'ar-bar' }, h('h3', { class: 'ar-subtitle' }, t('admissions.review.detailTitle', { number: app.number || '' })), close),
       h('dl', { class: 'ar-facts' },
-        h('dt', {}, t('admissions.review.col.name')), h('dd', {}, nameText(details.name) || '–'),
+        h('dt', {}, t('admissions.review.col.name')), h('dd', {}, nameText(details.name || { th: details['name.th'], en: details['name.en'] }) || '–'),
         h('dt', {}, t('admissions.review.col.status')), h('dd', {}, statusText(app.status)),
         h('dt', {}, t('admissions.review.col.sent')), h('dd', {}, when(app.sentAt)),
         h('dt', {}, t('admissions.review.choices')), h('dd', {}, app.programmeIds.map(progName).join(' · ') || '–'),
@@ -167,7 +168,7 @@ function rankingPanel(roundId, office, say) {
     const parts = [h('h3', { class: 'ar-subtitle' }, t('admissions.review.rankTitle'))];
     const r = data.ranking;
     if (r) {
-      parts.push(h('p', {}, wordOf('admissions.review.ranking', r.status)));
+      parts.push(h('p', {}, wordOf(`admissions.review.ranking.${r.status}`, r.status)));
       if (r.caseId && r.status === 'pending') parts.push(h('p', {}, h('a', { class: 'link', href: `/inbox?open=${encodeURIComponent(r.caseId)}` }, t('admissions.review.caseLink'))));
     }
     if (data.missing) parts.push(h('p', { class: 'field__hint' }, reviewError({ code: data.missing })));
@@ -181,7 +182,7 @@ function rankingPanel(roundId, office, say) {
       parts.push(pager(data, load));
     }
     if (office && !data.missing && (!r || ['rejected', 'cancelled'].includes(r.status))) {
-      const send = h('button', { type: 'button', class: 'btn btn--primary btn--sm' }, t('admissions.review.rankSend'));
+      const send = h('button', { type: 'button', class: 'btn btn--primary btn--sm', disabled: Boolean(data.blocked) }, t('admissions.review.rankSend'));
       send.addEventListener('click', async () => {
         say('');
         send.setAttribute('aria-busy', 'true');
@@ -194,6 +195,7 @@ function rankingPanel(roundId, office, say) {
           send.removeAttribute('aria-busy');
         }
       });
+      if (data.blocked) parts.push(h('p', { class: 'field__hint' }, data.blocked === 'round_not_closed' && data.closesAt ? t('admissions.review.rankAfter', { when: when(data.closesAt) }) : reviewError({ code: data.blocked })));
       parts.push(h('p', { class: 'field__hint' }, t('admissions.review.rankHint')), h('div', { class: 'ar-bar' }, send));
     }
     box.hidden = false;

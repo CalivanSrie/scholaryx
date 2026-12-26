@@ -25,6 +25,13 @@ const holderOf = (holder) => {
 
 module.exports = function opsJson({ data, persist }) {
   const runs = new Map();
+  const steps = () => (Array.isArray(data.signInSteps) ? data.signInSteps : []);
+  const stepAt = (kind, key) => {
+    const k = nameOf(kind);
+    const id = keyOf(key);
+    return steps().find((r) => r.kind === k && r.key === id) || null;
+  };
+  const stepOf = (r) => ({ key: r.key, kind: r.kind, userId: r.userId, data: JSON.parse(JSON.stringify(r.data)), expiresAt: r.expiresAt });
 
   return {
     async claimJobRun(name, { holder, leaseMs, gapMs = 0, now = Date.now() } = {}) {
@@ -110,6 +117,61 @@ module.exports = function opsJson({ data, persist }) {
       const n = list.length - kept.length;
       if (n) {
         data.webSessions = kept;
+        await persist();
+      }
+      return n;
+    },
+
+    async saveSignInStep({ key, kind, userId, data: value = {}, expiresAt }, { now = Date.now() } = {}) {
+      const row = { key: keyOf(key), kind: nameOf(kind), userId: String(userId), data: JSON.parse(JSON.stringify(value)), taken: false, expiresAt: msOf(expiresAt) };
+      const t = msOf(now);
+      const kept = steps().filter((r) => r.expiresAt > t);
+      const free = !kept.some((r) => r.kind === row.kind && r.key === row.key);
+      data.signInSteps = free ? [...kept, row] : kept;
+      await persist();
+      return free;
+    },
+
+    async takeSignInStep(kind, key, { now = Date.now() } = {}) {
+      const t = msOf(now);
+      const r = stepAt(kind, key);
+      if (!r || r.taken || r.expiresAt <= t) return null;
+      r.taken = true;
+      await persist();
+      return stepOf(r);
+    },
+
+    async returnSignInStep(kind, key) {
+      const r = stepAt(kind, key);
+      if (!r || !r.taken) return false;
+      r.taken = false;
+      await persist();
+      return true;
+    },
+
+    async finishSignInStep(kind, key) {
+      const r = stepAt(kind, key);
+      if (!r || !r.taken) return false;
+      data.signInSteps = steps().filter((x) => x !== r);
+      await persist();
+      return true;
+    },
+
+    async listSignInSteps(kind, userId, { now = Date.now() } = {}) {
+      const k = nameOf(kind);
+      const t = msOf(now);
+      return steps().filter((r) => r.kind === k && r.userId === String(userId) && r.expiresAt > t)
+        .sort((a, b) => a.expiresAt - b.expiresAt || (a.key < b.key ? -1 : 1)).map(stepOf);
+    },
+
+    async endSignInSteps(kind, userId, { exceptKey = '', exceptData = null } = {}) {
+      const k = nameOf(kind);
+      const spared = (r) => r.key === String(exceptKey) || (exceptData && Object.entries(exceptData).every(([name, v]) => r.data[name] === v));
+      const list = steps();
+      const kept = list.filter((r) => r.kind !== k || r.userId !== String(userId) || spared(r));
+      const n = list.length - kept.length;
+      if (n) {
+        data.signInSteps = kept;
         await persist();
       }
       return n;

@@ -1,7 +1,7 @@
 import { boot, start } from '../core/boot.js';
 import { api } from '../core/api.js';
 import { $, h, icon } from '../core/dom.js';
-import { t } from '../core/i18n.js';
+import { t, pick } from '../core/i18n.js';
 import { formatDateTime } from '../core/format.js';
 import { toast } from '../core/toast.js';
 import { skeletons, emptyState, errorState } from '../components/states.js';
@@ -12,12 +12,14 @@ import { holdBanner } from '../components/hold-notice.js';
 import { createGrid } from './grade-entry-grid.js';
 import { openSetup } from './grade-entry-setup.js';
 import { distributionBars, letterOrder } from './grade-staff-chart.js';
-import { setUpChanges, openChangeRequest, showAppeal } from './grade-entry-changes.js';
-import { gradeError, keepSheetVersion, studentLabel, scaleList, termName, statusChip, sectionTitle, dateOrDash, returnedNote, notice, busy, openSheetDialog } from './grade-staff-common.js';
+import { setUpChanges, openChangeRequest, showAppeal, fixAccepted } from './grade-entry-changes.js';
+import { auditWords } from './grade-audit-words.js';
+import { gradeError, keepSheetVersion, studentLabel, scaleList, termName, statusChip, releaseBadge, sectionTitle, dateOrDash, returnedNote, notice, busy, openSheetDialog } from './grade-staff-common.js';
 
 const SAVE_DELAY = 1500;
+const RETRY_DELAYS = [3000, 10000, 30000];
 const SECTION_ID = /^sheet=([\w.:|-]{1,80})$/;
-const state = { terms: [], termId: '', sections: [], sheet: null, grid: null, timer: 0, saving: false, again: false, stopped: false, changes: null };
+const state = { terms: [], termId: '', sections: [], sheet: null, grid: null, timer: 0, saving: false, again: false, stopped: false, retries: 0, failed: false, changes: null };
 
 const routeOf = () => {
   let hash = location.hash.slice(1);
@@ -44,16 +46,45 @@ start(async () => {
       event.returnValue = '';
     }
   });
-  window.addEventListener('hashchange', show);
-  state.changes = setUpChanges($('#ge-view-changes'), { sections: () => state.sections });
+  window.addEventListener('online', tryAgain);
+  let from = routeOf();
+  window.addEventListener('hashchange', async () => {
+    const before = from;
+    if (!(await mayLeaveSheet())) {
+      history.replaceState(null, '', `#sheet=${encodeURIComponent(state.sheet.sheet.sectionId)}`);
+      from = routeOf();
+      return;
+    }
+    from = routeOf();
+    await show();
+    placeFocus(before);
+  });
+  state.changes = setUpChanges($('#ge-view-changes'));
   await loadTerms();
   await show();
   const appeal = new URLSearchParams(location.search).get('appeal');
   if (appeal) {
     location.hash = 'changes';
-    showAppeal(appeal);
+    showAppeal(appeal, () => state.changes.load());
+  }
+  const accepted = new URLSearchParams(location.search).get('fix');
+  if (accepted) {
+    location.hash = 'changes';
+    fixAccepted(accepted, () => state.changes.load());
   }
 });
+
+function placeFocus(before) {
+  const at = document.activeElement;
+  if (at && at !== document.body && !at.closest('[hidden]')) return;
+  const route = routeOf();
+  const title = route.view === 'sheet' ? $('#ge-view-sheet h2') : null;
+  const opened = route.view === 'sections' && before.view === 'sheet' ? [...document.querySelectorAll('#ge-list a')].find((a) => a.getAttribute('href') === `#sheet=${encodeURIComponent(before.id)}`) : null;
+  const next = title || opened || $('#ge-tabs [aria-selected="true"]');
+  if (!next) return;
+  if (title) title.tabIndex = -1;
+  next.focus();
+}
 
 async function loadTerms() {
   try {
@@ -80,18 +111,24 @@ async function flush() {
   }
 }
 
+async function mayLeaveSheet() {
+  if (!state.grid || !state.grid.dirtyCount()) return true;
+  await flush();
+  const count = state.grid ? state.grid.dirtyCount() : 0;
+  return !count || confirmBox(t('gradestaff.save.leave', { count }), { danger: true, title: t('gradestaff.save.leaveTitle'), confirmLabel: t('gradestaff.save.leaveGo'), cancelLabel: t('gradestaff.save.leaveStay') });
+}
+
 async function show() {
   const route = routeOf();
   document.querySelectorAll('#ge-tabs [role="tab"]').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.view === (route.view === 'sheet' ? 'sections' : route.view))));
   $('#ge-view-sections').hidden = route.view !== 'sections';
   $('#ge-view-changes').hidden = route.view !== 'changes';
   $('#ge-view-sheet').hidden = route.view !== 'sheet';
+  window.clearTimeout(state.timer);
+  state.grid = null;
   if (route.view === 'sections') {
-    if (state.grid && state.grid.dirtyCount()) await flush();
-    state.grid = null;
     await loadSections();
   } else if (route.view === 'changes') {
-    if (!state.sections.length) await fetchSections().catch(() => {});
     state.changes.load();
   } else {
     await loadSheet(route.id);
@@ -114,13 +151,23 @@ async function loadSections() {
     list.replaceChildren(errorState(loadSections, err));
     return;
   }
-  list.replaceChildren(...(data.items.length ? data.items.map(sectionRow) : [emptyState(t('gradestaff.sections.empty'))]));
+  const outside = data.outside || [];
+  list.replaceChildren(...data.items.map(sectionRow), ...outside.map(outsideRow), ...(data.items.length || outside.length ? [] : [emptyState(t('gradestaff.sections.empty'))]));
+}
+
+function outsideRow(item) {
+  return h('li', { class: 'job' },
+    h('div', { class: 'job__main' },
+      h('p', { class: 'job__title' }, sectionTitle(item)),
+      h('p', { class: 'job__who' }, t('gradestaff.sections.section', { no: item.section })),
+      notice(t('gradestaff.sections.outside', { unit: pick(item.unit) }))));
 }
 
 function sectionRow(item) {
   const open = h('a', { class: 'btn btn--outline btn--sm', href: `#sheet=${encodeURIComponent(item.sectionId)}` }, t('gradestaff.sections.open'));
   const badges = [
     statusChip(item.status),
+    releaseBadge(item),
     item.returned ? h('span', { class: 'case-badge case-badge--warn' }, t('gradestaff.sections.returned')) : null,
     item.due ? h('span', { class: 'case-badge' }, t('gradestaff.sections.due', { date: dateOrDash(item.due) })) : null,
   ].filter(Boolean);
@@ -136,7 +183,8 @@ function sectionRow(item) {
 async function loadSheet(id) {
   const box = $('#ge-view-sheet');
   box.replaceChildren(h('ul', { class: 'staff-list' }, skeletons(2)));
-  state.stopped = false;
+  window.clearTimeout(state.timer);
+  Object.assign(state, { stopped: false, retries: 0, failed: false });
   let data;
   try {
     data = await api(`/grades/sheets/${encodeURIComponent(id)}`);
@@ -183,7 +231,7 @@ function drawSheet(box, data) {
     backLink(),
     h('div', { class: 'ge-sheet-head' },
       h('div', {}, h('h2', { class: 'section-title' }, title), h('p', { class: 'job__who' }, [sheet.termId, t(`gradestaff.mode.${sheet.mode}`)].join(' · '))),
-      statusChip(sheet.status)),
+      h('div', { class: 'job__badges' }, statusChip(sheet.status), releaseBadge(sheet))),
     open ? returnedNote(sheet.returned) : null,
     open ? null : notice(t(`gradestaff.sheet.locked.${sheet.status}`)),
     sheet.showScores && open ? notice(t('gradestaff.sheet.showScoresOn')) : null,
@@ -208,9 +256,25 @@ const emptyBox = () => h('ul', { class: 'staff-list' }, emptyState(t('gradestaff
 function paintSave(textOverride = '') {
   const el = $('#ge-savestate');
   if (!el || !state.grid) return;
-  const dirty = state.grid.dirtyCount();
+  el.textContent = textOverride || saveWords();
+  el.classList.toggle('ge-savestate--warn', !state.saving && Boolean(state.stopped || state.retries || state.failed) && state.grid.dirtyCount() > 0);
+}
+
+function saveWords() {
+  const count = state.grid.dirtyCount();
   const blocked = state.grid.blockedCount();
-  el.textContent = textOverride || (state.saving ? t('gradestaff.save.saving') : blocked ? t('gradestaff.save.blocked', { count: blocked }) : dirty ? t('gradestaff.save.pending', { count: dirty }) : t('gradestaff.save.saved'));
+  if (state.saving) return t('gradestaff.save.saving');
+  if (count && state.stopped) return t('gradestaff.save.stopped', { count });
+  if (count && state.retries) return t('gradestaff.save.retrying', { count });
+  if (blocked) return t('gradestaff.save.blocked', { count: blocked });
+  if (count && (state.failed || !state.grid.sendableCount())) return t('gradestaff.save.notSaved', { count });
+  return count ? t('gradestaff.save.pending', { count }) : t('gradestaff.save.saved');
+}
+
+const passing = (err) => err.status === 0 || err.status === 429 || err.status >= 500;
+
+function tryAgain() {
+  if (state.retries && state.grid && !state.saving) saveNow();
 }
 
 function scheduleSave() {
@@ -238,6 +302,7 @@ async function saveNow() {
     return true;
   }
   let ok = true;
+  let wait = 0;
   state.saving = true;
   paintSave();
   try {
@@ -246,7 +311,9 @@ async function saveNow() {
       body: { sheetVersion: state.sheet.sheet.version, items: items.slice(0, 200) },
     });
     keepSheetVersion(state.sheet.sheet, out);
-    const conflicts = grid.applyResults(out.results, sent);
+    const conflicts = grid.applyResults(out.results, sent, items);
+    state.retries = 0;
+    state.failed = false;
     banner(conflicts ? t('gradestaff.save.conflicts', { count: conflicts }) : '');
   } catch (err) {
     ok = false;
@@ -256,14 +323,20 @@ async function saveNow() {
       reload.addEventListener('click', () => loadSheet(state.sheet.sheet.sectionId));
       banner(gradeError(err), reload);
     } else {
-      toast(gradeError(err), { tone: 'error' });
+      if (!state.retries) toast(gradeError(err), { tone: 'error' });
       window.clearTimeout(state.timer);
+      state.failed = true;
+      state.retries = passing(err) ? state.retries + 1 : 0;
+      wait = state.retries ? Math.max(RETRY_DELAYS[Math.min(state.retries, RETRY_DELAYS.length) - 1], (Number(err.retryAfter) || 0) * 1000) : 0;
     }
   } finally {
     state.saving = false;
     paintSave();
     if (state.afterChange) state.afterChange();
-    if (state.again && !state.stopped) {
+    if (wait) {
+      state.again = false;
+      state.timer = window.setTimeout(tryAgain, wait);
+    } else if (state.again && !state.stopped) {
       state.again = false;
       state.timer = window.setTimeout(saveNow, 200);
     } else if (ok && !state.stopped && grid.sendableCount() > 0) {
@@ -273,12 +346,18 @@ async function saveNow() {
   return ok;
 }
 
+async function allSaved() {
+  await flush();
+  if (!state.grid || !state.grid.dirtyCount()) return !state.stopped;
+  toast(saveWords(), { tone: 'error' });
+  if (!state.stopped && state.grid.blockedCount()) state.grid.focusProblem();
+  return false;
+}
+
 async function saveClick(el) {
   busy(el, true);
   try {
-    await flush();
-    if (state.grid.blockedCount()) toast(t('gradestaff.save.blocked', { count: state.grid.blockedCount() }), { tone: 'error' });
-    else if (!state.stopped) toast(t('gradestaff.save.saved'));
+    if (await allSaved()) toast(t('gradestaff.save.saved'));
   } finally {
     busy(el, false);
   }
@@ -292,6 +371,10 @@ function fillProposed() {
 async function setUp(data, grid) {
   await flush();
   if (state.stopped) return;
+  if (state.grid.sendableCount()) {
+    toast(saveWords(), { tone: 'error' });
+    return;
+  }
   openSetup({ sheet: state.sheet.sheet, scale: data.scale, grid, done: () => loadSheet(state.sheet.sheet.sectionId) });
 }
 
@@ -316,12 +399,7 @@ async function reviewSubmit(fresh, grid) {
 async function submit(el) {
   busy(el, true);
   try {
-    await flush();
-    if (state.stopped) return;
-    if (state.grid.blockedCount()) {
-      toast(t('gradestaff.save.blocked', { count: state.grid.blockedCount() }), { tone: 'error' });
-      return;
-    }
+    if (!(await allSaved())) return;
     const id = state.sheet.sheet.sectionId;
     const fresh = await api(`/grades/sheets/${encodeURIComponent(id)}`);
     const freshGrid = createGrid({ sheet: fresh.sheet, entries: fresh.entries, scale: fresh.scale });
@@ -384,10 +462,13 @@ function historyBlock(sectionId) {
     try {
       const out = await api(`/grades/audit?sectionId=${encodeURIComponent(sectionId)}&limit=100`);
       body.replaceChildren(out.items.length
-        ? h('ul', { class: 'gs-history' }, out.items.map((x) => h('li', {},
-          h('time', { datetime: x.at }, formatDateTime(x.at)),
-          h('span', {}, [x.by && x.by.name, studentLabel(x.student), t(`gradestaff.audit.${x.what}`), `${x.from == null ? '' : x.from} → ${x.to == null ? '' : x.to}`].filter(Boolean).join(' · ')),
-          x.reason ? h('span', { class: 'case-history__note' }, x.reason) : null)))
+        ? h('ul', { class: 'gs-history' }, out.items.map((x) => {
+          const w = auditWords(x);
+          return h('li', {},
+            h('time', { datetime: x.at }, formatDateTime(x.at)),
+            h('span', {}, [w.by, studentLabel(x.student), w.what, `${w.from} → ${w.to}`].filter(Boolean).join(' · ')),
+            w.reason ? h('span', { class: 'case-history__note' }, w.reason) : null);
+        }))
         : h('p', { class: 'job__who' }, t('gradestaff.audit.empty')));
     } catch (err) {
       loaded = false;

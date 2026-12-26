@@ -17,6 +17,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { facultyKey, uniqueFaculties, compareByName } = require('../ordering');
+const { userExpectation } = require('../user-expectation');
+const { sectionUse } = require('./section-use-postgres');
 const { freshRightIds, nextRightIds, keepConfirmed } = require('../grant-marks');
 const L = require('../../lib/academics/legacy');
 
@@ -70,6 +72,10 @@ module.exports = async function createPostgresAdapter(options) {
     }
   }
   const one = async (text, params) => (await rows(text, params))[0] || null;
+  async function dropSections(q, ids) {
+    for (const table of ['scx_section_links', 'scx_attendance_plans']) await q(`DELETE FROM ${table} WHERE section_id = ANY($1::text[])`, [ids]);
+    await q('DELETE FROM scx_sections WHERE id = ANY($1::text[])', [ids]);
+  }
   // Which unique value an INSERT or UPDATE of an account collided with (the index names in schema.postgres.sql).
   const conflictField = (err) => {
     const name = String(err.constraint || '');
@@ -586,7 +592,7 @@ module.exports = async function createPostgresAdapter(options) {
 
     // ----- Class timetable (server/lib/timetable.js) -----
 
-    async replaceTimetableTerm(term, { courses, sections }) {
+    async replaceTimetableTerm(term, { courses, sections }, { confirmed = null } = {}) {
       const termId = L.termIdOf(term);
       const now = new Date().toISOString();
       const unique = [...new Map(courses.map((c) => [c.code, c])).values()];
@@ -607,7 +613,14 @@ module.exports = async function createPostgresAdapter(options) {
           const id = L.sectionIdOf(termId, s.courseCode, s.section);
           return [id, { id, courseCode: s.courseCode, section: s.section, teacherIds: s.teacherIds || [], schedule: s.schedule || [] }];
         })).values()];
-        await q('DELETE FROM scx_sections WHERE term_id = $1 AND NOT (id = ANY($2::text[]))', [termId, given.map((s) => s.id)]);
+        const gone = (await q('SELECT id FROM scx_sections WHERE term_id = $1 AND NOT (id = ANY($2::text[])) FOR UPDATE', [termId, given.map((s) => s.id)])).map((r) => r.id);
+        if (confirmed) {
+          const seen = new Set([...confirmed.sections, ...confirmed.enrollments]);
+          const lost = (await q('SELECT user_id, section_id FROM scx_enrollments WHERE section_id = ANY($1::text[]) FOR UPDATE', [gone])).map((r) => `${r.user_id}\n${r.section_id}`);
+          if ([...gone, ...lost].some((k) => !seen.has(k))) throw new ConflictError('changed');
+          if ((await sectionUse(q, gone)).some((x) => Object.keys(x.uses).some((k) => k !== 'students'))) throw new ConflictError('in_use');
+        }
+        await dropSections(q, gone);
         await q(`INSERT INTO scx_sections (id, term_id, course_code, section, teacher_ids, seats, schedule, unit_id)
                  SELECT x.id, $1, x."courseCode", x.section, x."teacherIds", NULL, x.schedule, c.unit_id
                  FROM jsonb_to_recordset($2::jsonb) AS x(id text, "courseCode" text, section text, "teacherIds" jsonb, schedule jsonb)
@@ -618,7 +631,7 @@ module.exports = async function createPostgresAdapter(options) {
       });
     },
 
-    async replaceEnrollments(term, enrollments) {
+    async replaceEnrollments(term, enrollments, { confirmed = null } = {}) {
       const termId = L.termIdOf(term);
       const list = [...new Map(enrollments.map((e) => {
         const sectionId = L.normalizeSectionId(e.sectionId);
@@ -626,9 +639,16 @@ module.exports = async function createPostgresAdapter(options) {
       })).values()];
       await inTransaction(async (q) => {
         if (!(await q('SELECT 1 FROM scx_terms WHERE id = $1', [termId])).length) throw new Error(`no timetable for term ${term}`);
-        await q(`DELETE FROM scx_enrollments WHERE term_id = $1 AND status IN ('enrolled', 'audit') AND (user_id, section_id) NOT IN (
-                   SELECT x."userId", x."sectionId" FROM jsonb_to_recordset($2::jsonb) AS x("userId" text, "sectionId" text))`,
+        const lost = await q(`DELETE FROM scx_enrollments WHERE term_id = $1 AND status IN ('enrolled', 'audit') AND (user_id, section_id) NOT IN (
+                   SELECT x."userId", x."sectionId" FROM jsonb_to_recordset($2::jsonb) AS x("userId" text, "sectionId" text)) RETURNING user_id, section_id`,
         [termId, JSON.stringify(list)]);
+        if (confirmed) {
+          const seen = new Set(confirmed);
+          const changed = await q(`SELECT user_id, section_id FROM scx_enrollments WHERE term_id = $1 AND status NOT IN ('enrolled', 'audit') AND (user_id, section_id) IN (
+                   SELECT x."userId", x."sectionId" FROM jsonb_to_recordset($2::jsonb) AS x("userId" text, "sectionId" text)) FOR UPDATE`,
+          [termId, JSON.stringify(list)]);
+          if ([...lost, ...changed].some((r) => !seen.has(`${r.user_id}\n${r.section_id}`))) throw new ConflictError('changed');
+        }
         await q(`INSERT INTO scx_enrollments (section_id, user_id, term_id, status, source, changed_at, changed_by)
                  SELECT x."sectionId", x."userId", $1, 'enrolled', 'import', now(), ''
                  FROM jsonb_to_recordset($2::jsonb) AS x("userId" text, "sectionId" text)
@@ -823,8 +843,16 @@ module.exports = async function createPostgresAdapter(options) {
       [s.id, s.termId, s.courseCode, s.section, JSON.stringify(s.teacherIds || []), Number.isInteger(s.seats) ? s.seats : null, JSON.stringify(s.schedule || []), s.unitId || null]));
     },
 
-    async deleteSection(id) {
-      return (await rows('DELETE FROM scx_sections WHERE id = $1 RETURNING id', [id])).length > 0;
+    async deleteSection(id, { unused = false } = {}) {
+      let gone = false;
+      await inTransaction(async (q) => {
+        if (!(await q('SELECT 1 FROM scx_sections WHERE id = $1 FOR UPDATE', [id])).length) return;
+        const [used] = unused ? await sectionUse(q, [id]) : [];
+        if (used) throw Object.assign(new ConflictError('in_use'), { uses: used.uses });
+        await dropSections(q, [id]);
+        gone = true;
+      });
+      return gone;
     },
 
     async listSectionEnrollments({ sectionId, userId, termId, status } = {}) {
@@ -836,35 +864,47 @@ module.exports = async function createPostgresAdapter(options) {
       [sectionId || null, userId || null, termId || null, statuses])).map(toEnrollment);
     },
 
-    async setEnrollment(e, { seats = false } = {}) {
+    async setEnrollment(e, { seats = false, from = null, waitlistMax = null } = {}) {
       const status = e.status || 'enrolled';
+      const counted = seats && (status === 'enrolled' || status === 'audit');
+      const capped = Number.isInteger(waitlistMax);
       const write = (q) => q(`INSERT INTO scx_enrollments (section_id, user_id, term_id, status, source, changed_at, changed_by)
         SELECT s.id, $2, s.term_id, $3, $4, coalesce($5::timestamptz, now()), $6 FROM scx_sections s WHERE s.id = $1
         ON CONFLICT (section_id, user_id) DO UPDATE SET status = EXCLUDED.status, source = EXCLUDED.source,
           changed_at = EXCLUDED.changed_at, changed_by = EXCLUDED.changed_by
+          WHERE $7::text[] IS NULL OR scx_enrollments.status = ANY($7::text[])
         RETURNING *`,
-      [e.sectionId, e.userId, status, e.source || 'staff', e.at || null, e.by || '']).then((list) => list[0] || null);
+      [e.sectionId, e.userId, status, e.source || 'staff', e.at || null, e.by || '', from]).then((list) => list[0] || null);
       let r = null;
-      if (seats && (status === 'enrolled' || status === 'audit')) {
+      if (counted || from || capped) {
         await inTransaction(async (q) => {
           const [s] = await q('SELECT id, seats FROM scx_sections WHERE id = $1 FOR UPDATE', [e.sectionId]);
           if (!s) return;
-          if (s.seats !== null && s.seats !== undefined) {
+          if (counted && s.seats !== null && s.seats !== undefined) {
             const [n] = await q(`SELECT
               (SELECT count(*)::int FROM scx_enrollments WHERE section_id = $1 AND user_id <> $2 AND status IN ('enrolled', 'audit')) +
               (SELECT count(*)::int FROM scx_seat_holds WHERE section_id = $1 AND user_id <> $2) AS taken,
               EXISTS (SELECT 1 FROM scx_enrollments WHERE section_id = $1 AND user_id = $2 AND status IN ('enrolled', 'audit')) AS mine`, [e.sectionId, e.userId]);
             if (!n.mine && Number(n.taken) >= Number(s.seats)) throw new ConflictError('seats');
           }
+          if (from) {
+            const [mine] = await q('SELECT status FROM scx_enrollments WHERE section_id = $1 AND user_id = $2 FOR UPDATE', [e.sectionId, e.userId]);
+            if (!from.includes(mine ? mine.status : null)) throw new ConflictError('status');
+          }
+          if (capped) {
+            const [n] = await q("SELECT count(*)::int AS n FROM scx_enrollments WHERE section_id = $1 AND user_id <> $2 AND status = 'waitlisted'", [e.sectionId, e.userId]);
+            if (Number(n.n) >= waitlistMax) throw new ConflictError('waitlist_full');
+          }
           r = await write(q);
+          if (!r) throw new ConflictError('status');
         });
       } else r = await write(rows);
       if (!r) throw new ConflictError('section');
       return toEnrollment(r);
     },
 
-    async removeEnrollment(sectionId, userId) {
-      return (await rows('DELETE FROM scx_enrollments WHERE section_id = $1 AND user_id = $2 RETURNING section_id', [sectionId, userId])).length > 0;
+    async removeEnrollment(sectionId, userId, { status = null } = {}) {
+      return (await rows('DELETE FROM scx_enrollments WHERE section_id = $1 AND user_id = $2 AND ($3::text IS NULL OR status = $3) RETURNING section_id', [sectionId, userId, status])).length > 0;
     },
 
     async countRequestsByStatus({ faculties, orgUnits } = {}) {
@@ -926,7 +966,7 @@ module.exports = async function createPostgresAdapter(options) {
         .map((r) => ({ id: r.id, name: r.name, faculty: r.faculty || '', orgUnitId: r.org_unit_id || null }));
     },
 
-    async updateUser(id, patch) {
+    async updateUser(id, patch, { expect = null } = {}) {
       const columns = {
         name: 'name', email: 'email', faculty: 'faculty', facultyEn: 'faculty_en', role: 'role', active: 'active',
         staffFaculties: 'staff_faculties', passwordHash: 'password_hash', mustChangePassword: 'must_change_password',
@@ -944,11 +984,16 @@ module.exports = async function createPostgresAdapter(options) {
       const newRoles = Array.isArray(patch.roles) ? patch.roles : null;
       const marks = patch.confirmed !== undefined || Boolean(newRoles);
       if (!sets.length && !marks) return this.findUserById(id);
+      const only = userExpectation(expect);
+      const where = ['id = $1'];
+      const whereParams = sets.length ? params : [id];
+      if ('twoFactor' in only) where.push(`NULLIF(two_factor, 'null'::jsonb) IS NOT DISTINCT FROM $${whereParams.push(only.twoFactor ? JSON.stringify(only.twoFactor) : null)}::jsonb`);
+      if ('passwordHash' in only) where.push(`COALESCE(password_hash, '') = $${whereParams.push(only.passwordHash || '')}`);
       try {
         let found = true;
         await inTransaction(async (q) => {
-          if (sets.length) found = (await q(`UPDATE scx_users SET ${sets.join(', ')} WHERE id = $1 RETURNING id`, params)).length > 0;
-          else found = (await q('SELECT id FROM scx_users WHERE id = $1 FOR UPDATE', [id])).length > 0;
+          if (sets.length) found = (await q(`UPDATE scx_users SET ${sets.join(', ')} WHERE ${where.join(' AND ')} RETURNING id`, whereParams)).length > 0;
+          else found = (await q(`SELECT id FROM scx_users WHERE ${where.join(' AND ')} FOR UPDATE`, whereParams)).length > 0;
           if (found && newRoles) await writeUserRoles(q, id, newRoles);
           if (!found || !marks) return;
           const [row] = await q('SELECT confirmed FROM scx_users WHERE id = $1 FOR UPDATE', [id]);
@@ -1738,6 +1783,7 @@ module.exports = async function createPostgresAdapter(options) {
       return toVaultCheck(await one('SELECT * FROM scx_vault_checks WHERE name = $1', [name]));
     },
 
+    ...require('./section-use-postgres')({ rows }),
     ...require('./grades-postgres')({ rows, one, inTransaction, ConflictError }),
     ...require('./registration-postgres')({ rows, one, inTransaction, ConflictError }),
     ...require('./exams-postgres')({ rows, one, inTransaction, ConflictError }),
@@ -1774,5 +1820,6 @@ module.exports = async function createPostgresAdapter(options) {
     ...require('./integrations-postgres')({ rows, one, ConflictError }),
     ...require('./admission-enrolments-postgres')({ rows, one, inTransaction, ConflictError }),
     ...require('./ops-postgres')({ rows, one, inTransaction }),
+    ...require('./attempts-postgres')({ rows, one }),
   };
 };

@@ -33,7 +33,9 @@ async function unitChecks({ check, root }) {
     for (const good of ['https://a.example', 'http://a.example/x', '/news']) assert.equal(isLinkAllowed(good), true, good);
     const blocks = normalizeBlocks([{ type: 'html', html: '<script>x</script>' }, { type: 'text', title: '<b>T</b>', body: '<img src=x onerror=1>' }, { type: 'contact', website: 'javascript:x' }]);
     assert.deepEqual(blocks.map((b) => b.type), ['text', 'contact'], 'only the ready-made block types');
-    assert.doesNotMatch(JSON.stringify(blocks), /[<>]|javascript:/);
+    assert.doesNotMatch(JSON.stringify(blocks), /<script|javascript:/);
+    const { esc } = require('../../server/lib/landing-page').parts;
+    assert.deepEqual([esc(blocks[0].title.en), esc(blocks[0].body.en[0])], ['&lt;b&gt;T&lt;/b&gt;', '&lt;img src=x onerror=1&gt;'], 'typed brackets are words, shown escaped');
   });
 
   await check('admin limits (A): brand colours are plain hex values from the server file that read on white', async () => {

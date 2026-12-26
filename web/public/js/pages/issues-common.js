@@ -3,23 +3,19 @@ import { h, icon } from '../core/dom.js';
 import { t, hasText, pick } from '../core/i18n.js';
 import { formatDateTime } from '../core/format.js';
 import { errorText } from '../core/errors.js';
+import { tellRefusal } from '../core/page-message.js';
 import { say } from './office-tabs.js';
 
 export const P = 'iss';
 export const enc = encodeURIComponent;
 export const OPEN = ['new', 'assigned', 'in_progress', 'waiting'];
 
-const UPLOAD_ERRORS = {
-  file_type_not_allowed: 'files.badType', file_name_unsafe: 'files.nameUnsafe', file_unsafe: 'files.unsafe', file_broken: 'files.broken', image_too_large: 'files.imageTooLarge',
-  image_unreadable: 'files.imageUnreadable', empty_file: 'files.empty',
-};
-
 export function issError(err) {
-  if (err && UPLOAD_ERRORS[err.code]) return t(UPLOAD_ERRORS[err.code]);
   return err && err.code && hasText(`issues.error.${err.code}`) ? t(`issues.error.${err.code}`) : errorText(err);
 }
 
-export const fail = (err) => say(P, issError(err));
+export const fail = (err) => say(P, issError(err), { bad: true });
+export const refuse = (inputs, err) => tellRefusal(document.getElementById(`${P}-message`), { inputs, err, text: issError });
 
 export function btn(label, onClick, kind = 'btn--outline') {
   const b = h('button', { type: 'button', class: `btn ${kind} btn--sm` }, label);

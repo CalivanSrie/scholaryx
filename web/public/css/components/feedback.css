@@ -87,3 +87,41 @@ html:not([data-page-ready]) .staff-list:empty::before {
   .toast:not(:last-child) { display: none; }
   .toast__text { max-height: calc(38dvh - .5rem); overflow-y: auto; }
 }
+
+.page-loading {
+  position: fixed;
+  top: 42vh;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: .625rem 1.125rem;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-pill);
+  background: var(--c-surface);
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+  box-shadow: var(--shadow-2);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.page-loading__dot {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border: .1875rem solid var(--c-line);
+  border-top-color: var(--c-primary);
+  border-radius: 50%;
+  animation: page-loading 1s linear infinite;
+}
+@keyframes page-loading { to { transform: rotate(1turn); } }
+.page-problem { margin-block: 1rem; }
+@media (max-width: 959.98px) and (max-height: 18em) {
+  .page-loading { position: absolute; top: .25rem; padding-block: .25rem; }
+}
+@media (min-width: 960px) {
+  .page-loading { left: calc(50% + max(var(--sidebar-w), 13.33vw) / 2); max-width: 50vw; }
+}

@@ -183,7 +183,7 @@ async function grantConfirmHttpChecks({ check, root }) {
 
     await check('grant confirm http: a delegate who holds nothing cannot confirm for a holder', async () => {
       const ends = new Date(Date.now() + 864e5).toISOString();
-      need(await request('gc-keeper', 'POST', '/api/me/delegations', proved('gc-keeper', { to: 'gc-admin2', endsAt: ends })), 201);
+      assert.equal(need(await request('gc-keeper', 'POST', '/api/me/delegations', proved('gc-keeper', { to: 'gc-admin2', endsAt: ends })), 400).fields.to, 'no_shared_duty');
       assert.notEqual((await decide('gc-admin2', waiting[0].id, 'approve')).status, 200);
     });
 

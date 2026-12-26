@@ -20,9 +20,12 @@ ChildProcess.prototype.kill = function kill(signal) {
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const { testPort, waitForServer } = require('./lib/ports');
+const { testPort, waitForServer, dropClosedConnections } = require('./lib/ports');
 const { useSampleConfig } = require('./lib/fixtures');
+const { useRunTemp } = require('./lib/run-temp');
+const { checksIfThere } = require('./lib/show-site');
 
+useRunTemp();
 const root = path.resolve(__dirname, '..');
 let port = 0;
 let base = '';
@@ -51,6 +54,7 @@ async function call(method, url, { body, headers = {}, raw = false, at = base, p
     if (seen.data && seen.data.request) body = { ...body, version: seen.data.request.version };
   }
   const jar = [cookie, ssoCookie].filter(Boolean).join('; ');
+  await dropClosedConnections();
   const res = await fetch(at + url, {
     method,
     redirect: 'manual',
@@ -100,58 +104,7 @@ async function check(name, fn) {
 // ---------- Passkeys: a software "device" that signs exactly like a real one ----------
 
 const crypto = require('node:crypto');
-
-function cbor(v) {
-  const head = (major, n) => {
-    if (n < 24) return Buffer.from([(major << 5) | n]);
-    if (n < 256) return Buffer.from([(major << 5) | 24, n]);
-    const b = Buffer.alloc(3);
-    b[0] = (major << 5) | 25;
-    b.writeUInt16BE(n, 1);
-    return b;
-  };
-  if (typeof v === 'number') return v >= 0 ? head(0, v) : head(1, -1 - v);
-  if (Buffer.isBuffer(v)) return Buffer.concat([head(2, v.length), v]);
-  if (typeof v === 'string') { const b = Buffer.from(v); return Buffer.concat([head(3, b.length), b]); }
-  if (v instanceof Map) return Buffer.concat([head(5, v.size), ...[...v].flatMap(([k, x]) => [cbor(k), cbor(x)])]);
-  throw new Error('cbor: unsupported value');
-}
-
-function softDevice(rpId, origin) {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const jwk = publicKey.export({ format: 'jwk' });
-  const credId = crypto.randomBytes(32);
-  const sha = (d) => crypto.createHash('sha256').update(d).digest();
-  const b64 = (b) => Buffer.from(b).toString('base64url');
-  let counter = 0;
-  const clientData = (type, challenge, o = origin) => Buffer.from(JSON.stringify({ type, challenge, origin: o, crossOrigin: false }));
-  return {
-    id: b64(credId),
-    register(challenge, { flags = 0x45, o } = {}) {
-      const cose = cbor(new Map([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x, 'base64url')], [-3, Buffer.from(jwk.y, 'base64url')]]));
-      const idLen = Buffer.alloc(2);
-      idLen.writeUInt16BE(credId.length);
-      const authData = Buffer.concat([sha(rpId), Buffer.from([flags]), Buffer.alloc(4), Buffer.alloc(16), idLen, credId, cose]);
-      return {
-        id: b64(credId),
-        clientDataJSON: b64(clientData('webauthn.create', challenge, o)),
-        attestationObject: b64(cbor(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', authData]]))),
-        transports: ['internal'],
-        label: 'Test device',
-      };
-    },
-    signIn(challenge, { flags = 0x05, keepCounter = false, tamper = false } = {}) {
-      if (!keepCounter) counter += 1;
-      const count = Buffer.alloc(4);
-      count.writeUInt32BE(counter);
-      const authData = Buffer.concat([sha(rpId), Buffer.from([flags]), count]);
-      const cd = clientData('webauthn.get', challenge);
-      let signature = crypto.sign('sha256', Buffer.concat([authData, sha(cd)]), privateKey);
-      if (tamper) signature = Buffer.from(signature.map((x, i) => (i === 10 ? x ^ 1 : x)));
-      return { id: b64(credId), clientDataJSON: b64(cd), authenticatorData: b64(authData), signature: b64(signature), userHandle: null };
-    },
-  };
-}
+const { softDevice } = require('./lib/soft-device');
 
 async function passkeyChecks() {
   const at = `http://localhost:${port}`;
@@ -462,7 +415,7 @@ async function adminAndSsoChecks() {
     });
     await check('admin: the back office is at /console, /admin is gone, and robots.txt and the sitemap name neither', async () => {
       cookie = '';
-      assert.equal((await call('GET', '/console', { headers: { Accept: 'text/html' } })).headers.get('location'), '/login');
+      assert.equal((await call('GET', '/console', { headers: { Accept: 'text/html' } })).headers.get('location'), '/login?next=%2Fconsole', 'sign-in leads back to the page that was asked for');
       assert.equal((await call('GET', '/admin', { headers: { Accept: 'text/html' } })).status, 404);
       for (const file of ['/robots.txt', '/sitemap.xml']) {
         const r = await call('GET', file);
@@ -708,7 +661,7 @@ const testFiles = require('./lib/test-files');
 const { fileSafetyChecks } = require('./checks/file-safety');
 const { rateLimitChecks } = require('./checks/rate-limits');
 const { opsScriptChecks } = require('./checks/ops-scripts');
-const { deployBundleChecks } = require('./checks/deploy-bundle');
+const deployBundleChecks = checksIfThere('deploy-bundle', 'deployBundleChecks');
 const { roleChecks } = require('./checks/roles');
 const { rbacUnitChecks, rbacHttpChecks } = require('./checks/rbac');
 const { signatureChecks } = require('./checks/signatures');
@@ -745,6 +698,9 @@ const { geoChecks } = require('./checks/geo');
 const { secretsSafetyChecks } = require('./checks/secrets-safety');
 const { appChecks } = require('./checks/app');
 const { appOnlyChecks } = require('./checks/app-only');
+const { appFilesChecks } = require('./checks/app-files');
+const { earlySubmitChecks } = require('./checks/early-submit');
+const { appPasskeyChecks } = require('./checks/app-passkey');
 const { adminPageChecks } = require('./checks/admin-pages');
 const { serverCoreChecks } = require('./checks/server-core');
 const { apiFuzzChecks } = require('./checks/api-fuzz');
@@ -759,7 +715,12 @@ const { adminLimitChecks } = require('./checks/admin-limits');
 const { siteModeChecks } = require('./checks/site-mode');
 const { demoAdminLockChecks } = require('./checks/demo-admin-lock');
 const { demoTwoFactorChecks } = require('./checks/demo-two-factor');
+const { demoTextChecks } = require('./checks/demo-text');
 const { demoPublicFixChecks } = require('./checks/demo-public-fixes');
+const { demoRichChecks } = require('./checks/demo-rich');
+const { demoWeeklyChecks } = require('./checks/demo-weekly');
+const demoInsideChecks = checksIfThere('demo-inside', 'demoInsideChecks');
+const { demoApprovalChecks } = require('./checks/demo-approvals');
 const { guardPlusChecks } = require('./checks/guard-plus');
 const { accountGuardChecks } = require('./checks/account-guard');
 const { accountGuardFixChecks } = require('./checks/account-guard-fixes');
@@ -883,6 +844,25 @@ const { admissionsApplyUnitChecks, admissionsApplyHttpChecks, admissionsApplyAda
 const { admissionsReviewUnitChecks, admissionsReviewJsonChecks, admissionsReviewPostgresChecks, admissionsReviewChecks, admissionsReviewHttpChecks, admissionsReviewI18nChecks } = require('./checks/admissions-review');
 const { admissionsEnrolChecks, admissionsEnrolAdapterChecks, admissionsEnrolHttpChecks, admissionsSeatJoinChecks, admissionsOfficeMenuChecks, admissionsFlowHttpChecks } = require('./checks/admissions-enrol');
 const { backupsRestoreTestChecks } = require('./checks/backups-restore-test');
+const { backupsSealedChecks } = require('./checks/backups-sealed');
+const { fileCheckThreadChecks } = require('./checks/file-check-threads');
+const { virusScanChecks } = require('./checks/virus-scan');
+const { rotateAdmissionsChecks } = require('./checks/rotate-admissions');
+const { rotateSigningChecks } = require('./checks/rotate-signing');
+const { testServerChecks } = require('./checks/test-servers');
+const { multiProcessChecks } = require('./checks/multi-process');
+const { multiProcessAttemptChecks } = require('./checks/multi-process-attempts');
+const { multiProcessStepChecks } = require('./checks/multi-process-steps');
+const { multiProcessStateChecks } = require('./checks/multi-process-state');
+const { standardVectorChecks } = require('./checks/standard-vectors');
+const { harden1FixChecks } = require('./checks/harden1-fixes');
+const { harden1LowChecks } = require('./checks/harden1-low');
+const { harden1PickedChecks } = require('./checks/harden1-picked');
+const { harden2SmallChecks } = require('./checks/harden2-small');
+const { harden2RegistrationChecks } = require('./checks/harden2-registration');
+const { harden2FlowChecks } = require('./checks/harden2-flow');
+const { harden2FileChecks } = require('./checks/harden2-files');
+const { next1RaceChecks } = require('./checks/next1-races');
 const { feesChecks } = require('./checks/fees');
 const { feesMoneyChecks } = require('./checks/fees-money');
 const { feesReviewChecks } = require('./checks/fees-review');
@@ -900,7 +880,12 @@ const { serverFollowupChecks } = require('./checks/server-followup');
 const e2eRoles = require('./checks/e2e-roles');
 const { a11yChecks, a11yContrastChecks } = require('./checks/a11y');
 const { viewportCssChecks } = require('./checks/viewports');
+const { uiPolishChecks } = require('./checks/ui-polish');
+const { uiPolishAChecks } = require('./checks/ui-polish-a');
+const { uiPolishBChecks } = require('./checks/ui-polish-b');
+const { uiPolishCChecks } = require('./checks/ui-polish-c');
 const { frontendBugHuntChecks } = require('./checks/frontend-x');
+const { narrowPagesChecks } = require('./checks/narrow-pages');
 const { uxSharedChecks } = require('./checks/ux-shared');
 const { uiFixes1218Checks } = require('./checks/ui-fixes-1218');
 const { uxStudentChecks } = require('./checks/ux-student');
@@ -949,8 +934,29 @@ const { pub1EntryChecks } = require('./checks/pub1-entry');
 const { pub2FixChecks } = require('./checks/pub2-fixes');
 const { pub3FixChecks } = require('./checks/pub3-fixes');
 const { pub3GuidesChecks } = require('./checks/pub3-guides');
+const { facultyLookChecks } = require('./checks/faculty-look');
+const { siteFrontChecks } = require('./checks/site-front');
+const { pressedButtonChecks } = require('./checks/pressed-button');
+const { uiux1A1Checks } = require('./checks/uiux1-a1');
+const { uiux1A2Checks } = require('./checks/uiux1-a2');
+const { uiux1IChecks } = require('./checks/uiux1-i');
+const { uiux1LChecks } = require('./checks/uiux1-l');
+const { uiux1BChecks } = require('./checks/uiux1-b');
+const { uiux1CChecks } = require('./checks/uiux1-c');
+const { uiux1DChecks } = require('./checks/uiux1-d');
+const { uiux1FChecks } = require('./checks/uiux1-f');
+const { uiux1EChecks } = require('./checks/uiux1-e');
+const { uiux1I2Checks } = require('./checks/uiux1-i2');
+const { uiux1GChecks } = require('./checks/uiux1-g');
+const { uiux1J1Checks } = require('./checks/uiux1-j1');
+const { uiux1HChecks } = require('./checks/uiux1-h');
+const uiux1J2Checks = checksIfThere('uiux1-j2', 'uiux1J2Checks');
+const { uiux1K2Checks } = require('./checks/uiux1-k2');
+const { uiux1K1Checks } = require('./checks/uiux1-k1');
 const { readinessChecks } = require('./checks/readiness');
 const { sealedFileChecks } = require('./checks/sealed-files');
+const { readinessPageChecks } = require('./checks/readiness-page');
+const { publicAnswerChecks } = require('./checks/public-answers');
 
 const PDF = testFiles.PDF.ok;
 const PHOTO = testFiles.WEBP.lossy;
@@ -1388,7 +1394,12 @@ async function main() {
     await siteModeChecks({ check, root });
     await demoAdminLockChecks({ check, root });
     await demoTwoFactorChecks({ check, root });
+    await demoTextChecks({ check, root });
     await demoPublicFixChecks({ check, root });
+    await demoRichChecks({ check, root });
+    await demoWeeklyChecks({ check, root });
+    await demoInsideChecks({ check, root });
+    await demoApprovalChecks({ check, root });
     await guardPlusChecks({ check, root });
     await accountGuardChecks({ check, root });
     await accountGuardFixChecks({ check, root });
@@ -1402,6 +1413,10 @@ async function main() {
     await dosLimitChecks({ check, call, upload, base, signIn: staffSignIn, currentCookie: () => cookie });
     await setupChecks({ check, root });
     await viewportCssChecks({ check, root });
+    await uiPolishChecks({ check, root });
+    await uiPolishAChecks({ check, root });
+    await uiPolishBChecks({ check, root });
+    await uiPolishCChecks({ check, root });
     await uxSharedChecks({ check, root });
     await uiFixes1218Checks({ check, root });
     await uxStudentChecks({ check, root });
@@ -1432,6 +1447,9 @@ async function main() {
     await secretsSafetyChecks({ check });
     await localSafetyChecks({ check, root });
     await appChecks({ check, root });
+    await appFilesChecks({ check, root });
+    await earlySubmitChecks({ check, root });
+    await appPasskeyChecks({ check, root });
     await appOnlyChecks({ check, call, signIn: staffSignIn, signOut: () => { cookie = ''; }, root });
     await requestApprovalChecks({ check, root, call, signIn: staffSignIn });
     await s4Checks({ check, root, call, signIn: staffSignIn });
@@ -1585,6 +1603,25 @@ async function main() {
     await integrationsPostgresChecks({ check, root });
     await backupsChecks({ check, root });
     await backupsRestoreTestChecks({ check, root });
+    await backupsSealedChecks({ check, root });
+    await fileCheckThreadChecks({ check, root });
+    await virusScanChecks({ check, root });
+    await rotateAdmissionsChecks({ check, root });
+    await rotateSigningChecks({ check, root });
+    await testServerChecks({ check });
+    await multiProcessChecks({ check, root });
+    await multiProcessAttemptChecks({ check, root });
+    await multiProcessStepChecks({ check, root });
+    await multiProcessStateChecks({ check, root });
+    await standardVectorChecks({ check, root });
+    await harden1FixChecks({ check, root });
+    await harden1LowChecks({ check, root });
+    await harden1PickedChecks({ check, root });
+    await harden2SmallChecks({ check, root });
+    await harden2RegistrationChecks({ check, root });
+    await harden2FlowChecks({ check, root });
+    await harden2FileChecks({ check, root });
+    await next1RaceChecks({ check, root });
     await admissionsUnitChecks({ check, root });
     await admissionsJsonChecks({ check, root });
     await admissionsPostgresChecks({ check, root });
@@ -1637,6 +1674,7 @@ async function main() {
     await a11yChecks({ check, root });
     await a11yContrastChecks({ check, root });
     await frontendBugHuntChecks({ check, root });
+    await narrowPagesChecks({ check, root });
     await s13DecisionsChecks({ check, root });
     await s13SecurityChecks({ check, root });
     // Thousands of odd requests on every API route, on a server of its own (about a minute). Opt-in: SCX_FUZZ=1 npm run check
@@ -1667,8 +1705,29 @@ async function main() {
     await pub2FixChecks({ check, root });
     await pub3FixChecks({ check, root });
     await pub3GuidesChecks({ check, root });
+    await facultyLookChecks({ check, root });
+    await siteFrontChecks({ check, root });
+    await pressedButtonChecks({ check, root });
+    await uiux1A1Checks({ check, root });
+    await uiux1A2Checks({ check, root });
+    await uiux1IChecks({ check, root });
+    await uiux1LChecks({ check, root });
+    await uiux1BChecks({ check, root });
+    await uiux1CChecks({ check, root });
+    await uiux1DChecks({ check, root });
+    await uiux1FChecks({ check, root });
+    await uiux1EChecks({ check, root });
+    await uiux1I2Checks({ check, root });
+    await uiux1GChecks({ check, root });
+    await uiux1J1Checks({ check, root });
+    await uiux1HChecks({ check, root });
+    await uiux1J2Checks({ check, root });
+    await uiux1K2Checks({ check, root });
+    await uiux1K1Checks({ check, root });
     await readinessChecks({ check, root });
     await sealedFileChecks({ check, root });
+    await readinessPageChecks({ check, root });
+    await publicAnswerChecks({ check });
   } finally {
     const exited = server.exitCode !== null || server.signalCode !== null ? Promise.resolve() : new Promise((resolve) => server.once('exit', resolve));
     server.kill();

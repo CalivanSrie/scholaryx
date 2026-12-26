@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isAllowedUrl, originOf } = require('./urls');
+const { readAndroidApp, SETTING: ANDROID_APP } = require('./android-app');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CONFIG_DIR = path.join(ROOT, 'config');
@@ -90,6 +91,7 @@ function loadConfig() {
     app.security.twoFactor = { ...(app.security.twoFactor || {}), requiredRoles: process.env.SCX_TWO_FACTOR_ROLES.split(',').map((r) => r.trim()).filter(Boolean) };
   }
 
+  app.androidApp = readAndroidApp(process.env[ANDROID_APP]);
   applySiteAddress(app);
   applyBrandingEnv(branding);
   return { root: ROOT, app, branding, database };

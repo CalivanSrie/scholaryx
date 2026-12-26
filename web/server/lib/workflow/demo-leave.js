@@ -1,6 +1,7 @@
 'use strict';
 
 const { HttpError, str } = require('../http');
+const { leaveSample } = require('../approvals/facts');
 
 const TYPE = 'demo.leave';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -74,6 +75,7 @@ function registerDemoLeave(workflow) {
         { label: { en: 'Days', th: 'จำนวนวัน' }, value: String(p.days || '') },
       ];
     },
+    facts: leaveSample,
   });
 }
 

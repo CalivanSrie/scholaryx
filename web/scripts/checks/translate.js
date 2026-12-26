@@ -426,7 +426,7 @@ async function serverChecks({ check, root }) {
       assert.equal((await save({ source: 'sitePosts', id: slug, path: body.path.replace(/body$/, 'image'), lang: 'th', text: 'x' })).status, 404);
       const enPage = (await call('anon', 'GET', `/edu/${slug}?lang=en`)).data;
       assert.match(enPage, /<p>Dear \{\{subject\.name\}\}/);
-      assert.match(enPage, /<p>Good luck scriptalert\(1\)\/script<\/p>/);
+      assert.match(enPage, /<p>Good luck &lt;script&gt;alert\(1\)&lt;\/script&gt;<\/p>/);
       const thPage = (await call('anon', 'GET', `/edu/${slug}?lang=th`)).data;
       assert.match(thPage, /<h1 class="st-posthead__title">สัปดาห์สอบ<\/h1>/);
       assert.match(thPage, /<li>ห้อง 101<\/li>/);
@@ -444,10 +444,10 @@ async function serverChecks({ check, root }) {
       assert.equal((await save({ source: 'facultySites', id: 'trsci', path: caption.path, lang: 'en', text: 'Lecture hall' })).status, 200);
       assert.equal((await save({ source: 'facultySites', id: 'trsci', path: 'pages.1.title', lang: 'th', text: 'เกี่ยวกับเรา' })).status, 200);
       const site = (await call('admin', 'GET', '/api/site/faculties/trsci')).data.site;
-      assert.deepEqual(site.intro, { en: 'Science for the bcommunity/b', th: 'วิทยาศาสตร์เพื่อชุมชน' });
+      assert.deepEqual(site.intro, { en: 'Science for the <b>community</b>', th: 'วิทยาศาสตร์เพื่อชุมชน' });
       assert.deepEqual(site.pages[0].title, { en: 'About', th: 'เกี่ยวกับเรา' });
       assert.deepEqual(site.pages[0].blocks[0].caption, { en: 'Lecture hall', th: 'อาคารเรียน' });
-      assert.match((await call('anon', 'GET', '/edu/trsci/?lang=en')).data, /<p class="fc-hero__intro">Science for the bcommunity\/b<\/p>/);
+      assert.match((await call('anon', 'GET', '/edu/trsci/?lang=en')).data, /<p class="fc-hero__intro">Science for the &lt;b&gt;community&lt;\/b&gt;<\/p>/);
 
       await signIn('staff', 'staff-001', 'scholaryx-staff');
       const cat = await call('staff', 'POST', '/api/staff/categories/academic', { name: { en: 'Academic records', th: '' } });

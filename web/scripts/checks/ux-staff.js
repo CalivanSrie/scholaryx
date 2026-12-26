@@ -149,7 +149,11 @@ async function uxStaffChecks({ check, root }) {
       for (const m of src.matchAll(/\b\w+\.disabled = (true|false);/g)) bad.push(`${file}: ${m[0]}`);
     }
     assert.deepEqual(bad, []);
-    assert.match(page(root, 'fees-office-payments.js'), /if \(submit\.getAttribute\('aria-busy'\) === 'true'\) return;/);
+    assert.match(page(root, 'fees-office-payments.js'), /const run = formRunner\(form, error/);
+    assert.match(page(root, 'fees-invoice.js'), /export function formRunner\([^]*?formSender\(form,/);
+    const sender = read(root, 'public', 'js', 'core', 'form-send.js');
+    assert.match(sender, /if \(sending\) return;/);
+    assert.match(sender, /setAttribute\('aria-busy', 'true'\)[^]*finally \{[^]*removeAttribute\('aria-busy'\)/);
   });
 
   await check('ux-staff: a student number or code in a table is not split across lines', () => {

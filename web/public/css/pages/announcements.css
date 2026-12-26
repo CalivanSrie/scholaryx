@@ -4,6 +4,7 @@
 .an-title:focus { outline: none; }
 .an-subtitle { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
 .an-message, .an-hint { margin: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+#news-form [readonly] { background: var(--c-surface-2); color: var(--c-text-2); }
 .an-body { display: grid; gap: 0.5rem; min-width: 0; font-size: var(--fs-md); line-height: 1.6; }
 .an-body p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .an-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-width: 0; }

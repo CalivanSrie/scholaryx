@@ -11,6 +11,7 @@ import { fileList, formAnswers } from '../components/request-parts.js';
 import { contactBox } from '../components/request-contact.js';
 import { signerList, signErrorKey, relationText } from '../components/signers.js';
 import { confirmBox } from '../components/confirm.js';
+import { withProof } from '../components/proof-dialog.js';
 
 const FILTERS = ['waiting', 'done'];
 // /sign?state=done opens on the answered list (the teacher start page links there).
@@ -102,16 +103,18 @@ function card(r) {
         note.focus();
         return;
       }
-      if (decision === 'signed' && !(await confirmBox(t('sign.confirm', { title }), { confirmLabel: t('sign.doSign') }))) return;
       const button = event.currentTarget;
+      if (decision === 'signed' && !(await confirmBox(t('sign.confirm', { title }), { confirmLabel: t('sign.doSign') }))) return;
       button.setAttribute('aria-busy', 'true');
       try {
-        await api(`/teacher/requests/${encodeURIComponent(r.id)}/sign`, { method: 'POST', body: { decision, note: note.value.trim(), version: r.version } });
+        await withProof((proof) => api(`/teacher/requests/${encodeURIComponent(r.id)}/sign`, { method: 'POST', body: { decision, note: note.value.trim(), version: r.version, ...proof } }));
         toast(t(decision === 'signed' ? 'sign.doneSigned' : 'sign.doneDeclined'));
         state.open.delete(r.id);
         await load();
       } catch (err) {
-        toast(signErrorKey(err.code) ? t(signErrorKey(err.code)) : errorText(err), { tone: 'error' });
+        if (err.code === 'cancelled') return;
+        const why = err.code === 'sign_in_again' ? 'proof.signInAgain' : signErrorKey(err.code);
+        toast(why ? t(why) : errorText(err), { tone: 'error' });
         if (err.code === 'request_changed') await load();
       } finally {
         button.removeAttribute('aria-busy');

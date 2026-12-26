@@ -27,6 +27,11 @@ const NOT_USED = (who, whoTh) => paragraph(
   `${whoTh}ไม่ใช้คุกกี้เพื่อการโฆษณา การวิเคราะห์สถิติ หรือการติดตาม ไม่สร้างโปรไฟล์ของผู้เยี่ยมชม และไม่อนุญาตให้บริษัทอื่นวางคุกกี้หรือเทคโนโลยีที่คล้ายกันผ่านหน้าเว็บ คุกกี้ตามรายการข้างต้นไม่ได้เปิดเผยให้ผู้อื่น`,
 );
 
+const IN_THE_APP = () => paragraph(
+  'In the mobile app, one more value is kept in session storage: "app:bar" holds the names, icons and links of the menu at the bottom of the last page, so that it is there at once on the next page. It holds no personal data and is deleted when you close the app. The app also saves the files that make up the pages you open (scripts, styles, texts, fonts and icons) on the phone so that they open faster the next time. None of these files holds personal data, and on Android you can remove them on your account page.',
+  'ในแอปมือถือ มีการเก็บค่าเพิ่มอีกหนึ่งค่าไว้ใน session storage ได้แก่ "app:bar" เก็บชื่อ ไอคอน และลิงก์ของเมนูด้านล่างของหน้าล่าสุด เพื่อให้เมนูแสดงทันทีในหน้าถัดไป ค่านี้ไม่มีข้อมูลส่วนบุคคล และจะถูกลบเมื่อท่านปิดแอป แอปยังบันทึกไฟล์ที่ประกอบเป็นหน้าที่ท่านเปิด (สคริปต์ รูปแบบ ข้อความ แบบอักษร และไอคอน) ไว้ในเครื่องเพื่อให้เปิดครั้งถัดไปได้เร็วขึ้น ไฟล์เหล่านี้ไม่มีข้อมูลส่วนบุคคล และบน Android ท่านล้างไฟล์ได้ในหน้าบัญชีของท่าน',
+);
+
 const DEMO = {
   title: {
     en: 'Cookie Notice — Scholaryx demonstration site',
@@ -71,6 +76,7 @@ const DEMO = {
       'After you sign in, items that you must read, such as a new edition of the privacy notice or an announcement to acknowledge, open one at a time in a pop-up window. When you close one of them or choose to read it later, the demo site keeps the reference numbers of those items in your browser\'s session storage under the name "attention:later", so that the window does not open them again while the tab stays open. This value holds no personal data and is deleted when you close the tab. The demo site does not use local storage. The online application for admission, which also uses session storage, is switched off on the demo site.',
       'หลังเข้าสู่ระบบ เรื่องที่ท่านต้องอ่าน เช่น ประกาศความเป็นส่วนตัวฉบับใหม่ หรือประกาศที่ต้องรับทราบ จะเปิดขึ้นทีละเรื่องในหน้าต่างป๊อปอัป เมื่อท่านปิดเรื่องใดหรือเลือกอ่านไว้ภายหลัง เว็บไซต์สาธิตจะเก็บเลขอ้างอิงของเรื่องเหล่านั้นไว้ใน session storage ของเบราว์เซอร์ ภายใต้ชื่อ "attention:later" เพื่อไม่ให้หน้าต่างนั้นเปิดเรื่องเดิมซ้ำขณะที่แท็บยังเปิดอยู่ ค่านี้ไม่มีข้อมูลส่วนบุคคล และจะถูกลบเมื่อท่านปิดแท็บ เว็บไซต์สาธิตไม่ใช้ local storage หน้าการสมัครเข้าศึกษาออนไลน์ซึ่งใช้ session storage เช่นกัน ถูกปิดไว้บนเว็บไซต์สาธิต',
     ),
+    IN_THE_APP(),
 
     section(5),
     NOT_USED('The demo site', 'เว็บไซต์สาธิต'),
@@ -145,6 +151,7 @@ const REAL = {
       'When you start an online application for admission, the page keeps one random value in your browser\'s session storage, under a name that begins with "apply:", so that pressing the start button twice does not create two applications. After you sign in, items that you must read, such as a new edition of the privacy notice or an announcement to acknowledge, open one at a time in a pop-up window; when you close one of them or choose to read it later, the page keeps the reference numbers of those items in session storage under the name "attention:later", so that the window does not open them again while the tab stays open. These values hold no personal data and are deleted when you close the tab. The system does not use local storage.',
       'เมื่อท่านเริ่มสมัครเข้าศึกษาออนไลน์ หน้าเว็บจะเก็บค่าสุ่มหนึ่งค่าไว้ใน session storage ของเบราว์เซอร์ ภายใต้ชื่อที่ขึ้นต้นด้วย "apply:" เพื่อไม่ให้การกดปุ่มเริ่มสมัครซ้ำสร้างใบสมัครสองฉบับ หลังเข้าสู่ระบบ เรื่องที่ท่านต้องอ่าน เช่น ประกาศความเป็นส่วนตัวฉบับใหม่ หรือประกาศที่ต้องรับทราบ จะเปิดขึ้นทีละเรื่องในหน้าต่างป๊อปอัป เมื่อท่านปิดเรื่องใดหรือเลือกอ่านไว้ภายหลัง หน้าเว็บจะเก็บเลขอ้างอิงของเรื่องเหล่านั้นไว้ใน session storage ภายใต้ชื่อ "attention:later" เพื่อไม่ให้หน้าต่างนั้นเปิดเรื่องเดิมซ้ำขณะที่แท็บยังเปิดอยู่ ค่าเหล่านี้ไม่มีข้อมูลส่วนบุคคล และจะถูกลบเมื่อท่านปิดแท็บ ระบบไม่ใช้ local storage',
     ),
+    IN_THE_APP(),
 
     section(5),
     NOT_USED('The system', 'ระบบ'),

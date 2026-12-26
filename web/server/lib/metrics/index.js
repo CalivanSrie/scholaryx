@@ -1,6 +1,7 @@
 'use strict';
 
 const AR = require('../academics/rules');
+const GS = require('../grades/scale');
 const L = require('../academics/legacy');
 const BR = require('../bookings/rules');
 const { createBase, isPlain } = require('../exams/common');
@@ -120,8 +121,7 @@ function createMetrics({ db, settings, access, features = null, ctx = null, log 
 
   svc.compute = async (def, q) => {
     const tset = await svc.terms();
-    const term = tset.list.find((t) => t.id === (q.termId || tset.current)) || null;
-    const currentYear = svc.yearOfTerm(term) || svc.currentYear();
+    const currentYear = await svc.yearFor(svc.hasTerm(def) ? q.termId : '');
     const rows = await def.compute(svc, {
       unitIds: q.unitIds === undefined ? svc.scopeOfUnit(q.unitId || svc.rootId()) : q.unitIds, unitId: q.unitId || svc.rootId(),
       termId: svc.hasTerm(def) ? q.termId || '' : '', year: Number.isInteger(q.year) ? q.year : null, by: q.by, filters: q.filters || {}, currentYear,
@@ -179,7 +179,7 @@ function createMetrics({ db, settings, access, features = null, ctx = null, log 
 
   svc.cubeOf = async (def, termId, memo = null) => {
     const tree = access.tree();
-    const currentYear = await svc.yearFor(termId);
+    const currentYear = await svc.yearFor(svc.hasTerm(def) ? termId : '');
     const tid = svc.hasTerm(def) ? termId || '' : '';
     const key = `${def.key}|${tid}|${currentYear}|${k()}`;
     if (memo && memo.has(key)) return memo.get(key);
@@ -222,10 +222,10 @@ function createMetrics({ db, settings, access, features = null, ctx = null, log 
 
   const isFlagged = (rows) => rows.every((r) => typeof r.hidden === 'boolean' && typeof r.tileHidden === 'boolean');
 
-  svc.defaultView = async (def, unitId, termId, memo = null) => {
+  svc.defaultView = async (def, unitId, termId, memo = null, again = false) => {
     const snaps = await svc.history(def, unitId, termId);
     const today = svc.today();
-    const fresh = snaps.find((s) => s.day === today && svc.clock() - Date.parse(s.computedAt) <= FRESH_MS);
+    const fresh = again ? null : snaps.find((s) => s.day === today && svc.clock() - Date.parse(s.computedAt) <= FRESH_MS);
     const guarded = svc.guarded(def);
     if (fresh && (!guarded || isFlagged(fresh.rows))) return { rows: fresh.rows, computedAt: fresh.computedAt, snaps };
     const by = svc.defaultBy(def);
@@ -262,7 +262,7 @@ function createMetrics({ db, settings, access, features = null, ctx = null, log 
 
   svc.byDims = (def) => svc.dimsOf(def).filter((d) => !(d === 'term' && svc.guarded(def)));
 
-  svc.overview = async (viewer, query) => {
+  svc.overview = async (viewer, query, { charted = false } = {}) => {
     svc.requireViewer(viewer);
     const memo = new Map();
     const { unitId, units } = svc.unitOf(viewer, svc.get(query, 'unitId'));
@@ -272,7 +272,7 @@ function createMetrics({ db, settings, access, features = null, ctx = null, log 
     for (const def of defs) {
       let view;
       try {
-        view = await svc.defaultView(def, unitId, termId, memo);
+        view = await svc.defaultView(def, unitId, termId, memo, charted && def.views.length > 0);
       } catch (err) {
         svc.log.warn(`[dashboard] metric ${def.key} failed: ${err.code || err.message}`);
         continue;
@@ -344,6 +344,16 @@ function createMetrics({ db, settings, access, features = null, ctx = null, log 
     return { def, unitId, termId, by, year, custom: svc.isCustom(def, by, year) };
   };
 
+  svc.byGrade = (rows, by) => {
+    if (!by.includes('letter')) return rows;
+    const order = [...GS.settingsOf(settings).scale].sort((a, b) => (b.points ?? -1) - (a.points ?? -1)).map((e) => e.letter);
+    const rank = (letter) => (order.includes(letter) ? order.indexOf(letter) : order.length);
+    const before = by.slice(0, by.indexOf('letter'));
+    const groupOf = (r) => JSON.stringify(before.map((d) => r[d]));
+    const groups = [...new Set(rows.map(groupOf))];
+    return [...rows].sort((a, b) => groups.indexOf(groupOf(a)) - groups.indexOf(groupOf(b)) || rank(a.letter) - rank(b.letter));
+  };
+
   svc.detail = async (p) => {
     const { def, unitId, termId, by, year } = p;
     let raw;
@@ -357,11 +367,11 @@ function createMetrics({ db, settings, access, features = null, ctx = null, log 
       computedAt = svc.nowIso();
     }
     const out = S.apply(def, raw, { by, k: k(), kindOf: svc.kindOf, selected: unitId });
-    const rows = out.rows.map((r) => {
+    const rows = svc.byGrade(out.rows.map((r) => {
       const { hidden, tileHidden, ...rest } = r;
       if (!hidden || rest.suppressed) return rest;
       return { ...rest, value: null, ...(rest.of !== undefined ? { of: null } : {}), suppressed: true };
-    });
+    }), by);
     return {
       metric: svc.metricInfo(def), unitId, termId: svc.hasTerm(def) ? termId || null : null, by, year, minCell: k(),
       rows, suppressed: rows.some((r) => r.suppressed), computedAt, names: await svc.namesFor(raw),
@@ -384,7 +394,7 @@ function createMetrics({ db, settings, access, features = null, ctx = null, log 
     return { header, rows };
   };
 
-  svc.session = (user) => ({ view: svc.rights.viewsAny(user), settings: svc.rights.managesRoot(user) });
+  svc.session = (user) => ({ view: svc.rights.viewsAny(user), settings: !(ctx && ctx.siteMode === 'demo') && svc.rights.managesRoot(user) });
 
   require('./snapshots')(svc);
   return svc;

@@ -2,19 +2,22 @@ import { boot, start } from '../core/boot.js';
 import { api } from '../core/api.js';
 import { $, h } from '../core/dom.js';
 import { t, pick, langLabel } from '../core/i18n.js';
-import { enc, PAGE, inError, say, field, btn, pager, day, span, when, badge, resultBadge, facts, nameOf, placeText, safeLink, evaluationBlock } from './internships-common.js';
+import { showRefusal } from '../core/field-errors.js';
+import { confirmBox } from '../components/confirm.js';
+import { enc, PAGE, inError, say, companyInputs, field, btn, pager, day, span, when, badge, resultBadge, facts, nameOf, placeText, safeLink, evaluationBlock } from './internships-common.js';
 import { renderLogs } from './internships-logs.js';
 
 const SYSTEM_NOTES = ['seats_full', 'registration_taken', 'company_inactive'];
 
 const KINDS = ['internship', 'coop'];
-const state = { terms: [], logs: true, mineOffset: 0, findOffset: 0 };
-const fail = (err) => say('in-message', inError(err));
+const state = { terms: [], held: new Set(), logs: true, mineOffset: 0, findOffset: 0 };
+const fail = (err) => say('in-message', typeof err === 'string' ? err : inError(err), { bad: true });
 
 async function loadMine(offset = state.mineOffset) {
   state.mineOffset = offset;
   const data = await api(`/internships/me?limit=${PAGE}&offset=${offset}`);
   state.terms = data.terms || [];
+  state.held = new Set(data.heldTerms || []);
   state.logs = data.logs !== false;
   const list = $('#in-mine-list');
   list.replaceChildren(...data.items.map((i) => {
@@ -38,11 +41,14 @@ async function openOne(id) {
   const actions = [];
   const reload = async () => {
     await loadMine();
+    await findPlacements(state.findOffset);
     await openOne(id);
   };
   if (['draft', 'returned'].includes(i.status)) {
     actions.push(btn(t('internships.edit'), async () => showForm({ editing: i, company: data.company }), 'btn--outline', fail));
     actions.push(btn(t('internships.submit'), async () => {
+      const question = [t('internships.submitConfirm', { company: nameOf(data.company), term: i.termId }), i.mentor.name ? '' : t('internships.submitNoMentor')];
+      if (!(await confirmBox(question.filter(Boolean).join(' '), { title: t('internships.submit'), confirmLabel: t('internships.submit') }))) return;
       await api(`/internships/${enc(i.id)}/submit`, { method: 'POST', body: { version: i.version } });
       say('in-message', t('internships.submitted'));
       await reload();
@@ -97,13 +103,15 @@ async function findPlacements(offset = 0) {
   list.replaceChildren(...data.items.map((p) => {
     const full = p.taken >= p.seats;
     const apply = btn(t('internships.applyHere'), async () => showForm({ placement: p }), 'btn--primary', fail);
-    if (full) apply.disabled = true;
+    const held = state.held.has(p.termId);
+    if (full || held) apply.disabled = true;
     const site = p.company && p.company.website ? safeLink(p.company.website) : null;
     return h('li', { class: 'in-card' },
       h('h3', { class: 'in-subtitle' }, pick(p.title)),
       h('p', { class: 'in-hint' }, [nameOf(p.company), placeText(p.company), t(`internships.kind.${p.kind}`)].join(' · ')),
       pick(p.description) ? h('p', { class: 'in-text' }, pick(p.description)) : null,
       h('p', { class: 'in-hint' }, `${span(p.fromDate, p.toDate)} · ${t('internships.seatsLeft', { left: Math.max(0, p.seats - p.taken), seats: p.seats })} · ${t('internships.applyBy', { date: day(p.applyTo) })}`),
+      held ? h('p', { class: 'in-hint' }, t('internships.heldTerm')) : null,
       site, h('div', { class: 'in-actions' }, apply));
   }));
   if (!data.items.length) list.append(h('li', { class: 'in-hint' }, t('internships.noPlacements')));
@@ -134,7 +142,7 @@ function companyFields(c = {}) {
     address: { country: f.country.value.trim().toUpperCase(), region: f.region.value, city: f.city.value, postalCode: f.postalCode.value, line1: f.line1.value, line2: f.line2.value },
     website: f.website.value.trim() || null, contact: { name: f.contactName.value, email: f.contactEmail.value, phone: f.contactPhone.value },
   });
-  return { node, read };
+  return { node, read, inputs: companyInputs(f) };
 }
 
 function mentorFields(m = {}, required = false) {
@@ -142,10 +150,11 @@ function mentorFields(m = {}, required = false) {
     name: input('text', m.name, { maxlength: '120', required }), title: input('text', m.title, { maxlength: '120' }), email: input('email', m.email, { maxlength: '120' }),
     phone: input('tel', m.phone, { maxlength: '20', placeholder: '+66…' }),
   };
-  const node = h('fieldset', { class: 'in-fieldset' }, h('legend', {}, t('internships.mentorLegend')), h('div', { class: 'in-grid-fields' },
+  const legend = t('internships.mentorLegend');
+  const node = h('fieldset', { class: 'in-fieldset' }, h('legend', {}, required ? legend : t('langpolish.optional', { label: legend })), h('div', { class: 'in-grid-fields' },
     field(t('internships.f.mentorName'), f.name), field(t('internships.f.mentorTitle'), f.title), field(t('internships.f.mentorEmail'), f.email),
     field(t('internships.f.mentorPhone'), f.phone, t('internships.f.phoneHint'))));
-  return { node, read: () => ({ name: f.name.value, title: f.title.value, email: f.email.value, phone: f.phone.value }) };
+  return { node, read: () => ({ name: f.name.value, title: f.title.value, email: f.email.value, phone: f.phone.value }), inputs: Object.fromEntries(Object.entries(f).map(([key, el]) => [`mentor.${key}`, el])) };
 }
 
 function showForm({ placement = null, editing = null, company = null }) {
@@ -154,16 +163,20 @@ function showForm({ placement = null, editing = null, company = null }) {
   const idemKey = crypto.randomUUID();
   const error = h('p', { class: 'in-warn', role: 'alert', hidden: true });
   const placed = placement || (editing && editing.placementId ? { id: editing.placementId } : null);
-  const role = input('text', editing ? editing.role : '', { maxlength: '160', required: !placed });
+  const role = input('text', editing ? editing.role : placement ? pick(placement.title) : '', { maxlength: '160', required: !placed });
   const mentor = mentorFields(editing ? editing.mentor : {}, !placed);
   const parts = [h('h2', { class: 'in-title', tabindex: '-1' }, t(editing ? 'internships.editTitle' : 'internships.applyTitle'))];
   let read;
+  const inputs = { role, ...mentor.inputs };
   if (placed) {
     parts.push(placement ? facts([[t('internships.placement'), pick(placement.title)], [t('internships.company'), nameOf(placement.company)], [t('internships.dates'), span(placement.fromDate, placement.toDate)]])
       : h('p', { class: 'in-hint' }, t('internships.placedNote')), field(t('internships.role'), role), mentor.node);
     read = () => ({ placementId: placed.id, role: role.value, mentor: mentor.read() });
   } else {
-    const term = h('select', { required: true }, ...state.terms.map((x) => h('option', { value: x.id, selected: editing && editing.termId === x.id }, pick(x.name) || x.id)));
+    const heldHere = (x) => state.held.has(x.id) && !(editing && editing.termId === x.id && editing.status === 'returned');
+    const chosenTerm = editing ? editing.termId : (state.terms.find((x) => !heldHere(x)) || {}).id;
+    const term = h('select', { required: true }, ...state.terms.map((x) => h('option', { value: x.id, selected: chosenTerm === x.id, disabled: heldHere(x) },
+      heldHere(x) ? t('internships.heldTermOption', { term: pick(x.name) || x.id }) : pick(x.name) || x.id)));
     const kind = h('select', {}, ...KINDS.map((k) => h('option', { value: k, selected: editing && editing.kind === k }, t(`internships.kind.${k}`))));
     const from = input('date', editing ? editing.fromDate : '', { required: true });
     const to = input('date', editing ? editing.toDate : '', { required: true });
@@ -187,6 +200,7 @@ function showForm({ placement = null, editing = null, company = null }) {
       h('fieldset', { class: 'in-fieldset' }, h('legend', {}, t('internships.companyLegend')),
         h('div', { class: 'in-grid-fields' }, field(t('internships.findCompany'), search), field(t('internships.company'), choose)), freshBox),
       field(t('internships.role'), role), mentor.node);
+    Object.assign(inputs, { termId: term, kind, fromDate: from, toDate: to, 'company.id': choose, ...fresh.inputs });
     read = () => ({
       termId: term.value, kind: kind.value, fromDate: from.value, toDate: to.value, role: role.value, mentor: mentor.read(), company: choose.value ? { id: choose.value } : fresh.read(),
     });
@@ -194,7 +208,7 @@ function showForm({ placement = null, editing = null, company = null }) {
   const submit = h('button', { type: 'submit', class: 'btn btn--primary' }, t(editing ? 'internships.save' : 'internships.saveDraft'));
   const cancel = h('button', { type: 'button', class: 'btn btn--outline' }, t('internships.close'));
   cancel.addEventListener('click', () => { form.hidden = true; });
-  parts.push(error, h('p', { class: 'in-hint' }, t('internships.draftHint')), h('div', { class: 'in-actions' }, submit, cancel));
+  parts.push(error, h('p', { class: 'in-hint' }, t(editing ? 'internships.draftHint' : 'internships.draftHintNew')), h('div', { class: 'in-actions' }, submit, cancel));
   form.replaceChildren(...parts);
   form.onsubmit = async (event) => {
     event.preventDefault();
@@ -209,8 +223,7 @@ function showForm({ placement = null, editing = null, company = null }) {
       await loadMine();
       await openOne(out.internship.id);
     } catch (err) {
-      error.textContent = inError(err);
-      error.hidden = false;
+      showRefusal({ inputs, err, box: error, text: inError });
     } finally {
       submit.removeAttribute('aria-busy');
     }
@@ -235,7 +248,10 @@ start(async () => {
     event.preventDefault();
     findPlacements(0).catch(fail);
   });
-  $('#in-own').addEventListener('click', () => showForm({}));
+  $('#in-own').addEventListener('click', () => {
+    if (state.terms.length && state.terms.every((x) => state.held.has(x.id))) fail(t('internships.heldTerm'));
+    else showForm({});
+  });
   const id = new URLSearchParams(location.search).get('id');
   if (id && /^int_[0-9a-f-]{36}$/.test(id)) await openOne(id).catch(fail);
 });

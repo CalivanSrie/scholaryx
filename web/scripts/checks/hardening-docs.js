@@ -156,9 +156,13 @@ async function hardeningDocsChecks({ check, root }) {
       fs.mkdirSync(path.join(dir, 'pages'));
       fs.mkdirSync(path.join(dir, 'core'));
       fs.copyFileSync(path.join(root, 'public', 'js', 'pages', 'office-tabs.js'), path.join(dir, 'pages', 'office-tabs.js'));
+      fs.mkdirSync(path.join(dir, 'components'));
+      fs.copyFileSync(path.join(root, 'public', 'js', 'components', 'table-cards.js'), path.join(dir, 'components', 'table-cards.js'));
       fs.writeFileSync(path.join(dir, 'core', 'dom.js'), 'export const $ = (sel) => globalThis.__page.byId.get(sel.slice(1)); export const h = () => ({});');
       fs.writeFileSync(path.join(dir, 'core', 'i18n.js'), 'export const t = (k) => k;');
       fs.writeFileSync(path.join(dir, 'core', 'errors.js'), 'export const errorText = (e) => String(e && e.message);');
+      fs.writeFileSync(path.join(dir, 'core', 'page-message.js'), 'export const tell = () => {};');
+      fs.writeFileSync(path.join(dir, 'core', 'page-load.js'), 'export const startWaiting = () => () => {}; export const problemBox = () => ({});');
       const loaded = [];
       globalThis.__page = page;
       const saved = { document: globalThis.document, location: globalThis.location, history: globalThis.history };

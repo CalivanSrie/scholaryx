@@ -10,7 +10,8 @@
  */
 
 const { HttpError } = require('../lib/http');
-const { inspect, sha256 } = require('../lib/uploads');
+const { sha256 } = require('../lib/uploads');
+const { checkUpload } = require('../lib/file-checks/pool');
 const { sendStored } = require('./files');
 const { avatarByRecord } = require('../lib/record-photos');
 const { createKeyedLock } = require('../lib/keyed-lock');
@@ -31,7 +32,7 @@ function register(route, { db, uploads, rateLimits, features, access }) {
     requireSupport();
     rateLimits.take('avatarChanges', user.id);
     refuseStudents(user);
-    const type = inspect(body, purpose);
+    const type = await checkUpload(body, purpose);
     if (type.width !== type.height || type.width < MIN_SIDE) throw new HttpError(422, 'image_not_square');
     return onePerPerson(user.id, async () => {
       const storeId = await uploads.save(body, { owner: user.studentId, area: 'profile', ext: 'webp' });

@@ -133,7 +133,7 @@ async function s13BugsClientChecks({ check, root }) {
       assert.equal(send(form('[role="search"]')), false, 'a search form still searches');
       assert.equal(shown.length, 0);
       assert.equal(send(form('[method="post"]')), true, 'a saving form is held');
-      assert.deepEqual(shown, [['sitemode.error.demo_locked', 'error']]);
+      assert.deepEqual(shown, [['sitemode.readOnlyAdmin', 'error']]);
     });
 
     await check('s13 front end: the "who viewed my data" date filter is a search form, so the demo admin (read only) can still use it', async () => {

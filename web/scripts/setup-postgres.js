@@ -81,7 +81,7 @@ async function main() {
 
     if (!process.argv.includes('--demo') && !demoDb) return;
 
-    const seedFile = demoDb ? siteMode.SAMPLE_SEED : path.resolve(ROOT, process.env.SCX_SEED_FILE || path.join('scripts', 'fixtures', 'seed.json'));
+    const seedFile = demoDb ? siteMode.demoSeed() : path.resolve(ROOT, process.env.SCX_SEED_FILE || path.join('scripts', 'fixtures', 'seed.json'));
     const seed = JSON.parse(fs.readFileSync(seedFile, 'utf8'));
     // Demo accounts have public passwords (one is an admin): never next to real accounts.
     const { rows: [{ n: real }] } = await q('SELECT count(*)::int AS n FROM scx_users WHERE NOT (id = ANY($1))', [seed.users.map((u) => u.id)]);

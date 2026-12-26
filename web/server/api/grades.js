@@ -31,6 +31,7 @@ function register(route, ctx) {
     if (!g.on()) throw new HttpError(404, 'not_found');
     return g;
   };
+  (ctx.noticeSources = ctx.noticeSources || []).push(async (user, since) => (ctx.features.on('grades') ? approvals.attach(ctx).grades.noticesFor(user, since) : []));
   const JOBS = [['grades.release', 15, 'releaseDue'], ['grades.remind', 1440, 'remindDue'], ['grades.incomplete', 1440, 'incompleteJob']];
   for (const [name, minutes, fn] of JOBS) {
     if (!ctx.jobs || ctx.jobs.has(name)) continue;

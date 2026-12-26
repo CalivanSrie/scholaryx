@@ -700,7 +700,7 @@ module.exports = function feesJson({ data, persist, copy, ConflictError }) {
       return page(data.feeBatches.filter((b) => !statuses || statuses.includes(b.status)).sort((a, b) => String(b.at).localeCompare(String(a.at))), limit, offset).map(copy);
     },
 
-    async decideFeeBatch({ id, expectedVersion, approve, by, at, lang, number }) {
+    async decideFeeBatch({ id, expectedVersion, approve, by, at, lang, langs = {}, number }) {
       const b = batches.get(id);
       if (!b) throw conflict('version');
       const decided = approve ? 'confirmed' : 'rejected';
@@ -715,7 +715,7 @@ module.exports = function feesJson({ data, persist, copy, ConflictError }) {
       }
       const made = [];
       for (const p of list) {
-        if (approve) made.push(confirmOne(p, { by, at, lang, number }).receipt);
+        if (approve) made.push(confirmOne(p, { by, at, lang: langs[p.studentId] || lang, number }).receipt);
         else Object.assign(p, { status: 'rejected', reason: 'batch_rejected', decidedBy: by, decidedAt: at, version: p.version + 1 });
       }
       Object.assign(b, { status: decided, decidedBy: by, decidedAt: at, version: b.version + 1 });
@@ -813,6 +813,11 @@ module.exports = function feesJson({ data, persist, copy, ConflictError }) {
         if (had) return { ...copy(had), existing: true };
         if (data.feePlans.some((p) => p.invoiceId === plan.invoiceId && ACTIVE_PLAN.has(p.status))) throw conflict('plan_exists');
       } else if (ACTIVE_PLAN.has(plan.status) && data.feePlans.some((p) => p.id !== plan.id && p.invoiceId === plan.invoiceId && ACTIVE_PLAN.has(p.status))) throw conflict('plan_exists');
+      const cur = Number(expectedVersion) > 0 && plan.status === 'approved' ? plans.get(plan.id) : null;
+      if (cur && cur.version === Number(expectedVersion)) {
+        const inv = invoices.get(cur.invoiceId);
+        if (!inv || inv.status !== 'issued' || outstandingOf(inv.id) !== money.sum(cur.parts.map((p) => p.amountSatang))) throw conflict('plan_amount');
+      }
       const saved = saveRow(data.feePlans, plans, plan, expectedVersion, PLAN_FIELDS, 'fp_');
       await persist();
       return saved;

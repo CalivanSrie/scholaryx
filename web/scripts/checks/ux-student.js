@@ -140,8 +140,10 @@ async function uxStudentChecks({ check, root }) {
       const dict = JSON.parse(read(root, 'public', 'i18n', `${lang}.json`));
       assert.ok(dict['error.code.invalid_fields'], `${lang}.json error.code.invalid_fields`);
     }
-    assert.match(js(root, 'pages/office-tabs.js'), /export function markRefused\(inputs, err\) \{[^]*?setAttribute\('aria-invalid', 'true'\)/);
-    for (const file of ['absences.js', 'assistance.js', 'thesis.js']) assert.match(js(root, `pages/${file}`), /markRefused\(\{[^}]+\}, err\);/, file);
+    const refusals = js(root, 'core/field-errors.js');
+    assert.match(refusals, /export function showRefusal\(/);
+    assert.match(refusals, /function mark\([^]*?setAttribute\('aria-invalid', 'true'\)/);
+    for (const file of ['absences.js', 'assistance.js', 'thesis.js']) assert.match(js(root, `pages/${file}`), /showRefusal\(\{ inputs(: \{[^}]+\})?, err, box: \w+ \}\);/, file);
   });
 
   await check('ux-student: applicant pages carry the fixed credit line, and pressing Enter in the code box signs in instead of sending a new code', () => {

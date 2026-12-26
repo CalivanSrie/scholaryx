@@ -49,7 +49,7 @@
               <label class="field__label" for="db-term" data-i18n="dashboard.term"></label>
               <select class="field__input" id="db-term"></select>
             </div>
-            <button type="button" class="btn btn--outline btn--sm db-print-button" id="db-print" data-i18n="dashboard.print"></button>
+            <button type="button" class="btn btn--outline db-print-button" id="db-print" data-print data-i18n="dashboard.print"></button>
           </section>
           <p class="db-hint" id="db-k"></p>
           <section aria-labelledby="db-tiles-title">
@@ -59,7 +59,9 @@
           </section>
           <div class="db-charts" id="db-charts" aria-live="polite"></div>
           <section class="db-panel" id="db-explore" aria-labelledby="db-explore-title" hidden>
-            <h2 class="db-card__title" id="db-explore-title" data-i18n="dashboard.exploreTitle"></h2>
+            <details class="fold">
+            <summary><h2 class="db-card__title" id="db-explore-title" data-i18n="dashboard.exploreTitle"></h2></summary>
+            <div class="fold__body">
             <p class="db-hint" data-i18n="dashboard.exploreHint"></p>
             <form class="db-explore-form" id="db-explore-form">
               <div class="field">
@@ -74,13 +76,17 @@
                 <label class="field__label" for="db-x-by2" data-i18n="dashboard.thenBy"></label>
                 <select class="field__input" id="db-x-by2"></select>
               </div>
-              <button type="submit" class="btn btn--primary btn--sm" id="db-x-show" data-i18n="dashboard.show"></button>
+              <button type="submit" class="btn btn--outline" id="db-x-show" data-i18n="dashboard.show"></button>
             </form>
             <div class="db-x-result" id="db-x-result" aria-live="polite"></div>
+            </div>
+            </details>
           </section>
         </div>
         <section class="db-panel" id="db-settings" aria-labelledby="db-settings-title" hidden>
-          <h2 class="db-card__title" id="db-settings-title" data-i18n="dashboard.settingsTitle"></h2>
+          <details class="fold">
+          <summary><h2 class="db-card__title" id="db-settings-title" data-i18n="dashboard.settingsTitle"></h2></summary>
+          <div class="fold__body">
           <p class="db-hint" data-i18n="dashboard.settingsHint"></p>
           <form class="db-settings-form" id="db-settings-form">
             <div class="field">
@@ -91,8 +97,10 @@
               <legend class="field__label" data-i18n="dashboard.retentionAfter"></legend>
               <div class="db-checks" id="db-s-after"></div>
             </fieldset>
-            <button type="submit" class="btn btn--primary btn--sm" id="db-s-save" data-i18n="dashboard.save"></button>
+            <button type="submit" class="btn btn--primary" id="db-s-save" data-i18n="dashboard.save"></button>
           </form>
+          </div>
+          </details>
         </section>
       </div>
     </main>

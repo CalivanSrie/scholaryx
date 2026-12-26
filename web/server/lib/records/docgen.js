@@ -24,7 +24,7 @@ const SOURCES = [
   ['record.name_th', 'name.th', { en: 'Full name in Thai from the student record', th: 'ชื่อ-นามสกุลภาษาไทยจากระเบียนประวัติ' }],
   ['record.name_en', 'name.en', { en: 'Full name in English from the student record', th: 'ชื่อ-นามสกุลภาษาอังกฤษจากระเบียนประวัติ' }],
   ['record.faculty', 'facultyId', { en: 'Faculty', th: 'คณะ' }],
-  ['record.campus', 'campusId', { en: 'Campus / centre', th: 'ศูนย์' }],
+  ['record.campus', 'campusId', { en: 'Campus / centre', th: 'วิทยาเขต / ศูนย์' }],
   ['record.curriculum', 'curriculumId', { en: 'Curriculum', th: 'หลักสูตร' }],
   ['record.major', 'majorId', { en: 'Major / track', th: 'วิชาเอก/กลุ่มวิชา/แขนงวิชา' }],
   ['record.level', 'level', { en: 'Level of study', th: 'ระดับการศึกษา' }],

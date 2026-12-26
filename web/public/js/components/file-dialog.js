@@ -95,18 +95,7 @@ export function sizeText(bytes) {
 }
 
 const UPLOAD_ERRORS = {
-  file_type_not_allowed: 'files.badType',
-  file_name_unsafe: 'files.nameUnsafe',
-  file_too_large: 'files.tooBig',
-  file_unsafe: 'files.unsafe',
-  file_locked: 'files.passwordLocked',
-  file_broken: 'files.broken',
-  image_too_large: 'files.imageTooLarge',
-  image_unreadable: 'files.imageUnreadable',
-  image_not_square: 'files.imageUnreadable',
   too_many_files: 'files.tooMany',
-  upload_quota_full: 'files.quotaFull',
-  empty_file: 'files.empty',
   request_locked: 'files.locked',
 };
 

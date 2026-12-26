@@ -1,6 +1,7 @@
 'use strict';
 
 const { useProbe } = require('./probes');
+const { processesSeen } = require('../processes');
 
 const MB = 1024 * 1024;
 const DISK_WARN = 15;
@@ -139,6 +140,14 @@ async function connections(svc, opts = {}) {
     if (sync.lastOk === false) detail.push('dirsync_failed');
   }
   let status = detail.length ? 'warn' : 'ok';
+  const virusScan = await svc.virusScan();
+  if (virusScan) {
+    value.virusScan = virusScan;
+    if (virusScan !== 'virus_scan_ok') {
+      detail.push(virusScan);
+      status = 'fail';
+    }
+  }
   if (opts.deep) {
     value.checked = true;
     const target = svc.smtpTarget();
@@ -163,6 +172,11 @@ async function runtime(svc) {
     heapUsedMb: Math.round((mem.heapUsed / MB) * 10) / 10, heapTotalMb: Math.round((mem.heapTotal / MB) * 10) / 10, loopP99Ms, load: svc.loadavg().map((n) => Math.round(n * 100) / 100),
   };
   const detail = loopP99Ms !== null && loopP99Ms > LOOP_WARN_MS ? ['event_loop_slow'] : [];
+  const processes = await processesSeen(svc.db).catch(() => null);
+  if (processes > 1) {
+    value.processes = processes;
+    detail.push('several_processes');
+  }
   return { status: detail.length ? 'warn' : 'ok', value, detail };
 }
 

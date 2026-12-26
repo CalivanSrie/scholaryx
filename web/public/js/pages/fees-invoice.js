@@ -2,22 +2,29 @@ import { api } from '../core/api.js';
 import { h, icon } from '../core/dom.js';
 import { t, hasText, pick, formatDate, getLang } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { formSender } from '../core/form-send.js';
+import { showRefusal, clearRefusal } from '../core/field-errors.js';
 import * as money from '../core/money.js';
 import { qrSvg } from '../core/qr.js';
 import { slipForm, planForm } from './fees-pay.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { cardTable } from '../components/table-cards.js';
 
 export const enc = encodeURIComponent;
 export const newKey = () => crypto.randomUUID();
 
 export function feeError(err) {
   const code = err && err.code;
-  if (code === 'invalid_fields' && err.data && err.data.fields) {
-    const names = Object.keys(err.data.fields).slice(0, 4).join(', ');
-    return `${t('fees.error.invalid_fields')} (${names})`;
-  }
   if (code && hasText(`fees.error.${code}`)) return t(`fees.error.${code}`);
   return errorText(err);
+}
+
+export function formRunner(form, error, inputs = {}) {
+  const send = formSender(form, (err) => showRefusal({ inputs, err, box: error, text: feeError }));
+  return (work) => send(async () => {
+    clearRefusal(inputs, error);
+    await work();
+  });
 }
 
 export function amount(satang, currency) {
@@ -42,10 +49,12 @@ export function overdueText(on) {
 }
 
 export function statusBadge(kind, status) {
-  const good = ['confirmed', 'valid', 'approved', 'done'].includes(status);
+  const good = ['confirmed', 'valid', 'approved', 'done', 'paid'].includes(status);
   const bad = ['rejected', 'cancelled', 'reversed', 'failed'].includes(status);
   return h('span', { class: `fee-status ${good ? 'fee-status--good' : bad ? 'fee-status--bad' : 'fee-status--wait'}` }, t(`fees.${kind}Status.${status}`));
 }
+
+export const invoiceBadge = (inv) => statusBadge('invoice', inv.status === 'issued' && inv.outstandingSatang <= 0 ? 'paid' : inv.status);
 
 export function busyButton(label, onClick, kind = 'btn--outline', onError = () => {}) {
   const b = h('button', { type: 'button', class: `btn ${kind} btn--sm` }, label);
@@ -68,9 +77,9 @@ export function pager(offset, size, total, go) {
 }
 
 export function linesTable(lines, currency) {
-  return h('div', { class: 'table-scroll fee-scroll', tabindex: '0' }, h('table', { class: 'data-table fee-table' },
-    h('thead', {}, h('tr', {}, ...[t('fees.code'), t('fees.name'), t('fees.quantity'), t('fees.amount')].map((c) => h('th', { scope: 'col' }, c)))),
-    h('tbody', {}, ...lines.map((l) => h('tr', {}, h('td', {}, l.code), h('td', {}, pick(l.name) || l.code), h('td', { class: 'fee-num' }, String(l.quantity)), h('td', { class: 'fee-num' }, amount(l.amountSatang, currency)))))));
+  return h('div', { class: 'table-scroll fee-scroll', tabindex: '0' }, cardTable(h('table', { class: 'data-table fee-table' },
+    h('thead', {}, h('tr', {}, ...[t('fees.code'), t('fees.name'), t('fees.quantity'), t('fees.amount')].map((c, i) => h('th', { scope: 'col', class: i > 1 ? 'fee-num' : null }, c)))),
+    h('tbody', {}, ...lines.map((l) => h('tr', {}, h('td', {}, l.code), h('td', {}, pick(l.name) || l.code), h('td', { class: 'fee-num' }, String(l.quantity)), h('td', { class: 'fee-num' }, amount(l.amountSatang, currency))))))));
 }
 
 export function planText(plan) {
@@ -105,7 +114,7 @@ export async function invoicePanel(box, id, { say, back, me }) {
     h('div', { class: 'fee-head' }, h('h2', { class: 'fee-title' }, t('fees.invoiceTitle', { number: inv.number })), back ? busyButton(t('fees.back'), back) : ''),
     facts([
       [t('fees.issued'), when(inv.issuedAt)], [t('fees.due'), day(inv.dueOn)], [t('fees.kindLabel'), t(`fees.kind.${inv.kind}`)],
-      [t('fees.statusLabel'), h('span', { class: 'fee-badges' }, statusBadge('invoice', inv.status), overdueText(inv.overdue))],
+      [t('fees.statusLabel'), h('span', { class: 'fee-badges' }, invoiceBadge(inv), overdueText(inv.overdue))],
     ]),
     linesTable(inv.lines, cur),
     sumRows([[t('fees.total'), inv.chargedSatang], [t('fees.paid'), inv.paidSatang], [t('fees.scholarship'), inv.creditSatang], [t('fees.pending'), inv.pendingSatang], [t('fees.outstanding'), inv.outstandingSatang, true]], cur),
@@ -118,6 +127,7 @@ export async function invoicePanel(box, id, { say, back, me }) {
     parts.push(h('h3', { class: 'fee-subtitle' }, t('fees.paymentsTitle')), h('ul', { class: 'fee-list' }, ...data.payments.map((p) => h('li', { class: 'fee-card' },
       h('div', { class: 'fee-card__head' }, h('span', {}, `${day(p.paidOn)} · ${t(`fees.channel.${p.channel}`)}`), statusBadge('payment', p.status)),
       h('span', { class: 'fee-num' }, amount(p.amountSatang, cur)),
+      p.note ? h('p', { class: 'fee-warn' }, h('span', {}, t('fees.refusedBecause', { note: p.note }))) : '',
       p.mine && p.status === 'pending' ? h('div', { class: 'fee-actions' }, busyButton(t('fees.withdraw'), async () => {
         await api(`/fees/payments/${enc(p.id)}/withdraw`, { method: 'POST', body: { version: p.version } });
         say(t('fees.withdrawn'));

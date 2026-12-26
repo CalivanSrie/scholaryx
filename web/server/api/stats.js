@@ -5,6 +5,7 @@ const { createProof } = require('../lib/proof');
 const { createRateLimiter } = require('../lib/rate-limit');
 const { RateLimited } = require('../lib/rate-limits');
 const { forCtx } = require('../lib/stats');
+const { negotiate } = require('../lib/languages');
 
 const opt = { feature: 'statsExport' };
 
@@ -79,12 +80,12 @@ function register(route, ctx) {
     return x.preview(p);
   }, opt);
 
-  route('POST', '/api/stats/templates/:id/export', async ({ user, params, body, res }) => {
+  route('POST', '/api/stats/templates/:id/export', async ({ req, user, params, body, res }) => {
     const x = ready();
     x.requireExporter(user);
     const p = await x.prepare(user, params.id, body);
     take('exports', user, 'too_many_exports');
-    const f = await x.produce(user, p);
+    const f = await x.produce(user, p, negotiate(req, settings, user));
     send(res, f);
   }, opt);
 

@@ -27,8 +27,8 @@ async function studentsPart(box, state = {}) {
   const flagged = h('input', { type: 'checkbox' });
   flagged.checked = query.flagged;
   const bar = h('form', { class: 'adv-bar', role: 'search' }, field(t('advisors.search'), q), field(t('advisors.advisorLabel'), advisor),
-    showFlags ? h('label', { class: 'adv-check' }, flagged, t('advisors.onlyFlagged')) : '',
-    h('button', { type: 'submit', class: 'btn btn--outline btn--sm' }, t('advisors.find')));
+    h('button', { type: 'submit', class: 'btn btn--outline btn--sm' }, t('advisors.find')),
+    showFlags ? h('label', { class: 'adv-check' }, flagged, t('advisors.onlyFlagged')) : '');
   const read = () => ({ q: q.value.trim(), advisor: advisor.value, flagged: showFlags && flagged.checked, offset: 0 });
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -89,7 +89,8 @@ export async function officeView(box, session) {
   const loads = h('section', { class: 'adv-section' });
   const parts = [h('h2', { class: 'adv-title' }, t('advisors.officeStudents')), students, h('h2', { class: 'adv-title' }, t('advisors.officeAdvisors')), h('p', { class: 'adv-hint' }, t('advisors.loadsHint')), loads];
   const settings = h('section', { class: 'adv-section' });
-  if (session.root) parts.push(h('h2', { class: 'adv-title' }, t('advisors.settingsTitle')), settings);
+  const showSettings = session.root && document.documentElement.dataset.siteMode !== 'demo';
+  if (showSettings) parts.push(h('h2', { class: 'adv-title' }, t('advisors.settingsTitle')), settings);
   box.replaceChildren(...parts);
-  await Promise.all([studentsPart(students), loadsPart(loads, session), session.root ? settingsPart(settings) : null]);
+  await Promise.all([studentsPart(students), loadsPart(loads, session), showSettings ? settingsPart(settings) : null]);
 }

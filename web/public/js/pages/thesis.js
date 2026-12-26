@@ -5,10 +5,11 @@ import { t, pick } from '../core/i18n.js';
 import { formatDate } from '../core/format.js';
 import { withProof } from '../components/proof-dialog.js';
 import { table, field, input, select, textarea, card, chip, button, errorLine, notice, tabs, caseHref } from './registry-ui.js';
-import { markRefused } from './office-tabs.js';
+import { showRefusal, refused } from '../core/field-errors.js';
 import { nothingHere } from '../components/states.js';
 
 const KINDS = ['thesis', 'independent_study', 'project'];
+const GRADUATE = ['master', 'doctoral'];
 const EVENT_KINDS = ['proposal', 'progress', 'defence'];
 const RESULTS = ['pass', 'pass_with_revisions', 'fail'];
 const ROLES = ['chair', 'member', 'external'];
@@ -59,11 +60,11 @@ async function own(box) {
   try {
     data = await api('/thesis/me');
   } catch (err) {
-    box.replaceChildren(errorLine(err));
+    box.replaceChildren(errorLine(err, () => own(box)));
     return;
   }
-  const busy = data.items.some((x) => OPEN.includes(x.status) && x.status !== 'proposed');
-  box.replaceChildren(...data.items.map((x) => thesisCard(x, () => own(box))), busy ? '' : proposeCard(() => own(box)));
+  const closed = data.items.some((x) => x.status === 'completed' || (OPEN.includes(x.status) && x.status !== 'proposed'));
+  box.replaceChildren(...data.items.map((x) => thesisCard(x, () => own(box))), closed ? '' : proposeCard(() => own(box), data.level));
 }
 
 async function supervising(box) {
@@ -71,7 +72,7 @@ async function supervising(box) {
     const data = await api('/thesis/supervising');
     box.replaceChildren(...(data.items.length ? data.items.map((x) => thesisCard(x, () => supervising(box))) : [notice(t('thesis.none'))]));
   } catch (err) {
-    box.replaceChildren(errorLine(err));
+    box.replaceChildren(errorLine(err, () => supervising(box)));
   }
 }
 
@@ -80,7 +81,7 @@ async function office(box) {
   try {
     data = await api('/thesis/office?limit=200');
   } catch (err) {
-    box.replaceChildren(errorLine(err));
+    box.replaceChildren(errorLine(err, () => office(box)));
     return;
   }
   const detail = h('div', { 'aria-live': 'polite' });
@@ -116,8 +117,9 @@ function teacherPicker(label) {
   return { el: h('div', { class: 'rg-pick' }, field(label, q), find, field(t('thesis.teacher'), pickEl)), value: () => pickEl.value };
 }
 
-function proposeCard(done) {
+function proposeCard(done, level = '') {
   const kind = select(KINDS.map((k) => ({ value: k, label: t(`thesis.kind.${k}`) })));
+  kind.value = GRADUATE.includes(level) ? 'thesis' : 'project';
   const en = input({ maxlength: '300' });
   const th = input({ maxlength: '300' });
   const advisor = teacherPicker(t('thesis.mainAdvisor'));
@@ -128,20 +130,23 @@ function proposeCard(done) {
         await api('/thesis/me', { method: 'POST', body: { kind: kind.value, title: { en: en.value.trim(), th: th.value.trim() }, advisorId: advisor.value() } });
         done();
       } catch (err) {
-        markRefused({ kind, title: en, 'title.en': en, 'title.th': th, advisorId: advisor.el.querySelector('select') }, err);
-        out.replaceChildren(errorLine(err));
+        const line = notice('', 'bad');
+        out.replaceChildren(line);
+        showRefusal({ inputs: { kind, title: en, 'title.th': th, advisorId: advisor.el.querySelector('select') }, err, box: line });
       }
     }, 'primary')), out);
 }
 
 function thesisCard(x, refresh) {
   const out = h('div', { 'aria-live': 'polite' });
-  const run = (fn) => async () => {
+  const run = (fn, inputs = {}) => async () => {
     try {
       await fn();
       refresh();
     } catch (err) {
-      out.replaceChildren(errorLine(err));
+      const line = notice('', 'bad');
+      out.replaceChildren(line);
+      showRefusal({ inputs, err, box: line });
     }
   };
   const people = [...x.advisors.map((a) => `${a.name} (${t(`thesis.advisorRole.${a.role}`)})`), ...x.committee.map((m) => `${m.name}${m.affiliation ? `, ${m.affiliation}` : ''} (${t(`thesis.role.${m.role}`)})`)];
@@ -153,7 +158,7 @@ function thesisCard(x, refresh) {
   if (x.events.length) {
     parts.push(table([t('thesis.col.kind'), t('thesis.col.date'), t('thesis.col.time'), t('thesis.col.place'), t('thesis.col.status'), ''], x.events.map((e) => [
       t(`thesis.event.${e.kind}`), formatDate(e.date), `${e.start}–${e.end}`, e.online ? t('thesis.online') : e.place, h('span', {}, t(`thesis.eventStatus.${e.status}`), e.note ? h('span', { class: 'rg-muted' }, ` · ${t('thesis.recordedNote')}: ${e.note}`) : ''),
-      e.status === 'scheduled' && x.can.record ? resultForm(e, run) : (e.caseId && x.level !== 'own' ? h('a', { href: caseHref(e.caseId) }, t('thesis.openCase')) : ''),
+      e.status === 'scheduled' && x.can.record ? resultForm(e, run) : (e.caseId && x.level !== 'own' ? h('a', { class: 'link', href: caseHref(e.caseId) }, t('thesis.openCase')) : ''),
     ])));
   }
   if (x.submissions.length) parts.push(table([t('thesis.col.round'), t('thesis.col.status'), ''], x.submissions.map((s) => [String(s.round), t(`thesis.subStatus.${s.status}`), h('a', { href: `/api/thesis/${encodeURIComponent(x.id)}/submissions/${encodeURIComponent(s.id)}/file` }, t('thesis.download'))])));
@@ -175,10 +180,10 @@ function submitForm(x, run) {
   const picker = h('input', { type: 'file', accept: '.pdf,application/pdf' });
   return h('div', { class: 'rg-inline' }, field(t('thesis.finalFile'), picker), button(t('thesis.submitFile'), run(async () => {
     const file = picker.files && picker.files[0];
-    if (!file) return;
+    if (!file) throw refused({ file: 'required' });
     const up = await uploadFile('/thesis/me/files', file, 'thesisFile');
     await api(`/thesis/${encodeURIComponent(x.id)}/submissions`, { method: 'POST', body: { fileId: up.id } });
-  }), 'primary'));
+  }, { file: picker }), 'primary'));
 }
 
 function committeeForm(x, run) {
@@ -206,5 +211,5 @@ function eventForm(x, run) {
   return h('details', { class: 'rg-details' }, h('summary', {}, t('thesis.schedule')),
     field(t('thesis.col.kind'), kind), field(t('thesis.col.date'), date), field(t('thesis.start'), startAt), field(t('thesis.end'), end), field(t('thesis.col.place'), place),
     h('label', { class: 'rg-check' }, online, t('thesis.online')),
-    button(t('thesis.addEvent'), run(() => api(`/thesis/${encodeURIComponent(x.id)}/events`, { method: 'POST', body: { kind: kind.value, date: date.value, start: startAt.value, end: end.value, place: place.value.trim(), online: online.checked } })), 'primary'));
+    button(t('thesis.addEvent'), run(() => api(`/thesis/${encodeURIComponent(x.id)}/events`, { method: 'POST', body: { kind: kind.value, date: date.value, start: startAt.value, end: end.value, place: place.value.trim(), online: online.checked } }), { kind, date, start: startAt, end, place }), 'primary'));
 }

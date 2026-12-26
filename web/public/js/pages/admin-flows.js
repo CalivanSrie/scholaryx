@@ -148,8 +148,8 @@ function openEditor(x) {
     addApprover.addEventListener('click', () => { s.approvers.push(blankApprover()); paint(); });
     const mode = select(s.mode, state.data.modes.map((m) => [m, t(`workflow.mode.${m}`)]), { id: `fl-${i}-mode` });
     mode.addEventListener('change', () => { s.mode = mode.value; });
-    const sla = h('input', { class: 'field__input', id: `fl-${i}-sla`, type: 'number', inputmode: 'numeric', min: '0', max: String(limits.slaHours), step: '1', value: String(s.slaHours || 0) });
-    sla.addEventListener('input', () => { s.slaHours = Math.max(0, Math.floor(Number(sla.value) || 0)); });
+    const sla = h('input', { class: 'field__input', id: `fl-${i}-sla`, type: 'number', inputmode: 'numeric', min: '0', max: String(limits.slaHours), step: '1', value: Number.isNaN(s.slaHours) ? '' : String(s.slaHours || 0) });
+    sla.addEventListener('input', () => { s.slaHours = sla.validity && sla.validity.badInput ? Number.NaN : Number(sla.value); });
     const parallel = h('input', { type: 'checkbox', checked: s.parallel });
     parallel.addEventListener('change', () => { s.parallel = parallel.checked; });
     const proof = h('input', { type: 'checkbox', checked: Boolean(x.forceProof || s.requireProof), disabled: Boolean(x.forceProof) });
@@ -207,9 +207,24 @@ function openEditor(x) {
     h('div', { class: 'sheet__actions' }, reset, cancel, save));
   const dialog = h('dialog', { class: 'sheet sheet--flow', 'aria-labelledby': 'fl-title' }, form);
 
+  const slaError = () => t('workflow.flows.error.sla', { max: limits.slaHours });
+  const markSteps = () => {
+    paint();
+    if (!errors.size) return;
+    formError.textContent = t('workflow.flows.error.check');
+    formError.hidden = false;
+  };
+
   const send = async (body, button) => {
     formError.hidden = true;
     errors.clear();
+    (body.steps || []).forEach((s, i) => {
+      if (!Number.isInteger(s.slaHours) || s.slaHours < 0 || s.slaHours > limits.slaHours) errors.set(i, slaError());
+    });
+    if (errors.size) {
+      markSteps();
+      return;
+    }
     button.setAttribute('aria-busy', 'true');
     try {
       await withProof((proof) => api(`/admin/workflow/flows/${encodeURIComponent(x.type)}`, { method: 'POST', body: { ...body, ...proof } }));
@@ -222,18 +237,14 @@ function openEditor(x) {
       if (fields) {
         for (const [key, code] of Object.entries(fields)) {
           const m = /^steps\.(\d+)/.exec(key);
-          const text = t(`workflow.flows.error.${FIELD_CODES.includes(code) ? code : 'invalid'}`, { language: languageName(requiredLanguage()) });
+          const text = key.endsWith('.slaHours') ? slaError() : t(`workflow.flows.error.${FIELD_CODES.includes(code) ? code : 'invalid'}`, { language: languageName(requiredLanguage()) });
           if (m) errors.set(Number(m[1]), text);
           else {
             formError.textContent = text;
             formError.hidden = false;
           }
         }
-        paint();
-        if (errors.size) {
-          formError.textContent = t('workflow.flows.error.check');
-          formError.hidden = false;
-        }
+        markSteps();
       } else {
         formError.textContent = errorFor(err);
         formError.hidden = false;

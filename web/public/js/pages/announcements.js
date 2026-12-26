@@ -5,17 +5,14 @@ import { t, pick } from '../core/i18n.js';
 import { formatDate, formatDateTime } from '../core/format.js';
 import { toast } from '../core/toast.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { pager as pagerBar } from '../components/pager.js';
 
 const PAGE = 20;
 const enc = encodeURIComponent;
 const state = { offset: 0, open: null };
 
-function say(text) {
-  const box = $('#an-message');
-  box.textContent = text || '';
-  box.hidden = !text;
-}
+const say = (text) => tell($('#an-message'), text);
 
 function stateText(a) {
   if (a.requireAck && !a.ackAt) return t('announcements.state.needsAck');

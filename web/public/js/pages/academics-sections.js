@@ -8,15 +8,18 @@ import { addImportButton } from '../components/import-panel.js';
 import { emptyState, errorState, skeletons } from '../components/states.js';
 import {
   PAGE, state, field, input, openForm, rowCard, smallButton, busy, pager, termOptions, unitSelect, unitName, manageable, toolbar, list,
-  scheduleLines, peopleText, errorFor, fieldText,
+  scheduleLines, meetingText, peopleText, errorFor, fieldText, termClosed, closedNote, saveAfterAsking,
 } from './academics-ui.js';
+import { bringIntoSight, refused } from '../core/field-errors.js';
 import { creditsText } from './academics-courses.js';
+import { cardTable } from '../components/table-cards.js';
+import { pickSearch } from './pick-search.js';
 
 const MEETING_KINDS = ['C', 'L', 'R', 'S', 'T'];
 
 const STATUSES = ['enrolled', 'waitlisted', 'withdrawn', 'audit'];
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
-const view = { termId: '', course: '', offset: 0, list: null, pagerSlot: null, termPick: null, seq: 0 };
+const view = { termId: '', course: '', offset: 0, list: null, pagerSlot: null, termPick: null, add: null, closed: null, seq: 0 };
 
 export const sectionTitle = (s) => `${s.course.code} ${pick(s.course.name)} · ${t('academics.sections.sectionNo', { no: s.section })}`;
 
@@ -29,16 +32,20 @@ export function setUpSections(root) {
   view.list = list();
   view.pagerSlot = h('div');
   view.termPick = h('select', { class: 'field__input', id: 'ac-sec-term' }, termOptions(state.overview.terms, view.termId, { any: true }));
-  view.termPick.addEventListener('change', () => { view.termId = view.termPick.value; view.offset = 0; load(); });
+  view.termPick.addEventListener('change', () => { view.termId = view.termPick.value; view.offset = 0; drawClosed(); load(); });
   const course = input('ac-sec-course', '', { type: 'search', maxlength: 20, spellcheck: 'false', placeholder: 'CS101' });
   course.addEventListener('input', debounce(() => { view.course = course.value.trim().toUpperCase(); view.offset = 0; load(); }));
   const tools = toolbar();
-  if (manageable()) tools.append(smallButton(t('academics.sections.add'), () => openSection(null), { tone: 'btn--primary', iconName: 'users' }));
+  view.add = manageable() ? smallButton(t('academics.sections.add'), () => openSection(null), { tone: 'btn--primary', iconName: 'users' }) : null;
+  view.closed = closedNote();
+  if (view.add) tools.append(view.add);
+  drawClosed();
   root.replaceChildren(
     h('div', { class: 'ac-filters' },
       field('ac-sec-term', t('academics.term'), view.termPick),
       field('ac-sec-course', t('academics.sections.courseFilter'), course),
       tools),
+    view.closed,
     view.list,
     view.pagerSlot);
   if (manageable()) {
@@ -52,10 +59,17 @@ export function setUpSections(root) {
   load();
 }
 
+function drawClosed() {
+  const closed = manageable() && termClosed(view.termId);
+  view.closed.hidden = !closed;
+  if (view.add) view.add.hidden = closed;
+}
+
 export function sectionsTermsChanged() {
   if (!view.termPick) return;
   if (view.termId && !state.overview.terms.some((x) => x.id === view.termId)) view.termId = '';
   view.termPick.replaceChildren(...termOptions(state.overview.terms, view.termId, { any: true }));
+  drawClosed();
   load();
 }
 
@@ -109,7 +123,9 @@ export async function openRoster(id, onChange = () => {}) {
       body.replaceChildren(h('p', { class: 'form-error', role: 'alert' }, errorFor(err)));
       return;
     }
-    const { section: s, students, canManage } = data;
+    const { section: s, students } = data;
+    const canManage = data.canManage && !data.termClosed;
+    const refusal = h('p', { class: 'form-error', role: 'alert', hidden: true });
     dialog.querySelector('#ac-roster-title').textContent = sectionTitle(s);
     const facts = h('dl', { class: 'ac-facts' },
       fact(t('academics.term'), s.termId),
@@ -120,10 +136,10 @@ export async function openRoster(id, onChange = () => {}) {
     const tools = [];
     if (canManage) {
       tools.push(smallButton(t('academics.edit'), () => openSection(s, async () => { await draw(); onChange(); })));
-      tools.push(smallButton(t('academics.delete'), (b) => removeSection(s, b, () => { dialog.close(); onChange(); }), { tone: 'btn--danger-soft' }));
+      tools.push(smallButton(t('academics.delete'), (b) => removeSection(s, b, refusal, () => { dialog.close(); onChange(); }), { tone: 'btn--danger-soft' }));
     }
     const rows = students.length
-      ? h('div', { class: 'table-scroll ac-table-wrap', tabindex: '0' }, h('table', { class: 'data-table ac-table' },
+      ? h('div', { class: 'table-scroll ac-table-wrap', tabindex: '0' }, cardTable(h('table', { class: 'data-table ac-table' },
         h('thead', {}, h('tr', {},
           h('th', { scope: 'col' }, t('academics.sections.studentId')),
           h('th', { scope: 'col' }, t('academics.sections.name')),
@@ -133,11 +149,13 @@ export async function openRoster(id, onChange = () => {}) {
           h('td', {}, p.studentId || '–'),
           h('td', {}, p.name),
           h('td', {}, canManage ? statusPicker(s, p, draw, onChange) : t(`academics.enrollment.${p.status}`)),
-          canManage ? h('td', {}, smallButton(t('academics.remove'), (b) => removeStudent(s, p, b, draw, onChange), { tone: 'btn--danger-soft' })) : null)))))
+          canManage ? h('td', {}, smallButton(t('academics.remove'), (b) => removeStudent(s, p, b, draw, onChange), { tone: 'btn--danger-soft' })) : null))))))
       : h('p', { class: 'field__hint' }, t('academics.sections.noStudents'));
     body.replaceChildren(...[
+      data.canManage && data.termClosed ? closedNote() : null,
       facts,
       tools.length ? h('div', { class: 'ac-toolbar' }, tools) : null,
+      refusal,
       h('h3', { class: 'ac-group__title' }, t('academics.sections.rosterCount', { n: students.length })),
       canManage ? addStudentForm(s, draw, onChange) : null,
       rows].filter(Boolean));
@@ -150,15 +168,26 @@ const fact = (label, value) => h('div', { class: 'ac-facts__item' }, h('dt', {},
 function statusPicker(s, p, draw, onChange) {
   const sel = h('select', { class: 'field__input ac-status', 'aria-label': t('academics.sections.statusOf', { name: p.name }) },
     STATUSES.map((v) => h('option', { value: v, selected: v === p.status }, t(`academics.enrollment.${v}`))));
-  sel.addEventListener('change', () => busy(sel, async () => {
-    try {
-      await api(`/academics/sections/${encodeURIComponent(s.id)}/enrollments`, { method: 'POST', body: { studentId: p.studentId, status: sel.value } });
-      toast(t('academics.saved'));
-    } finally {
-      await draw();
-      onChange();
+  sel.addEventListener('change', async () => {
+    const status = sel.value;
+    if (status === 'withdrawn') {
+      const sure = await confirmBox(t('academics.sections.withdrawConfirm', { name: p.name, section: sectionTitle(s) }), { danger: true, title: t('academics.sections.withdrawTitle'), confirmLabel: t('academics.sections.withdraw') });
+      if (!sure) {
+        sel.value = p.status;
+        sel.focus();
+        return;
+      }
     }
-  }));
+    await busy(sel, async () => {
+      try {
+        await api(`/academics/sections/${encodeURIComponent(s.id)}/enrollments`, { method: 'POST', body: { studentId: p.studentId, status } });
+        toast(t('academics.saved'));
+      } finally {
+        await draw();
+        onChange();
+      }
+    });
+  });
   return sel;
 }
 
@@ -201,10 +230,19 @@ async function removeStudent(s, p, button, draw, onChange) {
   });
 }
 
-async function removeSection(s, button, done) {
+async function removeSection(s, button, note, done) {
   if (!(await confirmBox(t('academics.sections.deleteConfirm', { name: sectionTitle(s) }), { danger: true, confirmLabel: t('academics.delete') }))) return;
+  note.hidden = true;
   await busy(button, async () => {
-    await withProof((proof) => api(`/academics/sections/${encodeURIComponent(s.id)}/delete`, { method: 'POST', body: { ...proof } }));
+    try {
+      await withProof((proof) => api(`/academics/sections/${encodeURIComponent(s.id)}/delete`, { method: 'POST', body: { ...proof } }));
+    } catch (err) {
+      if (!err || err.code !== 'section_in_use') throw err;
+      note.textContent = errorFor(err);
+      note.hidden = false;
+      bringIntoSight(note);
+      return;
+    }
     toast(t('academics.deleted'));
     done();
   });
@@ -250,15 +288,35 @@ function meetingEditor(initial) {
   };
 }
 
+function clashText(c) {
+  const what = [
+    c.rooms.length ? t('academics.sections.clashRoom', { list: c.rooms.join(', ') }) : '',
+    c.teachers.length ? t('academics.sections.clashTeacher', { list: c.teachers.join(', ') }) : '',
+  ].filter(Boolean).join(' · ');
+  return `• ${c.courseCode} ${t('academics.sections.sectionNo', { no: c.section })} ${c.times.map(meetingText).join(', ')} (${what})`;
+}
+
 function openSection(s, done = load) {
   const isNew = !s;
-  const term = h('select', { class: 'field__input', id: 'ac-sf-term', disabled: !isNew }, termOptions(state.overview.terms, s ? s.termId : view.termId || state.overview.currentTermId));
+  const terms = isNew ? state.overview.terms.filter((x) => x.status !== 'closed') : state.overview.terms;
+  const term = h('select', { class: 'field__input', id: 'ac-sf-term', disabled: !isNew }, termOptions(terms, s ? s.termId : view.termId || state.overview.currentTermId));
   const code = input('ac-sf-course', s ? s.courseCode : '', { maxlength: 20, spellcheck: 'false', disabled: !isNew });
   const no = input('ac-sf-no', s ? s.section : '', { maxlength: 10, spellcheck: 'false', disabled: !isNew, placeholder: '01' });
   const teachers = input('ac-sf-teachers', s ? s.teachers.map((x) => x.studentId).filter(Boolean).join(', ') : '', { maxlength: 800, spellcheck: 'false' });
   const seats = input('ac-sf-seats', s && Number.isInteger(s.seats) ? s.seats : '', { type: 'number', inputmode: 'numeric', min: 0, max: 100000, step: 1 });
   const unit = unitSelect('ac-sf-unit', s ? s.unitId : '', { emptyLabel: isNew ? t('academics.sections.courseUnit') : '' });
   const meetings = meetingEditor(s ? s.schedule : [{}]);
+  const finder = pickSearch({
+    id: 'ac-sf-find-teacher',
+    label: t('academics.sections.findTeacher'),
+    search: async (q) => (await api(`/academics/teachers?q=${encodeURIComponent(q)}`)).teachers,
+    text: (x) => `${x.name} · ${x.login}`,
+    onPick: (x) => {
+      const listed = teachers.value.split(/[\s,;]+/).filter(Boolean);
+      if (!listed.includes(x.login)) teachers.value = [...listed, x.login].join(', ');
+      teachers.dispatchEvent(new Event('input'));
+    },
+  });
   openForm({
     title: isNew ? t('academics.sections.add') : t('academics.sections.edit', { name: sectionTitle(s) }),
     wide: true,
@@ -268,19 +326,27 @@ function openSection(s, done = load) {
       field('ac-sf-no', t('academics.sections.section'), no),
       field('ac-sf-seats', t('academics.sections.seats'), seats, t('academics.sections.seatsHint')),
       field('ac-sf-teachers', t('academics.sections.teachers'), teachers, t('academics.sections.teachersHint')),
+      finder,
       field('ac-sf-unit', t('academics.unit'), unit, isNew ? t('academics.sections.unitHint') : ''),
       meetings.node,
     ],
     errorMap: { termId: 'ac-sf-term', courseCode: 'ac-sf-course', section: 'ac-sf-no', seats: 'ac-sf-seats', teachers: 'ac-sf-teachers', unitId: 'ac-sf-unit', schedule: 'ac-sec-schedule' },
     onSubmit: async () => {
+      const filled = meetings.value().filter((m) => m.start || m.end || m.room);
+      if (filled.some((m) => !m.start || !m.end)) throw refused({ schedule: 'meeting_times' });
+      if (filled.some((m) => m.start >= m.end)) throw refused({ schedule: 'end_before_start' });
       const body = {
         teachers: teachers.value.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean),
         seats: seats.value === '' ? null : Number(seats.value),
         unitId: unit.value,
-        schedule: meetings.value().filter((m) => m.start || m.end || m.room),
+        schedule: filled,
       };
-      if (isNew) await api('/academics/sections', { method: 'POST', body: { ...body, termId: term.value, courseCode: code.value.trim().toUpperCase(), section: no.value.trim() } });
-      else await api(`/academics/sections/${encodeURIComponent(s.id)}`, { method: 'POST', body });
+      const place = isNew ? { termId: term.value, courseCode: code.value.trim().toUpperCase(), section: no.value.trim() } : {};
+      await saveAfterAsking((extra) => api(`/academics/sections${isNew ? '' : `/${encodeURIComponent(s.id)}`}`, { method: 'POST', body: { ...body, ...place, ...extra } }), 'section_clash', (found) => ({
+        message: t('academics.sections.clashConfirm', { list: found.map(clashText).join('\n') }),
+        confirmLabel: t('academics.sections.clashAnyway'),
+        answer: { confirmClash: found.map((c) => c.sectionId) },
+      }));
       toast(t('academics.saved'));
       await done();
     },

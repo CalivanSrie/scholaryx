@@ -1,6 +1,7 @@
 'use strict';
 
 const R = require('./rules');
+const { holdOwnFiles } = require('../keyed-lock');
 
 module.exports = function reporter(svc) {
   const own = async (user, id) => {
@@ -77,4 +78,6 @@ module.exports = function reporter(svc) {
     const saved = await svc.save({ ...issue, rating: given.rating, ratingNote: note, ratedAt: at }, version, [eventOf('rated', user, { to: String(given.rating), at })]);
     return answer(saved, user);
   };
+
+  holdOwnFiles(svc, ['comment']);
 };

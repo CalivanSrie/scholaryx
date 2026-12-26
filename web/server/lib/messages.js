@@ -297,11 +297,13 @@ function createMessages({ db, settings, mail, network = null, siteSettings, secu
    * Checks and saves one message. Throws HttpError 400 (fields), 429 (too many) or 404 (unknown kind).
    * Returns { saved: boolean } (false for a robot caught by the hidden field: it is told "thank you").
    */
-  async function submit(kind, input, { ip }) {
+  async function submit(kind, input, { ip, typed = null }) {
     if (!KINDS.includes(kind)) throw new HttpError(404, 'not_found');
     const src = input && typeof input === 'object' ? input : {};
     limitOrThrow(attempts, ip);
-    const { value, errors } = validateSubmission(kind, src, { categories: contactSettings().categories });
+    const offered = { categories: contactSettings().categories };
+    const { value, errors } = validateSubmission(kind, src, offered);
+    if (typed) Object.assign(errors, validateSubmission(kind, typed, offered).errors);
     const stamp = tokenProblem(kind, src._t);
     if (stamp) errors.form = stamp;
     const robot = typeof src.website === 'string' && src.website.trim() !== '';

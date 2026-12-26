@@ -76,7 +76,7 @@ const SOURCES = {
 };
 
 function stylesReady() {
-  if (document.querySelector(`link[rel="stylesheet"][href="${STYLES}"]`)) return Promise.resolve();
+  if (document.querySelector(`link[rel="stylesheet"][href^="${STYLES}"]`)) return Promise.resolve();
   return new Promise((done) => {
     const link = h('link', { rel: 'stylesheet', href: STYLES });
     link.addEventListener('load', done, { once: true });
@@ -107,7 +107,8 @@ export async function showAttention(me) {
   const back = document.activeElement;
   const count = h('p', { class: 'ack__count', id: 'ack-count' });
   const kind = h('p', { class: 'ack__kind' });
-  const title = h('h2', { class: 'sheet__title ack__title', id: 'ack-title' });
+  const title = h('h2', { class: 'sheet__title ack__title', id: 'ack-title', tabindex: '-1' });
+  title.style.outline = 'none';
   const text = h('div', { class: 'ack__text', id: 'ack-text', tabindex: '0', role: 'region', 'aria-labelledby': 'ack-title' });
   const note = h('p', { class: 'ack__note', hidden: true });
   const error = h('p', { class: 'form-error ack__error', role: 'alert', hidden: true });
@@ -142,7 +143,7 @@ export async function showAttention(me) {
     text.hidden = !content;
     error.hidden = true;
     note.hidden = !(content && readOnly) && !failure;
-    note.textContent = failure ? errorText(failure) : content && readOnly ? t('sitemode.error.demo_locked') : '';
+    note.textContent = failure ? errorText(failure) : content && readOnly ? (me.demoReadOnly ? t('sitemode.readOnlyAdmin') : t('sitemode.error.demo_locked')) : '';
     const required = Boolean(content) && !readOnly && item.required;
     closable = !required;
     const list = [];
@@ -180,7 +181,7 @@ export async function showAttention(me) {
     }
     actions.replaceChildren(...list);
     text.scrollTop = 0;
-    (content ? text : list[list.length - 1]).focus();
+    (content ? title : list[list.length - 1]).focus();
   };
 
   const open = (next) => {

@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="/css/components/field.css">
   <link rel="stylesheet" href="/css/components/chip.css">
   <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
   <link rel="stylesheet" href="/css/pages/auth.css">
   <link rel="stylesheet" href="/css/components/two-factor.css">
   <link rel="stylesheet" href="/css/components/demo-try.css">
@@ -40,7 +41,7 @@
 
         <div class="field">
           <label class="field__label" for="identifier" data-i18n="login.identifier"></label>
-          <input class="field__input" id="identifier" name="identifier" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+          <input class="field__input" id="identifier" name="identifier" autocomplete="username webauthn"autocapitalize="off" spellcheck="false" required>
         </div>
 
         <div class="field field--with-action">
@@ -55,11 +56,12 @@
 
         <p class="form-error" id="login-error" role="alert" hidden></p>
 
-        <button class="btn btn--primary btn--lg btn--block" type="submit" id="login-submit" data-i18n="login.submit"></button>
+        <button class="btn btn--primary btn--lg btn--block" type="submit" id="login-submit" data-wait-loader disabled data-i18n="login.submit"></button>
+        <p class="auth__switch" id="demo-empty-hint" hidden><button class="btn btn--outline btn--block" type="button" id="demo-try-open" data-wait-loader disabled data-i18n="sitemode.try.title"></button></p>
 
         <p class="divider" id="login-or" hidden><span data-i18n="login.or"></span></p>
 
-        <button class="alt-btn alt-btn--wide" type="button" id="btn-passkey" hidden>
+        <button class="alt-btn alt-btn--wide" type="button" id="btn-passkey" data-passkey hidden>
           <span class="alt-btn__icons" aria-hidden="true">
             <svg class="icon"><use href="/assets/icons.svg#fingerprint"/></svg>
             <svg class="icon"><use href="/assets/icons.svg#face-scan"/></svg>
@@ -73,13 +75,8 @@
           <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#building"/></svg>
           <span data-i18n="login.university"></span>
         </button>
-
-        <section class="demo-try" id="demo-try" aria-labelledby="demo-try-title" hidden>
-          <h2 class="demo-try__title" id="demo-try-title" data-i18n="sitemode.try.title"></h2>
-          <p class="demo-try__hint" data-i18n="sitemode.try.hint"></p>
-          <div class="demo-try__buttons" id="demo-try-buttons"></div>
-        </section>
       </form>
+      <p class="auth__switch" id="server-row" hidden><button class="btn btn--outline" type="button" id="change-server" data-i18n="login.changeServer"></button></p>
     </section>
     <div class="auth__links" data-web-only>
       <p class="auth__forgot" id="privacy-notice-link" hidden><a href="/privacy-notice" data-i18n="privacy.public.link"></a></p>

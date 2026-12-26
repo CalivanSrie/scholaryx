@@ -3,18 +3,16 @@ import { api } from '../core/api.js';
 import { $, h } from '../core/dom.js';
 import { t, pick, formatDate, getLang } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { openCaseDialog } from './grade-staff-common.js';
 import { setUpOffice, setUpTypes } from './competency-office.js';
+import { cardTable } from '../components/table-cards.js';
 
 const CASE_ID = /^[\w-]{1,64}$/;
 const tabs = [];
 const views = {};
 
-const say = (text) => {
-  const box = $('#gd-message');
-  box.textContent = text;
-  box.hidden = !text;
-};
+const say = (text) => tell($('#gd-message'), text);
 
 const score = (v) => (v === null || v === undefined ? '-' : String(v));
 
@@ -34,7 +32,7 @@ export function testTable(test, { print = true } = {}) {
   return h('section', { class: 'gd-card', 'aria-label': pick(test.name) },
     h('h2', { class: 'gd-card__title' }, pick(test.name)),
     h('div', { class: 'table-scroll gd-scroll', tabindex: '0', role: 'region', 'aria-label': pick(test.name) },
-      h('table', { class: 'data-table gd-table' }, h('thead', {}, h('tr', {}, head.map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, rows))));
+      cardTable(h('table', { class: 'data-table gd-table' }, h('thead', {}, h('tr', {}, head.map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, rows)))));
 }
 
 async function mine() {

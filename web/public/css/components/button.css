@@ -47,6 +47,7 @@
   .btn, .btn--sm, .chip, .icon-btn { min-height: 2.75rem; }
   .btn { min-height: 3rem; min-width: 3rem; }
   .btn--sm, .icon-btn { min-width: 2.75rem; }
+  .btn--sm:not([aria-label]) { min-width: 4rem; }
 }
 @media (max-width: 959.98px) {
   .btn--sm { font-size: var(--fs-sm); }

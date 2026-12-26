@@ -6,7 +6,7 @@
   min-width: 0;
   box-sizing: border-box;
   margin: 0;
-  padding: .25rem max(1rem, env(safe-area-inset-right)) .25rem max(1rem, env(safe-area-inset-left));
+  padding: calc(env(safe-area-inset-top) + .25rem) max(1rem, env(safe-area-inset-right)) .25rem max(1rem, env(safe-area-inset-left));
   background: var(--c-surface);
   color: var(--c-text-2);
   border-bottom: 1px solid var(--c-line);
@@ -33,9 +33,21 @@
   vertical-align: .05rem;
 }
 
-@media (orientation: landscape) and (max-height: 26em) {
-  .demo-banner { padding-block: .125rem; }
+.demo-banner__short { display: none; }
+.demo-banner:focus-visible { outline: 2px solid var(--c-focus); outline-offset: -2px; }
+@media screen and (max-width: 44.99em) {
+  html:not([data-app]) .demo-banner { cursor: pointer; }
+  .demo-banner__short { margin: 0; font-size: var(--fs-xs); line-height: 1.4; overflow-wrap: break-word; }
+  html:not([data-app]) .demo-banner:not(:focus) .demo-banner__text { display: none; }
+  html:not([data-app]) .demo-banner:not(:focus) .demo-banner__short { display: block; }
+  .demo-banner__short::before { content: ""; display: inline-block; width: .5rem; height: .5rem; margin-inline-end: .5rem; border-radius: 50%; background: var(--c-warn); vertical-align: .05rem; }
 }
+
+@media (orientation: landscape) and (max-height: 26em) {
+  .demo-banner { padding-block: calc(env(safe-area-inset-top) + .125rem) .125rem; }
+}
+
+:where([data-site-mode="demo"]) body > .app { --top-inset: 0px; }
 
 :where([data-site-mode="demo"]) body:has(> .app) { display: flex; flex-direction: column; min-height: 100dvh; }
 :where([data-site-mode="demo"]) body > .app { flex: 1 0 auto; min-height: 0; }
@@ -46,15 +58,15 @@
 :where([data-demo-read-only]) .app-main form:not([role="search"], [method="get"]) :is(button[type="submit"], button:not([type])),
 :where([data-demo-read-only]) .app-main button:is(.btn--danger, .btn--primary):not(form:is([role="search"], [method="get"]) *) { display: none; }
 
-:where([data-site-mode="demo"]) .lp-banner__img { max-height: max(12rem, calc(100dvh - 20.5rem)); }
-:where([data-site-mode="demo"]) .lp-has-social .lp-banner__img { max-height: max(12rem, calc(100dvh - 23.5rem)); }
+:where([data-site-mode="demo"]) .lp-banner__img { max-height: max(12rem, calc(100dvh - 20.5rem - var(--lp-legal))); }
+:where([data-site-mode="demo"]) .lp-has-social .lp-banner__img { max-height: max(12rem, calc(100dvh - 23.5rem - var(--lp-legal))); }
 @media (max-width: 44.99em) {
-  :where([data-site-mode="demo"]) .lp-banner__img { max-height: max(12rem, calc(100dvh - 25rem)); }
-  :where([data-site-mode="demo"]) .lp-has-social .lp-banner__img { max-height: max(12rem, calc(100dvh - 28.75rem)); }
+  :where([data-site-mode="demo"]) .lp-banner__img { max-height: max(12rem, calc(100dvh - 25rem - var(--lp-legal))); }
+  :where([data-site-mode="demo"]) .lp-has-social .lp-banner__img { max-height: max(12rem, calc(100dvh - 28.75rem - var(--lp-legal))); }
 }
 @media (min-width: 45em) {
-  :where([data-site-mode="demo"]) .lp-hero--default { min-height: min(calc(78dvh - 2rem), calc(100dvh - 14.5rem)); }
-  :where([data-site-mode="demo"]) .lp-has-social .lp-hero--default { min-height: min(calc(78dvh - 5rem), calc(100dvh - 17.5rem)); }
+  :where([data-site-mode="demo"]) .lp-hero--default { min-height: min(calc(78dvh - 3rem), calc(100dvh - 15.5rem - var(--lp-legal))); }
+  :where([data-site-mode="demo"]) .lp-has-social .lp-hero--default { min-height: min(calc(78dvh - 6rem), calc(100dvh - 18.5rem - var(--lp-legal))); }
 }
 :where([data-site-mode="demo"]) .lang-corner {
   position: static;
@@ -62,6 +74,16 @@
   justify-content: flex-end;
   padding: .75rem max(1rem, env(safe-area-inset-right)) 0 1rem;
 }
-:where([data-site-mode="demo"]) .lang-corner + .auth { padding-top: calc(env(safe-area-inset-top) + 1.5rem); }
+:where([data-site-mode="demo"]) .lang-corner + .auth { padding-top: 1.5rem; }
 :where([data-site-mode="demo"]) .auth-page { display: flex; flex-direction: column; }
 :where([data-site-mode="demo"]) .auth-page > .auth { flex: 1 0 auto; box-sizing: border-box; width: 100%; min-height: 0; }
+@media (min-width: 20em) and (max-width: 39.99em) and (max-height: 58em), (min-width: 40em) and (max-width: 959.98px) and (max-height: 40em) {
+  :where([data-site-mode="demo"]) .lang-corner {
+    position: relative;
+    inset: auto;
+    align-items: flex-start;
+    box-sizing: border-box;
+    height: .75rem;
+  }
+  :where([data-site-mode="demo"]) .lang-corner + .auth { padding-top: .25rem; }
+}

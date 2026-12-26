@@ -1,6 +1,7 @@
 'use strict';
 
 const { createGradeService } = require('../grades');
+const F = require('./facts');
 
 const step = (id, name, approvers, requireProof = true) => ({ id, name, approvers, mode: 'any', parallel: false, slaHours: 72, escalateTo: null, requireProof });
 const perm = (permission) => [{ kind: 'permission', permission }];
@@ -18,7 +19,7 @@ const DEFS = [
     step('dean', { en: 'Dean', th: 'คณบดี' }, [{ kind: 'role', roleId: 'dean', scope: 'case' }]),
     step('registrar', APPROVE, perm('grades.approve')),
   ], ['approve', 'return', 'reject'], true],
-  [TYPES.appeal, { en: 'Grade appeal', th: 'คำร้องทบทวนเกรด' }, [step('teacher', { en: 'Teacher of the section', th: 'อาจารย์ผู้สอนกลุ่มเรียน' }, [{ kind: 'context', key: 'teachers' }], false)], ['approve', 'reject'], false],
+  [TYPES.appeal, { en: 'Grade appeal', th: 'คำขอตรวจสอบเกรด' }, [step('teacher', { en: 'Teacher of the section', th: 'อาจารย์ผู้สอนกลุ่มเรียน' }, [{ kind: 'context', key: 'teachers' }], false)], ['approve', 'reject'], false],
   [TYPES.import, { en: 'Earlier results import', th: 'การนำเข้าผลการเรียนเดิม' }, [step('registrar', APPROVE, perm('grades.approve'))], ['approve', 'reject'], true],
 ];
 
@@ -38,7 +39,7 @@ function describe(c) {
 }
 
 function href(c, user) {
-  if (c.type === TYPES.appeal) return user && user.id === c.subjectUserId ? '/grades' : `/grade-entry?appeal=${encodeURIComponent(String((c.payload || {}).changeId || ''))}`;
+  if (c.type === TYPES.appeal) return user && user.id === c.subjectUserId ? '/grades' : '';
   return `/grade-office?case=${encodeURIComponent(c.id)}`;
 }
 
@@ -51,6 +52,7 @@ function registerTypes(registry, flowFor) {
       name,
       defaultSteps: steps,
       describe,
+      facts: sheet ? F.gradeSheet : F.gradeChange,
       href,
       actions,
       forceProof,

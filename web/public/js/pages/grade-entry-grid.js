@@ -20,6 +20,13 @@ export function parseScore(raw, max) {
   return { value: n, ok: n >= 0 && n <= max };
 }
 
+function alreadyKept(current, item) {
+  if (!current || !item || !Number.isInteger(current.version)) return false;
+  const same = (a, b) => (a == null ? null : a) === (b == null ? null : b);
+  return same(current.letter, item.letter) && (current.reason || '') === (item.reason || '')
+    && Object.entries(item.scores || {}).every(([id, score]) => same((current.scores || {})[id], score));
+}
+
 export function createGrid({ sheet, entries, scale, onChange }) {
   const ctx = { sheet, scale: scaleList(scale), readOnly: sheet.status !== 'open' };
   const components = () => ctx.sheet.components || [];
@@ -82,12 +89,15 @@ export function createGrid({ sheet, entries, scale, onChange }) {
       if (!over && !ctx.readOnly) cells.reason.value = '';
       cells.reason.setAttribute('aria-required', String(over));
     }
-    for (const c of components()) {
-      const input = cells[`score:${c.id}`];
-      if (input) input.setAttribute('aria-invalid', String(Boolean(row.bad[c.id])));
-    }
-    if (cells.letter) cells.letter.setAttribute('aria-invalid', String(problem(row) === 'letter'));
-    if (cells.reason) cells.reason.setAttribute('aria-invalid', String(problem(row) === 'reason'));
+    const flag = (input, bad) => {
+      if (!input) return;
+      input.setAttribute('aria-invalid', String(bad));
+      if (bad) input.setAttribute('aria-describedby', cells.state.id);
+      else input.removeAttribute('aria-describedby');
+    };
+    for (const c of components()) flag(cells[`score:${c.id}`], Boolean(row.bad[c.id]));
+    flag(cells.letter, problem(row) === 'letter');
+    flag(cells.reason, problem(row) === 'reason');
     const why = problem(row);
     const key = row.state || (why ? `problem.${why}` : row.dirty ? 'unsaved' : row.version || row.fixed ? 'saved' : '');
     if (!key) {
@@ -96,7 +106,7 @@ export function createGrid({ sheet, entries, scale, onChange }) {
       return;
     }
     cells.state.className = `gs-state gs-state--${key.split('.')[0]}`;
-    cells.state.replaceChildren(icon(key === 'saved' ? 'check' : key === 'unsaved' ? 'clock' : 'alert', 'icon--sm'), h('span', {}, t(`gradestaff.state.${key}`)));
+    cells.state.replaceChildren(icon(key === 'saved' ? 'check' : key === 'unsaved' ? 'clock' : 'alert', 'icon--sm'), h('span', {}, t(`gradestaff.state.${key}`, { letters: letters().join(', ') })));
   }
 
   function edit(row, fn) {
@@ -162,7 +172,7 @@ export function createGrid({ sheet, entries, scale, onChange }) {
     reason.addEventListener('input', () => onReason(row, reason));
     row.cells.total = h('span', { class: 'gs-num' });
     row.cells.proposed = h('span', { class: 'gs-letter' });
-    row.cells.state = h('span', { class: 'gs-state' });
+    row.cells.state = h('span', { class: 'gs-state', id: `${datalistId}-state-${index}` });
     const tr = h('tr', { role: 'row', 'aria-rowindex': index + 2 },
       h('td', { role: 'gridcell', class: 'gs-sticky gs-id' }, row.studentId || ''),
       h('th', { scope: 'row', role: 'rowheader', class: 'gs-sticky gs-name' }, row.name, row.enrollment && row.enrollment !== 'enrolled' ? h('small', {}, ` ${t(`academics.enrollment.${row.enrollment}`)}`) : null),
@@ -171,7 +181,7 @@ export function createGrid({ sheet, entries, scale, onChange }) {
       comps.length ? h('td', { role: 'gridcell' }, row.cells.proposed) : null,
       h('td', { role: 'gridcell' }, letter),
       h('td', { role: 'gridcell' }, reason),
-      h('td', { role: 'gridcell' }, row.cells.state));
+      h('td', { role: 'gridcell', class: 'gs-cell-state' }, row.cells.state));
     paint(row);
     return tr;
   }
@@ -192,7 +202,7 @@ export function createGrid({ sheet, entries, scale, onChange }) {
       comps.length ? h('th', { scope: 'col' }, t('gradestaff.grid.proposed')) : null,
       h('th', { scope: 'col' }, t('gradestaff.grid.letter')),
       h('th', { scope: 'col' }, t('gradestaff.grid.reason')),
-      h('th', { scope: 'col' }, t('gradestaff.grid.state'))));
+      h('th', { scope: 'col', class: 'gs-cell-state' }, t('gradestaff.grid.state'))));
     body.replaceChildren(...rows.map(buildRow));
   }
 
@@ -254,13 +264,14 @@ export function createGrid({ sheet, entries, scale, onChange }) {
       }
       return { items, sent };
     },
-    applyResults(results, sent) {
+    applyResults(results, sent, items = []) {
       let conflicts = 0;
       for (const res of results || []) {
         const row = rows.find((r) => r.userId === res.userId);
         if (!row) continue;
-        if (res.ok) {
-          row.version = res.version;
+        const kept = res.error === 'entry_changed' && alreadyKept(res.current, items.find((x) => x.userId === res.userId));
+        if (res.ok || kept) {
+          row.version = kept ? res.current.version : res.version;
           if (sent.get(row.userId) === row.rev) row.dirty = false;
           row.state = '';
         } else if (res.error === 'entry_changed') {
@@ -332,6 +343,17 @@ export function createGrid({ sheet, entries, scale, onChange }) {
     },
     focusFirst() {
       focusCell(0, 0);
+    },
+    focusProblem() {
+      const row = rows.find((r) => r.dirty && problem(r));
+      if (!row) return false;
+      const why = problem(row);
+      const wrong = why === 'score' ? components().map((c) => `score:${c.id}`).find((key) => row.bad[key.slice(6)]) : why;
+      const cell = row.cells[wrong];
+      if (!cell) return false;
+      cell.focus();
+      cell.select();
+      return true;
     },
   };
 }

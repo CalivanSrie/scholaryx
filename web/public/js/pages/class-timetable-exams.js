@@ -5,8 +5,6 @@ import { formatDate } from '../core/format.js';
 import { featureOn } from '../core/features.js';
 import { errorText } from '../core/errors.js';
 
-const KINDS = ['C', 'L', 'R', 'S', 'T'];
-
 function examText(x) {
   if (!x) return '-';
   const place = [x.building, x.room].filter(Boolean).join(' ');
@@ -24,9 +22,9 @@ function table(rows) {
     h('td', {}, r.courseCode),
     h('td', {}, r.name.th || ''),
     h('td', {}, r.name.en || ''),
-    h('td', {}, r.section || ''),
-    h('td', {}, examText(r.midterm), ...r.makeup.map((m) => h('div', { class: 'ct-exam__makeup' }, `${t('exams.kind.makeup')}: ${examText(m)}`))),
-    h('td', {}, examText(r.final))));
+    h('td', { 'data-label': t('exams.col.section') }, r.section || '-'),
+    h('td', { 'data-label': t('exams.col.midterm') }, h('span', { class: 'ct-exam__when' }, examText(r.midterm)), ...r.makeup.map((m) => h('div', { class: 'ct-exam__makeup' }, `${t('exams.kind.makeup')}: ${examText(m)}`))),
+    h('td', { 'data-label': t('exams.col.final') }, h('span', { class: 'ct-exam__when' }, examText(r.final)))));
   return h('div', { class: 'table-scroll ct-exam__scroll', tabindex: '0' }, h('table', { class: 'data-table ct-exam__table' }, h('thead', {}, head), h('tbody', {}, ...body)));
 }
 
@@ -38,7 +36,7 @@ async function thesisBlock(me) {
     if (!items.length) return null;
     return h('section', { class: 'ct-exam__thesis', 'aria-labelledby': 'ct-thesis-title' },
       h('h2', { class: 'ct-exam__title', id: 'ct-thesis-title' }, t('exams.thesisTitle')),
-      h('ul', { class: 'ct-exam__list' }, ...items.map((x) => h('li', {}, `${x.kind} · ${formatDate(x.date)} ${x.start || ''}–${x.end || ''} · ${x.place || ''}`))));
+      h('ul', { class: 'ct-exam__list' }, ...items.map((x) => h('li', {}, `${t(`thesis.event.${x.kind}`)} · ${formatDate(x.date)} ${x.start || ''}–${x.end || ''} · ${x.place === 'online' ? t('thesis.online') : x.place || ''}`))));
   } catch {
     return null;
   }
@@ -56,11 +54,11 @@ export async function drawExams(termId, me) {
     try {
       const data = await api(`/exams/me${termId ? `?termId=${encodeURIComponent(termId)}` : ''}`);
       parts.push(h('h2', { class: 'ct-exam__title' }, t('exams.myTitle')));
-      parts.push(data.rows.length ? table(data.rows) : h('p', { class: 'empty' }, t('exams.none')));
+      const dated = data.rows.some((r) => r.midterm || r.final || r.makeup.length);
+      parts.push(dated ? table(data.rows) : h('p', { class: 'empty' }, t('exams.none')));
       if (data.notes.length) parts.push(h('ul', { class: 'ct-exam__list' }, ...data.notes.map((n) => h('li', {}, `${n.courseCode} (${t(`exams.kind.${n.kind}`)}): ${pick(n.note)}`))));
-      parts.push(h('ul', { class: 'ct-legend', 'aria-label': t('classtime.legend') }, ...KINDS.map((k) => h('li', { class: `ct-legend__item ct-legend__item--${k}` }, `${k} = ${t(`classtime.kind.${k}`)}`))));
-      parts.push(h('p', { class: 'ct-exam__notice' }, t('exams.notice')));
-      if (data.rows.length) {
+      if (dated) {
+        parts.push(h('p', { class: 'ct-exam__notice' }, t('exams.notice')));
         const link = h('a', { class: 'btn btn--outline btn--sm', href: `/api/exams/me/timetable.pdf?termId=${encodeURIComponent(data.termId || '')}&lang=${document.documentElement.lang === 'th' ? 'th' : 'en'}` }, t('exams.pdf'));
         if (featureOn('docgen')) parts.push(link);
       }

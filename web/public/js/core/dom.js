@@ -22,12 +22,14 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
+export const iconHref = (name) => `${document.documentElement?.dataset?.icons || '/assets/icons.svg'}#${name}`;
+
 export function icon(name, extraClass = '') {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', `icon ${extraClass}`.trim());
   svg.setAttribute('aria-hidden', 'true');
   const use = document.createElementNS(SVG_NS, 'use');
-  use.setAttribute('href', `/assets/icons.svg#${name}`);
+  use.setAttribute('href', iconHref(name));
   svg.append(use);
   return svg;
 }
@@ -38,6 +40,17 @@ export function debounce(fn, ms = 250) {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), ms);
   };
+}
+
+export function redraw(root, draw, fallback = '') {
+  const at = document.activeElement;
+  const inside = Boolean(at) && at !== document.body && root.contains(at);
+  const key = inside ? at.dataset.focus : '';
+  draw();
+  if (!inside || at.isConnected) return;
+  const same = key ? [...root.querySelectorAll('[data-focus]')].find((el) => el.dataset.focus === key && !el.disabled) : null;
+  const next = same || (fallback ? root.querySelector(fallback) : null);
+  if (next) next.focus({ preventScroll: Boolean(same) });
 }
 
 export function holdFocus(layer) {

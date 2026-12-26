@@ -1,4 +1,4 @@
-.profile-head { display: grid; justify-items: center; gap: .375rem; margin-top: .5rem; text-align: center; }
+.profile-head { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: .375rem; margin-top: .5rem; text-align: center; overflow-wrap: anywhere; }
 .avatar--xl { width: 5.5rem; height: 5.5rem; font-size: 2rem; }
 .avatar-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-top: .5rem; }
 .avatar-tools__note { width: 100%; font-size: var(--fs-xs); color: var(--c-on-dark-2); }
@@ -29,10 +29,10 @@
 .panel__row dt { color: var(--c-text-2); }
 .panel__row dd { font-weight: 600; text-align: right; word-break: break-word; }
 
-.panel__link { display: flex; align-items: center; gap: .875rem; transition: background-color .2s var(--ease); }
+.panel__link { display: flex; align-items: center; gap: .875rem; width: 100%; text-align: left; transition: background-color .2s var(--ease); }
 .panel__link:hover { background: var(--c-surface-2); }
 .panel__link > span { flex: 1; display: grid; }
-.panel__link--danger { color: var(--c-danger); width: 100%; text-align: left; }
+.panel__link--danger { color: var(--c-danger); }
 
 /* Sign in with fingerprint or face */
 .passkeys { padding: 1rem; display: grid; gap: .875rem; }
@@ -57,7 +57,13 @@
 .passkeys__confirm { display: grid; gap: 0.75rem; justify-self: stretch; width: 100%; max-width: 28rem; min-width: 0; }
 .passkeys__buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
-.password { display: grid; gap: .75rem; padding: 1.125rem 1rem; }
+.password { padding: 0 1rem; }
+.password__summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.5rem; cursor: pointer; list-style: none; }
+.password__summary::-webkit-details-marker { display: none; }
+.password__summary .icon { flex: none; transition: transform var(--dur-1) var(--ease); }
+.password__more[open] > .password__summary .icon { transform: rotate(90deg); }
+.password__more[open] { padding-bottom: 1.125rem; }
+.password__required { margin-bottom: .75rem; }
 .password__title { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; }
 .password__required {
   padding: .625rem .75rem; border-radius: var(--r-md);

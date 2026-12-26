@@ -10,7 +10,7 @@ import { levelBadge, shareText, codeBox } from './attendance-common.js';
 
 const P = 'att';
 
-async function mine(box, termId = '') {
+async function mine(box, termId = '', check = null) {
   const data = await api(`/attendance/me${termId ? `?termId=${encodeURIComponent(termId)}` : ''}`);
   const term = h('select', {}, ...data.terms.map((x) => h('option', { value: x.id, selected: x.id === data.termId }, pick(x.name) || x.id)));
   term.addEventListener('change', () => mine(box, term.value));
@@ -22,8 +22,9 @@ async function mine(box, termId = '') {
     h('summary', {}, t('attendance.marksOf', { course: `${s.courseCode} ${s.section}` })),
     s.marks.length ? h('ul', { class: 'att-list' }, ...s.marks.map((m) => h('li', {}, `${formatDate(m.date)} · ${t(`attendance.status.${m.status}`)}`,
       m.changed ? h('span', { class: 'att-changed' }, ` · ${t('attendance.changedOn', { date: formatDate(m.changed) })}`) : ''))) : h('p', { class: 'att-message' }, t('attendance.noMarks'))));
+  const form = check || codeBox(() => mine(box, data.termId, form));
   box.replaceChildren(
-    codeBox(() => mine(box, data.termId)),
+    form,
     h('div', { class: 'att-bar' }, field(t('attendance.term'), term)),
     h('p', { class: 'att-hint' }, t(data.rules.latesPerAbsence ? 'attendance.rulesText' : 'attendance.rulesNoLates', { warn: String(data.rules.warnPercent), limit: String(data.rules.limitPercent), lates: String(data.rules.latesPerAbsence) })),
     rows.length ? table(P, [t('attendance.col.course'), t('attendance.col.planned'), t('attendance.status.present'), t('attendance.status.late'), t('attendance.status.absent'),
@@ -35,7 +36,7 @@ async function mine(box, termId = '') {
 start(async () => {
   const { me } = await boot({ page: 'attendance', titleKey: 'attendance.pageTitle' });
   const a = (me && me.attendance) || {};
-  const show = setUpTabs(P, 'attendance', [a.own ? 'mine' : '', a.teaching ? 'teach' : '', a.office ? 'office' : '', a.root ? 'settings' : ''], {
+  const show = setUpTabs(P, 'attendance', [a.own ? 'mine' : '', a.teaching || a.outside ? 'teach' : '', a.office ? 'office' : '', a.root ? 'settings' : ''], {
     mine: (box) => mine(box),
     teach: (box) => teachView(box, new URLSearchParams(location.search).get('section') || ''),
     office: (box) => officeView(box),

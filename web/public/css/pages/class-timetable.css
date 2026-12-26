@@ -3,6 +3,7 @@
 .ct-head .field { min-width: 0; flex: 1 1 12rem; max-width: 16rem; }
 .ct-message { font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
 .ct-board { min-width: 0; }
+.ct-board .wk-row { grid-template-columns: 4.5rem minmax(0, 1fr); }
 .ct-legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); min-width: 0; }
 .ct-legend__item { padding-inline-start: 0.5rem; border-inline-start: 0.25rem solid var(--wk-kind); overflow-wrap: anywhere; }
 .ct-legend__item--C { --wk-kind: #2f6fd0; }
@@ -23,9 +24,32 @@
 .ct-exam__list { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 0.25rem; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ct-exam__thesis { display: grid; gap: 0.5rem; min-width: 0; }
 
+@media screen and (max-width: 45em) {
+  .ct-head .field { flex-basis: 100%; max-width: none; }
+  .ct-head .field:has(+ .btn:not([hidden])) { flex-basis: 12rem; }
+  .ct-exam__scroll .ct-exam__table, .ct-exam__table tbody { display: block; }
+  .ct-exam__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ct-exam__table tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.25rem; padding: 0.75rem 1rem; }
+  .ct-exam__table tr + tr { border-top: 1px solid var(--c-line); }
+  .ct-exam__scroll > .ct-exam__table td:first-child { position: static; background: none; box-shadow: none; font-weight: 600; }
+  .ct-exam__scroll .ct-exam__table td { min-width: 0; padding: 0; border: 0; }
+  .ct-exam__table td[data-label] { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0 0.75rem; }
+  .ct-exam__table td[data-label]::before { content: attr(data-label); color: var(--c-text-2); }
+  .ct-exam__table td[data-label] > .ct-exam__makeup { grid-column: 2; }
+  .ct-exam__table td:empty { display: none; }
+  .ct-exam__when { font-weight: 600; }
+}
+@media screen and (max-width: 20em) {
+  .ct-exam__table td[data-label] { grid-template-columns: minmax(0, 1fr); }
+  .ct-exam__table td[data-label] > .ct-exam__makeup { grid-column: 1; }
+}
+@media (min-width: 45em) {
+  .ct-exams > .btn { justify-self: start; }
+}
+
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
-  .app-nav, .topbar, .ct-head, .ct-message, dialog { display: none !important; }
+  .app-nav, .topbar, .ct-head, .ct-message, .ct-exams > .btn, dialog { display: none !important; }
   body, .app, .app-main { background: #fff; display: block; padding: 0; margin: 0; }
   .ct-page { display: block; overflow: visible; }
   .ct-page.container { max-width: none; padding: 0; }

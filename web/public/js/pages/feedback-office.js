@@ -4,6 +4,7 @@ import { h } from '../core/dom.js';
 import { t, pick, hasText } from '../core/i18n.js';
 import { formatDate, formatDateTime } from '../core/format.js';
 import { errorText } from '../core/errors.js';
+import { tellRefusal } from '../core/page-message.js';
 import { setUpTabs, table, field, say } from './office-tabs.js';
 import { settingsView } from './feedback-office-settings.js';
 
@@ -26,14 +27,14 @@ const state = { unitId: '', status: '', topic: '', anonymous: '', q: '', from: '
 let topics = [];
 let units = [];
 
-function btn(label, onClick, kind = 'btn--outline') {
+function btn(label, onClick, kind = 'btn--outline', inputs = {}) {
   const b = h('button', { type: 'button', class: `btn ${kind} btn--sm` }, label);
   b.addEventListener('click', async () => {
     b.setAttribute('aria-busy', 'true');
     try {
       await onClick();
     } catch (err) {
-      say(P, words(err));
+      tellRefusal(document.getElementById(`${P}-message`), { inputs, err, text: words });
     } finally {
       b.removeAttribute('aria-busy');
     }
@@ -71,7 +72,7 @@ function itemPanel(box, item, changed) {
       : h('p', { class: 'fbo-hint' }, t('feedback.noReplies')),
     closed ? '' : h('div', { class: 'fbo-block' }, field(t('feedback.office.replyText'), replyText), h('div', { class: 'fbo-actions' }, btn(t('feedback.office.reply'), async () => {
       await act('reply', { text: replyText.value })();
-    }, 'btn--primary'))),
+    }, 'btn--primary', { text: replyText }))),
     h('div', { class: 'fbo-actions' },
       item.status === 'new' || item.status === 'answered' ? btn(t('feedback.office.review'), act('status', { status: 'in_review' })) : '',
       closed ? btn(t('feedback.office.reopen'), act('status', { status: 'in_review' })) : [h('label', { class: 'fbo-inline' }, t('feedback.office.reason'), reason), btn(t('feedback.office.close'), async () => { await act('status', { status: 'closed', closedReason: reason.value })(); })]),
@@ -102,7 +103,7 @@ async function listView(box) {
     from: h('input', { type: 'date', value: state.from }),
     to: h('input', { type: 'date', value: state.to }),
   };
-  const apply = h('button', { type: 'submit', class: 'btn btn--primary btn--sm' }, t('feedback.filter.apply'));
+  const apply = h('button', { type: 'submit', class: 'btn btn--outline' }, t('feedback.filter.apply'));
   const bar = h('form', { class: 'fbo-bar' },
     field(t('feedback.col.unit'), filter.unit), field(t('feedback.col.status'), filter.status), field(t('feedback.col.topic'), filter.topic), field(t('feedback.col.sender'), filter.anonymous),
     field(t('feedback.filter.search'), filter.q), field(t('feedback.filter.from'), filter.from), field(t('feedback.filter.to'), filter.to), apply);
@@ -123,7 +124,7 @@ async function listView(box) {
     h('div', { class: 'fbo-actions' },
       state.offset > 0 ? btn(t('feedback.prev'), () => { state.offset = Math.max(0, state.offset - PAGE); return again(); }) : '',
       state.offset + PAGE < data.total ? btn(t('feedback.next'), () => { state.offset += PAGE; return again(); }) : '',
-      h('span', { class: 'fbo-hint' }, t('feedback.office.total', { n: data.total }))),
+      rows.length ? h('span', { class: 'fbo-hint' }, t('feedback.office.total', { n: data.total })) : ''),
     panel,
   );
   if (state.selected && data.items.some((i) => i.id === state.selected)) await openItem(panel, state.selected, again);
@@ -149,7 +150,7 @@ async function reportView(box) {
         [...rows.map((r) => [unitText(units, r.unitId), topicText(topics, r.topic), t(`feedback.status.${r.status}`), String(r.count)]), [t('feedback.report.total'), '', '', String(total)]])
       : h('p', { class: 'empty' }, t('feedback.office.none')));
   };
-  const form = h('form', { class: 'fbo-bar' }, field(t('feedback.col.unit'), unit), field(t('feedback.filter.from'), from), field(t('feedback.filter.to'), to), h('button', { type: 'submit', class: 'btn btn--primary btn--sm' }, t('feedback.filter.apply')));
+  const form = h('form', { class: 'fbo-bar' }, field(t('feedback.col.unit'), unit), field(t('feedback.filter.from'), from), field(t('feedback.filter.to'), to), h('button', { type: 'submit', class: 'btn btn--outline' }, t('feedback.filter.apply')));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     run().catch((err) => say(P, words(err)));

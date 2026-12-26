@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const { registerType } = require('../imports');
 const R = require('./rules');
 const enrolmentHistory = require('../registration/history');
+const guards = require('./section-guards');
+const { currentTermId } = require('./index');
 const { requiredLang, enabled } = require('../languages');
 
 const FEATURE = 'academics';
@@ -64,6 +66,21 @@ const TERM_COLUMNS = [
 ];
 const TERM_FIELDS = { year: 'year', code: 'code', name: 'name_*', kind: 'kind', status: 'status', startsOn: 'starts_on', endsOn: 'ends_on' };
 
+const termRow = (t) => ({
+  year: t.year, code: t.code, name_en: t.name.en || '', name_th: t.name.th || '', kind: t.kind, starts_on: t.startsOn || '', ends_on: t.endsOn || '', status: t.status,
+});
+
+async function realSection(ctx) {
+  prepareUnits(ctx);
+  const termId = await currentTermId(ctx.db, ctx.settings);
+  const found = termId ? (await ctx.db.listSections({ termId, unitIds: ctx.access.scopeUnits(ctx.user, PERMISSION), limit: 1 }))[0] : null;
+  if (found) return { termId, section: found };
+  const [course] = await ctx.db.listCourses({ active: true, unitIds: ctx.access.scopeUnits(ctx.user, PERMISSION), limit: 1 });
+  return { termId, courseCode: course ? course.code : '' };
+}
+
+const placeOf = ({ termId, courseCode }) => ({ ...(termId ? { term_id: termId } : {}), ...(courseCode ? { course_code: courseCode } : {}) });
+
 registerType('terms', {
   feature: FEATURE,
   permission: PERMISSION,
@@ -118,11 +135,11 @@ registerType('terms', {
     }
     return out;
   },
-  async exportRows(ctx) {
-    return (await ctx.db.listTerms()).map((t) => ({
-      year: t.year, code: t.code, name_en: t.name.en || '', name_th: t.name.th || '', kind: t.kind, starts_on: t.startsOn || '', ends_on: t.endsOn || '', status: t.status,
-    }));
+  change: (value, ctx) => {
+    const now = ctx.state.terms.get(value.id);
+    return { before: now ? termRow(now) : null, after: termRow(value), label: value.id };
   },
+  exportRows: async (ctx) => (await ctx.db.listTerms()).map(termRow),
 });
 
 const EVENT_COLUMNS = [
@@ -144,6 +161,10 @@ function sameEvent(raw, ctx) {
   return [...ctx.state.events.values()].find((e) => e.termId === norm(raw.term_id) && e.kind === norm(raw.kind) && (e.unitId || null) === (unit.id || null)
     && e.startsOn === norm(raw.starts_on) && e.endsOn === norm(raw.ends_on) && langs.every((l) => norm(raw[`name_${l}`]) === norm(e.name[l]))) || null;
 }
+
+const eventRow = (e, ctx) => ({
+  id: e.id, term_id: e.termId, kind: e.kind, name_en: e.name.en || '', name_th: e.name.th || '', starts_on: e.startsOn, ends_on: e.endsOn, unit_code: ctx.state.codeOf(e.unitId),
+});
 
 const eventKey = (e) => [e.termId, e.kind, e.unitId || '', e.startsOn, e.endsOn, (e.name && e.name.en) || '', (e.name && e.name.th) || ''].join('|');
 
@@ -211,11 +232,20 @@ registerType('calendar-events', {
     }
     return out;
   },
+  change(value, ctx) {
+    const now = value.id ? ctx.state.events.get(value.id) : null;
+    return { before: now ? eventRow(now, ctx) : null, after: eventRow(value, ctx), label: value.id };
+  },
+  async examples(ctx) {
+    prepareUnits(ctx);
+    const termId = await currentTermId(ctx.db, ctx.settings);
+    if (!termId) return {};
+    const now = (await ctx.db.listCalendarEvents({ termId })).find((e) => ctx.state.canManage(e.unitId));
+    return now ? eventRow(now, ctx) : { term_id: termId };
+  },
   async exportRows(ctx) {
     prepareUnits(ctx);
-    return (await ctx.db.listCalendarEvents({})).filter((e) => ctx.state.canManage(e.unitId) || ctx.access.can(ctx.user, 'academics.view', { unitId: e.unitId || ctx.state.tree.rootId })).map((e) => ({
-      id: e.id, term_id: e.termId, kind: e.kind, name_en: e.name.en || '', name_th: e.name.th || '', starts_on: e.startsOn, ends_on: e.endsOn, unit_code: ctx.state.codeOf(e.unitId),
-    }));
+    return (await ctx.db.listCalendarEvents({})).filter((e) => ctx.state.canManage(e.unitId) || ctx.access.can(ctx.user, 'academics.view', { unitId: e.unitId || ctx.state.tree.rootId })).map((e) => eventRow(e, ctx));
   },
 });
 
@@ -318,6 +348,18 @@ registerType('courses', {
   summarize: (values, ctx) => {
     const update = values.filter((v) => ctx.state.courses.has(v.code)).length;
     return { create: values.length - update, update };
+  },
+  change(value, ctx) {
+    const now = ctx.state.courses.get(value.code);
+    return { before: now ? courseRow(now, ctx.state.codeOf) : null, after: courseRow(value, ctx.state.codeOf), label: value.code };
+  },
+  async warnings(items, ctx) {
+    const closing = items.filter(({ value }) => value.active === false && ctx.state.courses.has(value.code) && ctx.state.courses.get(value.code).active !== false);
+    if (!closing.length) return [];
+    const open = new Map();
+    const terms = new Set((await ctx.db.listTerms()).filter((t) => t.status !== 'closed').map((t) => t.id));
+    for (const s of await ctx.db.listSections({ limit: 1000000 })) if (terms.has(s.termId)) open.set(s.courseCode, (open.get(s.courseCode) || 0) + 1);
+    return closing.filter(({ value }) => open.has(value.code)).map(({ line, value }) => ({ line, code: 'course_has_sections', value: String(open.get(value.code)) }));
   },
   async commit(items, ctx) {
     const out = { created: 0, updated: 0 };
@@ -526,12 +568,29 @@ const SECTION_COLUMNS = [
   { key: 'term_id', required: true, type: 'text', max: 20, name: { en: 'Term', th: 'ภาคเรียน' }, help: { en: 'Year and term code, such as 2569-1.', th: 'ปีและรหัสภาค เช่น 2569-1' }, example: '2569-1' },
   { key: 'course_code', required: true, type: 'text', max: 20, name: { en: 'Course code', th: 'รหัสวิชา' }, help: { en: 'A course that already exists.', th: 'รหัสวิชาที่มีอยู่แล้ว' }, example: 'CS101' },
   { key: 'section', required: true, type: 'text', max: 10, name: { en: 'Section', th: 'กลุ่มเรียน' }, help: { en: 'Such as 01. Term, course and section together name the section; an existing one is changed.', th: 'เช่น 01 ภาค วิชา และกลุ่มรวมกันเป็นชื่อกลุ่มเรียน ถ้ามีอยู่แล้วคือการแก้ไข' }, example: '01' },
-  { key: 'teacher_ids', type: 'text', max: 400, name: { en: 'Teachers', th: 'อาจารย์ผู้สอน' }, help: { en: 'Account numbers of the teachers, separated by ;.', th: 'เลขบัญชีของอาจารย์ คั่นด้วย ;' }, example: '' },
+  { key: 'teacher_ids', type: 'text', max: 400, name: { en: 'Teachers', th: 'อาจารย์ผู้สอน' }, help: { en: 'Account numbers of the teachers, separated by ;.', th: 'รหัสบัญชีของอาจารย์ คั่นด้วย ;' }, example: '' },
   { key: 'seats', type: 'int', name: { en: 'Seats', th: 'จำนวนที่นั่ง' }, help: { en: 'Empty means no limit.', th: 'ว่าง = ไม่จำกัด' }, example: '40' },
   { key: 'schedule', type: 'text', max: 600, name: { en: 'Class times', th: 'เวลาเรียน' }, help: { en: 'Meetings separated by ;, each as day start-end room. Day 1 = Monday to 7 = Sunday. Such as 1 09:00-12:00 EN-301; 3 13:00-15:00 EN-302. Optionally after the room: |kind|campus code|building|room type, with kind C lecture, L lab, R meeting, S self study or T tutorial, such as 1 09:00-12:00 EN-301|L|main|B3|Computer lab.', th: 'แต่ละคาบคั่นด้วย ; เขียนเป็น วัน เวลาเริ่ม-เวลาจบ ห้อง วัน 1 = จันทร์ ถึง 7 = อาทิตย์ เช่น 1 09:00-12:00 EN-301; 3 13:00-15:00 EN-302 ต่อท้ายห้องได้ว่า |ประเภท|รหัสวิทยาเขต|อาคาร|ประเภทห้อง โดยประเภทคือ C บรรยาย, L ปฏิบัติ, R ประชุม, S เรียนด้วยตนเอง, T ติว เช่น 1 09:00-12:00 EN-301|L|main|B3|ห้องคอมพิวเตอร์' }, example: '1 09:00-12:00 EN-301' },
   { key: 'unit_code', type: 'text', max: 30, name: { en: 'Unit code', th: 'รหัสหน่วยงาน' }, help: { en: 'Empty means the unit of the course.', th: 'ว่าง = หน่วยงานของรายวิชา' }, example: '' },
 ];
 const SECTION_FIELDS = { termId: 'term_id', courseCode: 'course_code', section: 'section', seats: 'seats', schedule: 'schedule', unitId: 'unit_code' };
+
+async function numbersOf(ids, ctx) {
+  const out = [];
+  for (const id of ids) {
+    if (!ctx.state.numbers.has(id)) {
+      const u = await ctx.db.findUserById(id);
+      ctx.state.numbers.set(id, u ? String(u.studentId) : id);
+    }
+    out.push(ctx.state.numbers.get(id));
+  }
+  return out;
+}
+
+const sectionRow = async (s, ctx) => ({
+  term_id: s.termId, course_code: s.courseCode, section: s.section, teacher_ids: (await numbersOf(s.teacherIds, ctx)).join(';'),
+  seats: Number.isInteger(s.seats) ? String(s.seats) : '', schedule: R.scheduleText(s.schedule, scheduleOptions(ctx)), unit_code: ctx.state.codeOf(s.unitId),
+});
 
 registerType('sections', {
   feature: FEATURE,
@@ -562,15 +621,8 @@ registerType('sections', {
     if (!schedule || R.scheduleText(schedule, options) !== R.scheduleText(current.schedule, options)) return false;
     if (norm(raw.seats) !== (Number.isInteger(current.seats) ? String(current.seats) : '')) return false;
     if (norm(raw.unit_code).toLowerCase() !== ctx.state.codeOf(current.unitId)) return false;
-    const numbers = [];
-    for (const id of current.teacherIds) {
-      if (!ctx.state.numbers.has(id)) {
-        const u = await ctx.db.findUserById(id);
-        ctx.state.numbers.set(id, u ? String(u.studentId).toLowerCase() : id);
-      }
-      numbers.push(ctx.state.numbers.get(id));
-    }
-    return norm(raw.teacher_ids).split(/[;|,\s]+/).filter(Boolean).map((x) => x.toLowerCase()).join(';') === numbers.join(';');
+    const numbers = await numbersOf(current.teacherIds, ctx);
+    return norm(raw.teacher_ids).split(/[;|,\s]+/).filter(Boolean).join(';').toLowerCase() === numbers.join(';').toLowerCase();
   },
   async parseRow(typed, ctx) {
     const unit = unitFrom(typed.unit_code, ctx);
@@ -600,19 +652,41 @@ registerType('sections', {
     if (!ctx.state.canManage(unitId) || (current && !ctx.state.canManage(current.unitId))) return { errors: [{ column: 'unit_code', code: 'out_of_scope' }] };
     return { value: { ...s, unitId, teacherIds, existed: Boolean(current) } };
   },
-  checkAll(items, ctx) {
+  async checkAll(items, ctx) {
     const seen = new Set();
     const out = [];
     for (const { line, value } of items) {
       if (seen.has(value.id)) out.push({ line, column: 'section', code: 'duplicate_in_file' });
       seen.add(value.id);
       if (ctx.state.closed.has(value.termId)) out.push({ line, column: 'term_id', code: 'term_closed' });
+      const now = ctx.state.sections.get(value.id);
+      const course = ctx.state.courses.get(value.courseCode);
+      if (!now && course && course.active === false) out.push({ line, column: 'course_code', code: 'course_inactive' });
+      if (now && Number.isInteger(value.seats) && value.seats !== now.seats && value.seats < await guards.enrolledIn(ctx.db, value.id)) out.push({ line, column: 'seats', code: 'below_enrolled' });
     }
     return out;
   },
   summarize: (values) => {
     const update = values.filter((v) => v.existed).length;
     return { create: values.length - update, update };
+  },
+  async change(value, ctx) {
+    const now = ctx.state.sections.get(value.id);
+    return { before: now ? await sectionRow(now, ctx) : null, after: await sectionRow(value, ctx), label: `${value.courseCode} ${value.section}` };
+  },
+  warnings(items, ctx) {
+    const next = new Map(ctx.state.sections);
+    for (const { value } of items) next.set(value.id, value);
+    const clashes = guards.clashFinder([...next.values()]);
+    return items.flatMap(({ line, value }) => {
+      const found = clashes(value, ctx.state.sections.get(value.id) || null);
+      return found.length ? [{ line, code: 'section_clash', value: found.map((c) => `${c.courseCode} ${c.section}`).join(', ') }] : [];
+    });
+  },
+  async examples(ctx) {
+    const real = await realSection(ctx);
+    ctx.state.numbers = new Map();
+    return real.section ? sectionRow(real.section, ctx) : placeOf(real);
   },
   async commit(items, ctx) {
     const out = { created: 0, updated: 0 };
@@ -628,17 +702,10 @@ registerType('sections', {
   async exportRows(ctx, query) {
     prepareUnits(ctx);
     const termId = R.termParam(query && typeof query.get === 'function' ? query.get('termId') : '') || undefined;
-    const list = await ctx.db.listSections({ termId, unitIds: scopeOf(ctx), limit: 1000000 });
-    const ids = [...new Set(list.flatMap((s) => s.teacherIds))];
-    const numbers = new Map();
-    for (const id of ids) {
-      const u = await ctx.db.findUserById(id);
-      numbers.set(id, u ? u.studentId : id);
-    }
-    return list.map((s) => ({
-      term_id: s.termId, course_code: s.courseCode, section: s.section, teacher_ids: s.teacherIds.map((id) => numbers.get(id)).join(';'),
-      seats: s.seats === null || s.seats === undefined ? '' : String(s.seats), schedule: R.scheduleText(s.schedule, scheduleOptions(ctx)), unit_code: ctx.state.codeOf(s.unitId),
-    }));
+    ctx.state.numbers = new Map();
+    const rows = [];
+    for (const s of await ctx.db.listSections({ termId, unitIds: scopeOf(ctx), limit: 1000000 })) rows.push(await sectionRow(s, ctx));
+    return rows;
   },
 });
 
@@ -646,7 +713,7 @@ const ENROLLMENT_COLUMNS = [
   { key: 'term_id', required: true, type: 'text', max: 20, name: { en: 'Term', th: 'ภาคเรียน' }, help: { en: 'Year and term code, such as 2569-1.', th: 'ปีและรหัสภาค เช่น 2569-1' }, example: '2569-1' },
   { key: 'course_code', required: true, type: 'text', max: 20, name: { en: 'Course code', th: 'รหัสวิชา' }, help: { en: 'The course of the section.', th: 'รหัสวิชาของกลุ่มเรียน' }, example: 'CS101' },
   { key: 'section', required: true, type: 'text', max: 10, name: { en: 'Section', th: 'กลุ่มเรียน' }, help: { en: 'A section that already exists.', th: 'กลุ่มเรียนที่มีอยู่แล้ว' }, example: '01' },
-  { key: 'student_id', required: true, type: 'text', max: 80, name: { en: 'Student number', th: 'รหัสนักศึกษา' }, help: { en: 'The student\'s account number.', th: 'เลขบัญชีของนักศึกษา' }, example: '' },
+  { key: 'student_id', required: true, type: 'text', max: 80, name: { en: 'Student number', th: 'รหัสนักศึกษา' }, help: { en: 'The student\'s account number.', th: 'รหัสบัญชีของนักศึกษา' }, example: '' },
   { key: 'status', type: 'enum', enum: R.ENROLLMENT_STATUSES, name: { en: 'Status', th: 'สถานะ' }, help: { en: 'enrolled, waitlisted, withdrawn or audit. Empty means enrolled.', th: 'enrolled (ลงทะเบียน), waitlisted (รอที่นั่ง), withdrawn (ถอน) หรือ audit (ร่วมฟัง) ว่าง = ลงทะเบียน' }, example: 'enrolled' },
 ];
 
@@ -694,6 +761,17 @@ registerType('enrollments', {
     const current = found.list.find((e) => e.userId === student.id);
     if (student.id === ctx.user.id) return { errors: [{ column: 'student_id', code: 'own_request' }] };
     return { value: { sectionId: id, termId: found.s.termId, userId: student.id, status, existed: Boolean(current), same: Boolean(current) && current.status === status } };
+  },
+  async change(value, ctx) {
+    const { s, list } = ctx.state.sections.get(value.sectionId);
+    const now = list.find((e) => e.userId === value.userId);
+    const person = await ctx.db.findUserById(value.userId);
+    const row = { term_id: s.termId, course_code: s.courseCode, section: s.section, student_id: person ? person.studentId : '' };
+    return { before: now ? { ...row, status: now.status } : null, after: { ...row, status: value.status }, label: `${row.student_id} · ${s.courseCode} ${s.section}` };
+  },
+  async examples(ctx) {
+    const real = await realSection(ctx);
+    return real.section ? { term_id: real.termId, course_code: real.section.courseCode, section: real.section.section } : placeOf(real);
   },
   checkAll(items, ctx) {
     const seen = new Set();

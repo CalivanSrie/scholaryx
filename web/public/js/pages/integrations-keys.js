@@ -7,6 +7,7 @@ import { confirmBox } from '../components/confirm.js';
 import { withProof } from '../components/proof-dialog.js';
 import { say, problemText, showSecret } from './integrations.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { cardTable } from '../components/table-cards.js';
 
 const enc = encodeURIComponent;
 const PAGE = 20;
@@ -136,16 +137,16 @@ async function showCalls(k, range = {}) {
     h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'ig-c-to' }, t('integrations.to')), to),
     h('button', { type: 'submit', class: 'btn btn--outline btn--sm' }, t('integrations.show')));
   const byRoute = out.byRoute.length
-    ? h('div', { class: 'ig-table-wrap', tabindex: '0', role: 'region', 'aria-label': t('integrations.byRoute') }, h('table', { class: 'data-table ig-table' }, h('caption', { class: 'visually-hidden' }, t('integrations.byRoute')),
+    ? h('div', { class: 'ig-table-wrap', tabindex: '0', role: 'region', 'aria-label': t('integrations.byRoute') }, cardTable(h('table', { class: 'data-table ig-table' }, h('caption', { class: 'visually-hidden' }, t('integrations.byRoute')),
       h('thead', {}, h('tr', {}, ...['integrations.col.route', 'integrations.col.status', 'integrations.col.count'].map((x) => h('th', { scope: 'col' }, t(x))))),
-      h('tbody', {}, ...out.byRoute.map((r) => h('tr', {}, h('th', { scope: 'row' }, h('code', { class: 'ig-code ig-code--inline' }, r.route)), h('td', {}, String(r.status)), h('td', { class: 'ig-num' }, formatNumber(r.n)))))))
+      h('tbody', {}, ...out.byRoute.map((r) => h('tr', {}, h('th', { scope: 'row' }, h('code', { class: 'ig-code ig-code--inline' }, r.route)), h('td', {}, String(r.status)), h('td', { class: 'ig-num' }, formatNumber(r.n))))))))
     : h('p', { class: 'ig-hint' }, t('integrations.noCalls'));
   const recent = out.calls.length
-    ? h('div', { class: 'ig-table-wrap', tabindex: '0', role: 'region', 'aria-label': t('integrations.recentCalls') }, h('table', { class: 'data-table ig-table' }, h('caption', { class: 'visually-hidden' }, t('integrations.recentCalls')),
+    ? h('div', { class: 'ig-table-wrap', tabindex: '0', role: 'region', 'aria-label': t('integrations.recentCalls') }, cardTable(h('table', { class: 'data-table ig-table' }, h('caption', { class: 'visually-hidden' }, t('integrations.recentCalls')),
       h('thead', {}, h('tr', {}, ...['integrations.col.when', 'integrations.col.route', 'integrations.col.status', 'integrations.col.rows', 'integrations.col.ms', 'integrations.col.ip'].map((x) => h('th', { scope: 'col' }, t(x))))),
       h('tbody', {}, ...out.calls.map((c) => h('tr', {},
         h('td', {}, formatDateTime(c.at)), h('th', { scope: 'row' }, h('code', { class: 'ig-code ig-code--inline' }, `${c.method} ${c.route}`)),
-        h('td', {}, String(c.status)), h('td', { class: 'ig-num' }, formatNumber(c.rows)), h('td', { class: 'ig-num' }, formatNumber(c.ms)), h('td', {}, c.ip))))))
+        h('td', {}, String(c.status)), h('td', { class: 'ig-num' }, formatNumber(c.rows)), h('td', { class: 'ig-num' }, formatNumber(c.ms)), h('td', {}, c.ip)))))))
     : null;
   box.replaceChildren(...[
     h('div', { class: 'ig-head' }, h('h3', { class: 'ig-subtitle' }, t('integrations.callsTitle', { name: k.name })),
@@ -185,7 +186,7 @@ function renderList() {
       h('td', {}, k.lastUsedAt ? formatDateTime(k.lastUsedAt) : t('integrations.never')),
       h('td', {}, h('div', { class: 'ig-row-actions' }, ...actions)));
   });
-  $('#ig-key-list').replaceChildren(h('table', { class: 'data-table ig-table' }, h('caption', { class: 'visually-hidden' }, t('integrations.keysTitle')), h('thead', {}, head), h('tbody', {}, ...rows)));
+  $('#ig-key-list').replaceChildren(cardTable(h('table', { class: 'data-table ig-table' }, h('caption', { class: 'visually-hidden' }, t('integrations.keysTitle')), h('thead', {}, head), h('tbody', {}, ...rows))));
   $('#ig-key-pager').replaceChildren(pagerBar({ offset: state.offset, size: PAGE, total: d.total, shown: d.keys.length, keys: { prev: 'integrations.previous', next: 'integrations.next', of: 'integrations.pageOf' },
     go: (to) => { state.offset = to; return load().catch((err) => say(problemText(err))); } }));
 }

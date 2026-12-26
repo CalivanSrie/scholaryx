@@ -480,19 +480,21 @@ async function pageChecks({ check, root }) {
   });
 }
 
+async function withLinkWorld(root, fn, hash = '') {
+  const idp = await startMockOidc();
+  let world = null;
+  try {
+    world = await makeWorld(root, hash || await hashPassword(PASSWORD), idp);
+    await fn(world, root);
+  } finally {
+    idp.close();
+    if (world) world.close();
+  }
+}
+
 async function pub1LinkChecks({ check, root }) {
   const hash = await hashPassword(PASSWORD);
-  const withWorld = async (fn) => {
-    const idp = await startMockOidc();
-    let world = null;
-    try {
-      world = await makeWorld(root, hash, idp);
-      await fn(world, root);
-    } finally {
-      idp.close();
-      if (world) world.close();
-    }
-  };
+  const withWorld = (fn) => withLinkWorld(root, fn, hash);
   await linkChecks({ check, withWorld });
   await inviteProofChecks({ check, withWorld });
   await pendingChecks({ check, withWorld });
@@ -500,4 +502,4 @@ async function pub1LinkChecks({ check, root }) {
   await pageChecks({ check, root });
 }
 
-module.exports = { pub1LinkChecks };
+module.exports = { pub1LinkChecks, withLinkWorld };

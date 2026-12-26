@@ -12,7 +12,7 @@ export function asgError(err) {
   return err && err.code && hasText(`assignments.error.${err.code}`) ? t(`assignments.error.${err.code}`) : errorText(err);
 }
 
-export const fail = (err) => say(P, asgError(err));
+export const fail = (err) => say(P, asgError(err), { bad: true });
 
 export function btn(label, onClick, kind = 'btn--outline') {
   const b = h('button', { type: 'button', class: `btn ${kind} btn--sm` }, label);
@@ -82,7 +82,7 @@ export function dateTimeField(label, iso, zone) {
     if (!date.value) return null;
     return iso && date.value === v.date && time.value === v.time ? iso : zonedIso(date.value, time.value, zone);
   };
-  return { box, read };
+  return { box, read, date };
 }
 
 export function filePicker({ sectionId, max, onChange, initial = [] }) {
@@ -120,5 +120,5 @@ export function filePicker({ sectionId, max, onChange, initial = [] }) {
   render();
   const box = h('div', { class: 'field asg-picker' }, h('label', { class: 'field__label', for: id }, t('assignments.files', { max: String(max) })), input,
     h('p', { class: 'asg-hint' }, t('assignments.fileRules')), progress, shown);
-  return { box, ids: () => list.map((f) => f.id) };
+  return { box, input, ids: () => list.map((f) => f.id) };
 }

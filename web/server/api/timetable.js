@@ -7,8 +7,9 @@
  * Needs the timetable methods of the database adapter (server/db/CONTRACT.md).
  */
 
+const crypto = require('node:crypto');
 const { HttpError } = require('../lib/http');
-const { inspect } = require('../lib/uploads');
+const { checkUpload } = require('../lib/file-checks/pool');
 const tt = require('../lib/timetable');
 const R = require('../lib/academics/rules');
 const { termIdOf, normalizeSectionId, sectionIdOf } = require('../lib/academics/legacy');
@@ -19,6 +20,7 @@ const grants = require('../lib/grants');
 const KINDS = new Set(['sections', 'enrollments', 'advisors']);
 const METHODS = ['replaceTimetableTerm', 'replaceEnrollments', 'setAdvisors', 'listTimetableTerms', 'getTimetable', 'listEnrollments'];
 const PURPOSE = 'timetable_import';
+const PLAN_NAMES = 20;
 
 registerProofPurpose(PURPOSE, { permission: 'admin.settings', feature: 'timetable' });
 
@@ -72,6 +74,79 @@ function register(route, { db, auth, settings, access, mail = null }) {
     if (lost.some((e) => e.status === 'withdrawn' || e.status === 'waitlisted')) throw new HttpError(409, 'sections_have_records');
   }
 
+  const plans = () => typeof db.sectionUse === 'function' && typeof db.listSectionEnrollments === 'function';
+  const counted = (e) => e.status === 'enrolled' || e.status === 'audit';
+  const rowKey = (e) => `${e.userId}\n${e.sectionId}`;
+
+  function sealPlan(kind, termId, counts, lost) {
+    const stamp = crypto.createHash('sha256').update(JSON.stringify([kind, termId, counts, [...lost].sort()])).digest('hex').slice(0, 32);
+    return { ...counts, stamp };
+  }
+
+  async function lostNames(list) {
+    const shown = [];
+    for (const e of list.slice(0, PLAN_NAMES)) {
+      const u = await db.findUserById(e.userId);
+      const [, courseCode, section] = e.sectionId.split('|');
+      shown.push({ studentId: u ? u.studentId : '–', name: u ? u.name : '–', courseCode, section });
+    }
+    return shown;
+  }
+
+  async function planEnrollments(term, enrollments) {
+    if (!plans()) return null;
+    const termId = termIdOf(term);
+    const now = new Map((await db.listSectionEnrollments({ termId })).map((e) => [rowKey(e), e]));
+    const next = new Set(enrollments.map((e) => rowKey({ userId: e.userId, sectionId: normalizeSectionId(e.sectionId) })));
+    const removed = [...now.values()].filter((e) => counted(e) && !next.has(rowKey(e)));
+    const changed = [...now.values()].filter((e) => !counted(e) && next.has(rowKey(e)));
+    const kept = [...now.values()].filter((e) => counted(e) && next.has(rowKey(e))).length;
+    const confirmed = [...removed, ...changed].map(rowKey);
+    const counts = { added: next.size - kept - changed.length, removed: removed.length, changed: changed.length, kept };
+    return { view: { ...sealPlan('enrollments', termId, counts, confirmed), names: await lostNames(removed) }, needed: confirmed.length > 0, confirmed };
+  }
+
+  async function planSections(term, sections) {
+    if (!plans()) return null;
+    const termId = termIdOf(term);
+    const now = await db.listSections({ termId, limit: 1000000 });
+    const next = new Set(sections.map((s) => sectionIdOf(termId, s.courseCode, s.section)));
+    const gone = now.filter((s) => !next.has(s.id));
+    const goneIds = gone.map((s) => s.id);
+    const blocked = (await db.sectionUse(goneIds)).filter((x) => Object.keys(x.uses).some((k) => k !== 'students'));
+    if (blocked.length) {
+      const err = new HttpError(409, 'sections_have_records');
+      err.detail = JSON.stringify({ sections: blocked.slice(0, PLAN_NAMES), more: Math.max(0, blocked.length - PLAN_NAMES) });
+      throw err;
+    }
+    const lost = (await db.listSectionEnrollments({ termId })).filter((e) => !next.has(e.sectionId));
+    const kept = now.length - gone.length;
+    const counts = { added: next.size - kept, removed: gone.length, kept, students: lost.length };
+    return {
+      view: { ...sealPlan('sections', termId, counts, [...goneIds, ...lost.map(rowKey)]), names: gone.slice(0, PLAN_NAMES).map((s) => ({ courseCode: s.courseCode, section: s.section })) },
+      needed: gone.length > 0,
+      confirmed: { sections: goneIds, enrollments: lost.map(rowKey) },
+    };
+  }
+
+  const confirmNeeded = (plan) => {
+    const err = new HttpError(409, 'import_confirm_needed');
+    err.detail = JSON.stringify(plan.view);
+    return err;
+  };
+
+  async function replaceAsSeen(makePlan, confirm, save) {
+    const plan = await makePlan();
+    if (plan && plan.needed && confirm !== plan.view.stamp) throw confirmNeeded(plan);
+    try {
+      await save(plan ? { confirmed: plan.confirmed } : undefined);
+    } catch (err) {
+      if (!plan || err.code !== 'SCX_CONFLICT') throw err;
+      throw confirmNeeded(await makePlan());
+    }
+    return plan;
+  }
+
   async function teacherNames(ids) {
     const out = new Map();
     for (const id of new Set(ids.filter(Boolean))) {
@@ -111,19 +186,23 @@ function register(route, { db, auth, settings, access, mail = null }) {
     if (!KINDS.has(kind)) throw new HttpError(404, 'not_found');
     const term = R.termParam(query.get('term'), { legacy: true });
     if (kind !== 'advisors' && !term) throw new HttpError(400, 'bad_term');
-    inspect(body, purpose); // a real UTF-8 text file, size limit
+    await checkUpload(body, purpose); // a real UTF-8 text file, size limit
     if (kind !== 'advisors') await refuseClosedTerm(term);
-    await proof.proveWithToken(req, user, PURPOSE);
+    const preview = query.get('preview') === '1' && kind !== 'advisors';
+    if (!preview) await proof.proveWithToken(req, user, PURPOSE);
+    const confirm = query.get('confirm') || '';
     const text = tt.readFile(body.toString('utf8'), kind);
     const people = await accounts(tt.accountNumbers(text, kind));
 
     let result;
     let waiting = null;
+    let plan = null;
     if (kind === 'sections') {
       result = tt.readSections(text, term, people, access.is);
       if (!result.errors.length) {
         await refuseLostRecords(user, term, result.sections);
-        await db.replaceTimetableTerm(term, { courses: result.courses, sections: result.sections });
+        const makePlan = () => planSections(term, result.sections);
+        plan = preview ? await makePlan() : await replaceAsSeen(makePlan, confirm, (opts) => db.replaceTimetableTerm(term, { courses: result.courses, sections: result.sections }, opts));
       }
     } else if (kind === 'enrollments') {
       const { sections } = await db.getTimetable(term);
@@ -131,7 +210,8 @@ function register(route, { db, auth, settings, access, mail = null }) {
       result = tt.readEnrollments(text, term, people, sections, access.is);
       if (!result.errors.length) {
         await refuseOwnChange(user, term, result.enrollments);
-        await db.replaceEnrollments(term, result.enrollments);
+        const makePlan = () => planEnrollments(term, result.enrollments);
+        plan = preview ? await makePlan() : await replaceAsSeen(makePlan, confirm, (opts) => db.replaceEnrollments(term, result.enrollments, opts));
       }
     } else {
       result = tt.readAdvisors(text, people, access.is);
@@ -157,8 +237,10 @@ function register(route, { db, auth, settings, access, mail = null }) {
     const counts = kind === 'sections' ? { courses: result.courses.length, sections: result.sections.length }
       : kind === 'enrollments' ? { enrollments: result.enrollments.length, duplicates: result.duplicates }
         : { advisors: result.pairs.length };
-    log(user, { action: 'timetable_import', name: `${kind}${term ? ` ${term}` : ''}: ${JSON.stringify(counts)}` });
-    return { ok: true, counts, warnings: result.warnings || [], terms: await db.listTimetableTerms(), ...(waiting ? { grant: { waiting, advisors: true } } : {}) };
+    if (preview) return { preview: true, plan: plan ? plan.view : null, counts, warnings: result.warnings || [] };
+    const { stamp, names, ...changes } = plan ? plan.view : {};
+    log(user, { action: 'timetable_import', name: `${kind}${term ? ` ${term}` : ''}: ${JSON.stringify({ ...counts, ...changes })}` });
+    return { ok: true, counts, ...(plan ? { changes } : {}), warnings: result.warnings || [], terms: await db.listTimetableTerms(), ...(waiting ? { grant: { waiting, advisors: true } } : {}) };
   }, { feature: 'timetable', upload: 'csv' });
 
   // ---------- Everyone: my classes (students) or my sections (teachers) ----------

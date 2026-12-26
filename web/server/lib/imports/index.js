@@ -4,16 +4,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { HttpError } = require('../http');
-const { inspect, downloadHeaders } = require('../uploads');
+const { downloadHeaders } = require('../uploads');
+const { checkUpload, readSheet } = require('../file-checks/pool');
 const { parseCsv, toCsv } = require('../csv');
-const { readXlsx, writeXlsx, Broken } = require('./xlsx');
+const { writeXlsx, Broken } = require('./xlsx');
 const vault = require('../vault');
 const { makePrivateDir } = require('../owner-only');
 const languages = require('../languages');
+const AR = require('../academics/rules');
 
 const MAX_ROWS = 20000;
 const MAX_ERRORS = 500;
 const SAMPLE_ROWS = 20;
+const MAX_CHANGES = 200;
 const TOKEN_MS = 60 * 60 * 1000;
 const OPEN_PER_USER = 5;
 const TYPE_KEY = /^[a-z][a-z0-9-]{1,39}$/;
@@ -23,7 +26,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const YES = new Set(['true', 'yes', 'y', '1', 'ใช่', 'จริง']);
 const NO = new Set(['false', 'no', 'n', '0', 'ไม่', 'ไม่ใช่', 'เท็จ']);
-const GUARDED = /^'[=+\-@\t\r]/;
+const GUARDED = /^'(?:\s*[=+\-@]|[\t\r])/;
 const FILE_REASONS = { too_complex: 'file_unsafe', active_content: 'file_unsafe', bad_path: 'file_unsafe', locked: 'file_locked', too_many_rows: 'too_many_rows', too_many_columns: 'too_many_columns' };
 const GUIDE = {
   title: { en: 'Guide', th: 'คำอธิบาย' },
@@ -44,7 +47,7 @@ const GUIDE = {
   },
   intro: {
     en: 'Fill in the first sheet. Keep the first row as it is. Save as .xlsx or .csv (UTF-8) and import it.',
-    th: 'กรอกข้อมูลใน sheet แรก คงแถวแรกไว้ตามเดิม บันทึกเป็น .xlsx หรือ .csv (UTF-8) แล้วนำเข้า',
+    th: 'กรอกข้อมูลในแผ่นงานแรก คงแถวแรกไว้ตามเดิม บันทึกเป็น .xlsx หรือ .csv (UTF-8) แล้วนำเข้า',
   },
 };
 
@@ -91,7 +94,7 @@ async function keepCurrent(type, raw, kept, ctx) {
 }
 
 const headerKey = (s) => String(s).normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
-const unguard = (s) => (GUARDED.test(s) ? s.slice(1) : s);
+const unguard = (s) => (GUARDED.test(s) ? s.slice(1).trimStart() : s);
 const pick = (text, lang) => (text ? (lang === 'th' ? text.th || text.en : text.en || text.th) || '' : '');
 
 function readCell(col, text) {
@@ -140,13 +143,13 @@ function fileError(code, line) {
   return err;
 }
 
-function readTable(type, buf) {
-  const { ext } = inspect(buf, 'import');
+async function readTable(type, buf) {
+  const { ext } = await checkUpload(buf, 'import');
   const maxRows = type.maxRows + 1;
   let rows;
   if (ext === 'xlsx') {
     try {
-      rows = readXlsx(buf, { maxRows });
+      rows = await readSheet(buf, { maxRows });
     } catch (err) {
       if (err instanceof Broken) throw fileError(FILE_REASONS[err.reason] || 'file_broken');
       throw err;
@@ -190,7 +193,7 @@ function rawOf(type, keys, cells) {
 }
 
 async function analyse(type, buf, ctx) {
-  const { ext, rows } = readTable(type, buf);
+  const { ext, rows } = await readTable(type, buf);
   const [head, ...body] = rows;
   const header = headerOf(type, head.cells, head.line, ctx.settings);
   if (header.errors.length) return { ext, header, entries: [] };
@@ -334,6 +337,24 @@ function createTokenStore(dir, { now = Date.now } = {}) {
   return { save, load, consume, prune };
 }
 
+async function changesOf(type, entries, keys, ctx) {
+  if (!type.change) return null;
+  const changes = [];
+  const columns = [...new Set(keys)].filter((k) => k && !ctx.state.keptColumns.has(k));
+  const plainText = (v) => String(v == null ? '' : v).normalize('NFC').replace(/\s+/g, ' ').trim();
+  for (const e of entries) {
+    const { before, after, label } = await type.change(e.value, ctx);
+    e.mode = before ? 'update' : 'create';
+    if (!before) continue;
+    const items = columns.filter((k) => plainText(before[k]) !== plainText(after[k])).map((k) => ({ column: k, from: plainText(before[k]), to: plainText(after[k]) }));
+    changes.push({ line: e.line, label: label || '', items });
+  }
+  return { create: entries.length - changes.length, update: changes.length, changes: changes.slice(0, MAX_CHANGES) };
+}
+
+const splitOf = (summary, ready) => (summary && Number.isInteger(summary.create) && Number.isInteger(summary.update) && summary.create + summary.update === ready
+  ? { create: summary.create, update: summary.update } : null);
+
 async function preview(type, buf, ctx, store) {
   const { header, entries } = await analyse(type, buf, ctx);
   const columns = columnsOf(type, ctx.settings).map((c) => c.key);
@@ -344,6 +365,8 @@ async function preview(type, buf, ctx, store) {
   const same = entries.filter((e) => e.unchanged);
   const ready = entries.filter((e) => !e.unchanged && !e.errors.length);
   const summary = type.summarize ? await type.summarize(ready.map((e) => e.value), ctx) : null;
+  const split = await changesOf(type, ready, header.keys, ctx) || splitOf(summary, ready.length);
+  const warnings = type.warnings && ready.length ? await type.warnings(ready.map((e) => ({ line: e.line, value: e.value })), ctx) : [];
   const token = ready.length ? store.save(ctx.user.id, {
     type: type.key, total: entries.length, invalid: bad.length, unchanged: same.length, items: ready.map((e) => ({ line: e.line, value: e.value, group: e.group })),
   }) : null;
@@ -356,8 +379,10 @@ async function preview(type, buf, ctx, store) {
     unchanged: same.length,
     headerErrors: false,
     errors: errorList(entries),
-    sample: entries.slice(0, SAMPLE_ROWS).map((e) => ({ line: e.line, cells: e.cells, status: e.errors.length ? 'error' : e.unchanged ? 'same' : 'ok' })),
+    sample: entries.slice(0, SAMPLE_ROWS).map((e) => ({ line: e.line, cells: e.cells, status: e.errors.length ? 'error' : e.unchanged ? 'same' : 'ok', ...(e.mode ? { mode: e.mode } : {}) })),
     columns,
+    ...(split || {}),
+    ...(warnings.length ? { warnings: warnings.slice(0, MAX_CHANGES), warningCount: warnings.length } : {}),
     ...(summary ? { summary } : {}),
   };
 }
@@ -411,8 +436,8 @@ function sheetName(type, settings) {
   return pick(type.name, languages.isEnabled('en', settings) ? 'en' : languages.defaultLang(settings)).slice(0, 31);
 }
 
-function templateSheets(type, ctx, lang) {
-  const list = columnsOf(type, ctx.settings);
+function templateSheets(type, ctx, lang, real = {}) {
+  const list = columnsOf(type, ctx.settings).map((c) => (real[c.key] === undefined ? c : { ...c, example: real[c.key] }));
   const head = list.map((c) => c.key);
   const example = list.map((c) => exampleOf(c, ctx, lang));
   const guide = [
@@ -427,8 +452,8 @@ function templateSheets(type, ctx, lang) {
   return [{ name: sheetName(type, ctx.settings), rows: [head, example] }, { name: GUIDE.title[lang], rows: guide }];
 }
 
-function send(res, { format, base, rows, sheets }) {
-  const day = new Date().toISOString().slice(0, 10);
+function send(res, { format, base, rows, sheets, settings }) {
+  const day = AR.today(AR.settingsOf(settings).timezone);
   const name = `${base}-${day}.${format}`.replace(/[^\w.-]/g, '_');
   const body = format === 'xlsx' ? writeXlsx(sheets) : Buffer.from(toCsv(rows[0], rows.slice(1)), 'utf8');
   const mime = format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8';
@@ -436,16 +461,16 @@ function send(res, { format, base, rows, sheets }) {
   res.end(body);
 }
 
-function sendTemplate(res, type, ctx, { format, lang }) {
-  const sheets = templateSheets(type, ctx, lang);
-  send(res, { format, base: `${type.key}-template`, rows: sheets[0].rows, sheets });
+async function sendTemplate(res, type, ctx, { format, lang }) {
+  const sheets = templateSheets(type, ctx, lang, type.examples ? await type.examples(ctx) : {});
+  send(res, { format, base: `${type.key}-template`, rows: sheets[0].rows, sheets, settings: ctx.settings });
 }
 
 async function sendExport(res, type, ctx, { format, query }) {
   const head = columnsOf(type, ctx.settings).map((c) => c.key);
   const list = await type.exportRows(ctx, query);
   const rows = [head, ...list.map((r) => head.map((k) => (r[k] == null ? '' : String(r[k]))))];
-  send(res, { format, base: type.key, rows, sheets: [{ name: sheetName(type, ctx.settings), rows }] });
+  send(res, { format, base: type.key, rows, sheets: [{ name: sheetName(type, ctx.settings), rows }], settings: ctx.settings });
 }
 
 function typeView(type, ctx, lang) {

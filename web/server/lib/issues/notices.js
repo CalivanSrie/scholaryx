@@ -47,7 +47,7 @@ module.exports = function notices(svc) {
       for (const e of await db.listIssueEvents({ issueIds: mine.map((i) => i.id), what: 'assigned', since: from, limit: 200 })) {
         if (e.to !== user.id || e.by === user.id) continue;
         const i = byId.get(e.issueId);
-        out.push({ kind: 'issue_assigned', at: e.at, href: `/issues-office?id=${encodeURIComponent(i.id)}`, title: { en: `Problem report ${i.ref} was assigned to you`, th: `มอบหมายเรื่องแจ้งปัญหา ${i.ref} ให้คุณ` } });
+        out.push({ kind: 'issue_assigned', at: e.at, href: `/issues-office?id=${encodeURIComponent(i.id)}`, title: { en: `Problem report ${i.ref} was assigned to you`, th: `มอบหมายเรื่องแจ้งปัญหา ${i.ref} ให้ท่าน` } });
       }
     }
     const now = svc.clock();

@@ -37,7 +37,7 @@ function register(route, ctx) {
   const previews = new Map();
   const audit = (entry) => settings.audit(entry);
 
-  ctx.jobs = ctx.jobs || createJobs({ privateDir: settings.privateDir, features: () => ctx.features, start: process.env.SCX_JOBS !== '0', db: ctx.db });
+  ctx.jobs = ctx.jobs || createJobs({ privateDir: settings.privateDir, features: () => ctx.features, start: process.env.SCX_JOBS !== '0', db: ctx.db, fresh: ctx.fresh });
   if (!ctx.jobs.has('dirsync.run')) ctx.jobs.every('dirsync.run', { minutes: 15, feature: 'dirSync' }, () => sync.scheduled(audit));
 
   const guard = (user) => {

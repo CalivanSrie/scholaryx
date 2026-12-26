@@ -1,17 +1,67 @@
-.table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--c-line); border-radius: var(--r-md); background: var(--c-surface); }
+.table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--c-line); border-radius: var(--r-md); }
+.table-scroll {
+  background:
+    linear-gradient(to right, var(--c-surface) 40%, transparent) left / 2.5rem 100% no-repeat local,
+    linear-gradient(to left, var(--c-surface) 40%, transparent) right / 2.5rem 100% no-repeat local,
+    linear-gradient(to right, rgb(14 26 58 / .14), transparent) left / .875rem 100% no-repeat scroll,
+    linear-gradient(to left, rgb(14 26 58 / .14), transparent) right / .875rem 100% no-repeat scroll,
+    var(--c-surface);
+}
 .data-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .data-table th, .data-table td { padding: .5rem .625rem; border-bottom: 1px solid var(--c-line); text-align: start; vertical-align: top; overflow-wrap: break-word; min-width: 4rem; }
 .data-table th { background: var(--c-surface-2); font-weight: 600; }
 .data-table td:first-child:not(.num, [data-num], :has(input, select)) { min-width: 8rem; }
 .table-scroll > .data-table tr:last-child > * { border-bottom: 0; }
 .data-table .num, .data-table [data-num] { text-align: end; white-space: nowrap; }
+.data-table :is(th, td) > input[type="checkbox"]:only-child { display: block; width: 1.5rem; height: 1.5rem; margin: auto; }
+.data-table td a:not([class*="btn"]) { display: inline-block; min-width: 1.5rem; min-height: 1.5rem; }
+.data-table small { font-size: .875em; }
+.data-table :is(th, td):has(> input[type="checkbox"]:only-child) { min-width: 2.75rem; height: 2.75rem; vertical-align: middle; cursor: pointer; }
 .data-table--compact th, .data-table--compact td { padding: .375rem .5rem; vertical-align: middle; }
 
+.table-scroll > .data-table td > [class$="-actions"] { width: max-content; max-width: min(24rem, 75vw); }
+
 @media (max-width: 959.98px) {
-  .table-scroll > .data-table :is(th, td):first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--c-surface); box-shadow: inset -1px 0 0 var(--c-line); }
-  .table-scroll > .data-table th:first-child { background: var(--c-surface-2); }
+  .table-scroll > .data-table :is(th, td):first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--row-bg, var(--c-surface)); box-shadow: inset -1px 0 0 var(--c-line); }
+  .table-scroll > .data-table th:first-child { background: var(--row-bg, var(--c-surface-2)); }
+  .table-scroll > .data-table:has(tbody > tr > :first-child > input[type="checkbox"]:only-child) :is(th, td):first-child { position: static; box-shadow: none; }
+  .table-scroll > .data-table:has(tbody > tr > :first-child > input[type="checkbox"]:only-child) :is(th, td):nth-child(2) { position: sticky; inset-inline-start: 0; z-index: 1; min-width: 7rem; background: var(--row-bg, var(--c-surface)); box-shadow: inset -1px 0 0 var(--c-line); }
+  .table-scroll > .data-table:has(tbody > tr > :first-child > input[type="checkbox"]:only-child) thead > tr > :nth-child(2) { background: var(--c-surface-2); }
+}
+
+@media (max-width: 20em) {
+  .table-scroll > .data-table :is(th, td):is(:first-child, :nth-child(2)) { position: static; }
+}
+
+@media screen and (max-width: 40em) {
+  .data-table.data-table--cards,
+  .data-table.data-table--cards > :is(tbody, tfoot, caption:not(.visually-hidden)) { display: block; width: 100%; min-width: 0; }
+  .data-table.data-table--cards > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .data-table.data-table--cards > * > tr > :is(th, td):nth-child(n) { display: block; position: static !important; min-width: 0 !important; max-width: none; height: auto; padding: 0; border: 0; box-shadow: none !important; background: none !important; text-align: start; white-space: normal; overflow-wrap: break-word; }
+  .data-table.data-table--cards > :is(tbody, tfoot) > tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); gap: .375rem .75rem; align-content: start; padding: .75rem; background: var(--row-bg, transparent); }
+  .data-table.data-table--cards > :is(tbody, tfoot) > tr + tr { border-top: 1px solid var(--c-line); }
+  .data-table.data-table--cards > * > tr > :is([data-card="title"], [data-card="wide"], [data-label=""]):nth-child(n) { grid-column: 1 / -1; }
+  .data-table.data-table--cards > * > tr > :is(th, td):has(input:not([type="checkbox"], [type="radio"]), select, textarea, [class$="-actions"]) { grid-column: 1 / -1; }
+  .data-table.data-table--cards > * > tr > [data-card="title"]:nth-child(n) { order: -2; font-weight: 600; }
+  .data-table.data-table--cards > * > tr > [data-label]::before { content: attr(data-label); content: attr(data-label) / ""; display: block; font-size: var(--fs-xs); font-weight: 600; color: var(--c-text-2); }
+  .data-table.data-table--cards > * > tr > :is([data-label=""], [data-card="title"])::before { content: none; }
+  .data-table.data-table--cards > tbody > tr > td:empty:nth-child(n) { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .data-table.data-table--cards > * > tr > td > [class$="-actions"] { width: auto; max-width: 100%; flex-wrap: wrap; }
+  .data-table.data-table--cards > * > tr > td > :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { max-width: 100%; }
+  .data-table.data-table--cards :is(th, td) > input[type="checkbox"]:only-child { margin: 0; }
+  .data-table.data-table--cards > tbody > tr:has(> :first-child > input[type="checkbox"]:only-child) { position: relative; }
+  .data-table.data-table--cards > tbody > tr > :has(> input[type="checkbox"]:only-child):first-child:nth-child(n) { position: absolute !important; top: .375rem; inset-inline: auto .375rem;display: grid; place-items: center; width: 2.25rem; height: 2.25rem; }
+  .data-table.data-table--cards > tbody > tr:has(> :first-child > input[type="checkbox"]:only-child) > [data-card="title"]:nth-child(n) { padding-inline-end: 2.5rem; }
+
+  .data-table.data-table--tools > thead { position: static; display: block; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
+  .data-table.data-table--tools > thead > tr { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .5rem .75rem; background: var(--c-surface-2); border-bottom: 1px solid var(--c-line); }
+  .data-table.data-table--tools > thead > tr > th:not([data-card="tool"]):nth-child(n) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .data-table.data-table--tools > thead > tr > [data-card="tool"][data-label]:nth-child(n) { display: flex; align-items: center; gap: .5rem; }
+  .data-table.data-table--tools > thead > tr > [data-card="tool"][data-label]::after { content: attr(data-label); content: attr(data-label) / ""; }
+  .data-table.data-table--tools > thead > tr > [data-card="tool"][data-label]::before { content: none; }
 }
 
 @media print {
   .table-scroll { overflow: visible; border: 0; }
+  .table-scroll { background: none; }
 }

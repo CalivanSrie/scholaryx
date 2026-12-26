@@ -108,9 +108,9 @@ circle.gp-line--cum { fill: var(--gp-cum); }
 
 .gp-tag { margin-inline-start: 0.375rem; background: var(--c-surface-2); color: var(--c-text-2); }
 .gp-term__head .gp-tag { margin-inline-start: 0; }
-.gp-tag--ok, .gp-tag--accepted { background: var(--c-success-bg); color: var(--c-success-text); border-color: transparent; }
-.gp-tag--wait, .gp-tag--pending { background: var(--c-warn-bg); color: var(--c-warn-text); border-color: transparent; }
-.gp-tag--rejected { background: var(--c-danger-bg); color: var(--c-danger-text); border-color: transparent; }
+.gp-tag--ok, .gp-tag--accepted, .gp-tag--changed { background: var(--c-success-bg); color: var(--c-success-text); border-color: transparent; }
+.gp-tag--wait, .gp-tag--pending, .gp-tag--filed { background: var(--c-warn-bg); color: var(--c-warn-text); border-color: transparent; }
+.gp-tag--rejected, .gp-tag--closed { background: var(--c-danger-bg); color: var(--c-danger-text); border-color: transparent; }
 
 .gp-courses, .gp-sum { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .gp-courses th, .gp-courses td, .gp-sum th, .gp-sum td { padding: 0.5rem 0.625rem; text-align: start; vertical-align: top; overflow-wrap: break-word; }
@@ -124,7 +124,7 @@ circle.gp-line--cum { fill: var(--gp-cum); }
 .gp-appeal { display: grid; gap: 0.25rem; justify-items: start; }
 .gp-courses td.gp-appeal { display: table-cell; }
 .gp-sum { background: var(--c-surface-2); border-radius: var(--r-md); }
-.gp-sum__caption { text-align: start; font-weight: 700; padding-bottom: 0.375rem; caption-side: top; }
+.gp-sum__caption { text-align: start; font-weight: 700; padding: 0.625rem 0.625rem 0.375rem; caption-side: top; }
 .gp-sum td { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gp-sum__label { font-weight: 700; font-size: var(--fs-xs); }
 .gp-sum tbody tr + tr th, .gp-sum tbody tr + tr td { border-top: 1px solid var(--c-line); }
@@ -138,7 +138,7 @@ circle.gp-line--cum { fill: var(--gp-cum); }
 .gp-whatif__list { display: grid; gap: 1rem; min-width: 0; }
 .gp-wi__group { display: grid; gap: 0.5rem; min-width: 0; }
 .gp-wi__title { margin: 0; font-size: var(--fs-md); font-weight: 700; overflow-wrap: anywhere; }
-.gp-wi__select { min-width: 0; width: 100%; max-width: 9rem; }
+.gp-wi__select { min-width: 10.5rem; width: 100%; max-width: 12rem; }
 .gp-whatif__result { display: grid; gap: 0.5rem; min-width: 0; }
 
 .gp-target__form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
@@ -159,6 +159,10 @@ circle.gp-line--cum { fill: var(--gp-cum); }
 .gp-views__who, .gp-views__when { min-width: 0; overflow-wrap: anywhere; }
 .gp-views__when { color: var(--c-text-2); }
 
+@media (max-width: 45em) {
+  .gp-target__form .field { flex-basis: 100%; max-width: none; }
+  .gp-target__form .field:has(+ .btn) { flex-basis: 8rem; }
+}
 @media (max-width: 40em) {
   .gp-tile--main { grid-column: 1 / -1; }
   .gp-courses thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -175,9 +179,10 @@ circle.gp-line--cum { fill: var(--gp-cum); }
   .gp-courses td.gp-course { grid-column: 1 / -1; order: -1; font-weight: 600; }
   .gp-courses td.gp-course::before { display: none; }
   .gp-courses td.gp-appeal, .gp-courses td.gp-wi__pick { grid-column: 1 / -1; }
-  .gp-wi__select { max-width: none; }
+  .gp-courses td.gp-appeal--none { display: none; }
+  .gp-wi__select { min-width: 0; max-width: none; }
   .gp-sum thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .gp-sum, .gp-sum tbody { display: block; }
+  .gp-sum, .gp-sum tbody, .gp-sum__caption { display: block; }
   .gp-sum tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.25rem), 1fr)); gap: 0.25rem 0.5rem; padding: 0.5rem 0.625rem; }
   .gp-sum th, .gp-sum td { padding: 0; }
   .gp-sum__label { grid-column: 1 / -1; }
@@ -187,7 +192,7 @@ circle.gp-line--cum { fill: var(--gp-cum); }
 }
 
 @media print {
-  .app-nav, .topbar, .gp-whatif, #gp-whatif, #gp-target, #gp-transcript, #gp-views, #gp-trend, dialog { display: none !important; }
+  .app-nav, .topbar, .gp-whatif, #gp-whatif, #gp-target, #gp-transcript, #gp-views, #gp-trend, .gp-appeal, .gp-courses--review thead th:last-child, .gp-lock__link, dialog { display: none !important; }
   body, .app, .app-main { background: #fff; display: block; padding: 0; margin: 0; }
   .gp-card { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
 }

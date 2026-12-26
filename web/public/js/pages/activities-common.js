@@ -15,6 +15,11 @@ export function acError(err) {
 export const dayText = (date) => formatDate(`${date}T12:00:00`, { month: 'short' });
 export const sessionText = (s) => `${dayText(s.date)} ${s.start}–${s.end}`;
 
+export function sessionCounts(sessions, counts) {
+  const byId = new Map((sessions || []).map((s) => [s.id, sessionText(s)]));
+  return counts.map((c) => `${byId.get(c.sessionId) || '-'}: ${c.count}`).join(' · ');
+}
+
 export function categoryName(categories, key) {
   const c = (categories || []).find((x) => x.key === key);
   return c ? pick(c.name) || key : key;

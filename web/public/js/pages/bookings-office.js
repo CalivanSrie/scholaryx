@@ -73,7 +73,7 @@ async function bookingsView(box, filters = {}) {
   const from = h('input', { type: 'date', value: f.from });
   const to = h('input', { type: 'date', value: f.to });
   const bar = h('form', { class: 'bk-bar' }, field(t('bookings.resource'), resource), field(t('bookings.statusLabel'), status), field(t('bookings.fromDate'), from), field(t('bookings.toDate'), to),
-    h('button', { type: 'submit', class: 'btn btn--primary' }, t('bookings.filter')));
+    h('button', { type: 'submit', class: 'btn btn--outline' }, t('bookings.filter')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     bookingsView(box, { ...f, resourceId: resource.value, status: status.value, from: from.value, to: to.value, offset: 0, caseId: '' }).catch((err) => say(P, bkError(err)));

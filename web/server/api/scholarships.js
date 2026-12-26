@@ -132,7 +132,7 @@ function register(route, ctx) {
   const callAction = (action) => async ({ res, user, params, body }) => {
     const x = ready(res);
     take('writes', user, 'too_many_changes');
-    return x.callAction(user, str(params.id, 60), action, body);
+    return x.confirmedAction(user, str(params.id, 60), action, body);
   };
   route('POST', '/api/scholarships/office/calls/:id/publish', callAction('publish'), opt);
   route('POST', '/api/scholarships/office/calls/:id/announce', callAction('announce'), opt);

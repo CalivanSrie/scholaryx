@@ -5,6 +5,7 @@ import { formatNumber } from '../core/format.js';
 import { errorText } from '../core/errors.js';
 import { withProof } from '../components/proof-dialog.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { cardTable } from '../components/table-cards.js';
 
 const PAGE = 50;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -118,9 +119,9 @@ function runsTable(data, go) {
   const box = pagerBar({ offset: data.offset, size: PAGE, total: data.total, go, format: n, keys: { prev: 'retention.runs.prev', next: 'retention.runs.next', of: 'retention.runs.pageOf' } });
   return h('div', {},
     h('div', { class: 'table-scroll pv-scroll', tabindex: '0' },
-      h('table', { class: 'data-table pv-table' },
+      cardTable(h('table', { class: 'data-table pv-table' },
         h('thead', {}, h('tr', {}, ...['when', 'kind', 'removed', 'result'].map((c) => h('th', { scope: 'col' }, t(`retention.runs.col.${c}`))))),
-        h('tbody', {}, ...rows))),
+        h('tbody', {}, ...rows)))),
     box);
 }
 

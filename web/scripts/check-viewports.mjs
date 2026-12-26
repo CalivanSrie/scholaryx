@@ -116,6 +116,12 @@ async function seedAdmissionsRound(file, code) {
   await adb.close();
 }
 
+async function publishLegalPages(file) {
+  const db = await require('../server/db/adapters/json')({ file, seed: SAMPLE_SEED }, { root });
+  await require('../server/lib/legal').migrateLegalAtStart({ db, mode: 'demo', audit() {}, log: { log() {} } });
+  if (typeof db.close === 'function') await db.close();
+}
+
 async function startServer() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-viewports-'));
   const privateDir = path.join(tmp, 'private');
@@ -134,14 +140,15 @@ async function startServer() {
     roundSeeded = false;
     console.warn(`[viewports] no admissions round in the sample (${err.message}); /apply/round is skipped`);
   }
+  await publishLegalPages(path.join(tmp, 'db.json'));
   const port = await testPort(process.env.SCX_VIEWPORTS_PORT, 'SCX_VIEWPORTS_PORT');
   const env = {
     ...process.env, PORT: String(port), HOST: '127.0.0.1', SCX_NO_DOTENV: '1', SCX_DB_ADAPTER: 'json', SCX_JSON_FILE: path.join(tmp, 'db.json'), SCX_SEED_FILE: SAMPLE_SEED,
     SCX_PRIVATE_DIR: privateDir, SCX_UPLOAD_DIR: path.join(tmp, 'uploads'), SCX_FORMS_DIR: path.join(root, 'scripts', 'fixtures', 'files'), SCX_SITE_DIR: path.join(tmp, 'site'),
-    SCX_BACKUP_DIR: path.join(tmp, 'backups'), SCX_TWO_FACTOR_ROLES: '', SCX_SMTP_URL: '', SCX_JOBS: '0', SCX_SITE_MODE_LOCK: 'real',
+    SCX_BACKUP_DIR: path.join(tmp, 'backups'), SCX_TWO_FACTOR_ROLES: '', SCX_SMTP_URL: '', SCX_JOBS: '0',
     SCX_ADMISSIONS_JSON_FILE: admissionsFile, SCX_ADMISSIONS_KEY: crypto.randomBytes(32).toString('base64url'),
   };
-  for (const name of ['SCX_DB_URL', 'SCX_ADMISSIONS_DB_URL', 'SCX_ADMISSIONS_DB_TEST_URL', 'SCX_FEATURES_OFF']) delete env[name];
+  for (const name of ['SCX_DB_URL', 'SCX_ADMISSIONS_DB_URL', 'SCX_ADMISSIONS_DB_TEST_URL', 'SCX_FEATURES_OFF', 'SCX_SITE_MODE_LOCK']) delete env[name];
   let log = '';
   const child = spawn(process.execPath, ['server/index.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', (d) => { log += d; });
@@ -211,6 +218,15 @@ function measure() {
   };
   const visible = (el, cs) => cs.display !== 'none' && cs.visibility !== 'hidden' && el.getClientRects().length > 0;
   const tiny = (r) => r.width <= 1 || r.height <= 1;
+  const scrollsInside = (from, el) => {
+    const reach = { x: false, y: false };
+    for (let n = from; n && n !== el; n = n.parentElement) {
+      const s = getComputedStyle(n);
+      if (/auto|scroll/.test(s.overflowX) && n.scrollWidth > n.clientWidth + 1) reach.x = true;
+      if (/auto|scroll/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1) reach.y = true;
+    }
+    return reach;
+  };
   const result = {
     vw, vh,
     docOverflow: Math.max(de.scrollWidth, document.body ? document.body.scrollWidth : 0) - vw,
@@ -248,10 +264,12 @@ function measure() {
         const holder = t.parentElement;
         const hr = holder.getBoundingClientRect();
         if (hr.width <= 1 || hr.height <= 1) continue;
+        const reach = scrollsInside(holder, el);
+        const sideways = clips(cs.overflowX) && !reach.x;
         const range = document.createRange();
         range.selectNodeContents(t);
         for (const tr of range.getClientRects()) {
-          const by = Math.max(clips(cs.overflowX) ? tr.right - r.right : 0, clips(cs.overflowX) ? r.left - tr.left : 0, clips(cs.overflowY) ? tr.bottom - r.bottom : 0);
+          const by = Math.max(sideways ? tr.right - r.right : 0, sideways ? r.left - tr.left : 0, clips(cs.overflowY) && !reach.y ? tr.bottom - r.bottom : 0);
           if (by > 2 && (!worst || by > worst.by)) worst = { by: Math.round(by), text: t.data.trim().slice(0, 60) };
         }
       }
@@ -275,6 +293,10 @@ function measure() {
   for (const f of result.fixed) for (let y = Math.max(0, f.top); y < Math.min(vh, f.bottom); y++) covered[y] = true;
   result.fixedCover = Math.round((covered.filter(Boolean).length / Math.max(1, vh)) * 100);
   result.scrollHeight = de.scrollHeight;
+  if (modal) {
+    const r = modal.getBoundingClientRect();
+    result.dialogOff = { el: sel(modal), top: Math.round(-r.top), bottom: Math.round(r.bottom - vh) };
+  }
   return result;
 }
 
@@ -285,6 +307,7 @@ function problemsOf(page, m) {
   if (m.cut.length) out.push({ kind: 'text-cut', detail: m.cut.map((c) => `${c.el} (${c.by}px: ${c.text})`).join(' | '), els: m.cut.map((c) => c.el) });
   if (m.fixedOverlap.length) out.push({ kind: 'fixed-overlap', detail: m.fixedOverlap.join(', '), els: m.fixedOverlap });
   if (m.fixedCover > 40) out.push({ kind: 'fixed-cover', detail: `fixed bars cover ${m.fixedCover}% of the window height`, els: m.fixed.map((f) => f.el) });
+  if (m.dialogOff && Math.max(m.dialogOff.top, m.dialogOff.bottom) > 1) out.push({ kind: 'dialog-off-screen', detail: `the open dialog runs ${Math.max(m.dialogOff.top, 0)}px past the top and ${Math.max(m.dialogOff.bottom, 0)}px past the bottom of the window`, els: [m.dialogOff.el] });
   if (page === '/' && m.scrollHeight > m.vh + 1) out.push({ kind: 'landing-too-tall', detail: `landing is ${m.scrollHeight}px tall in a ${m.vh}px window`, els: [] });
   return out;
 }
@@ -313,6 +336,25 @@ async function settle(page) {
   const painted = await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).then(() => true, () => false);
   if (!painted) await page.waitForLoadState('load', { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(60);
+  await page.evaluate(() => {
+    const dialog = document.querySelector('dialog[open]');
+    return dialog && Promise.race([Promise.allSettled(dialog.getAnimations().map((a) => a.finished)), new Promise((r) => setTimeout(r, 1000))]).then(() => true);
+  }).catch(() => {});
+}
+
+async function measureSteady(page) {
+  const first = await page.evaluate(measure);
+  if (!first.dialogOff || Math.max(first.dialogOff.top, first.dialogOff.bottom) <= 1) return first;
+  await settle(page);
+  return page.evaluate(measure);
+}
+
+async function pressTrigger(page, i) {
+  const at = `[data-vp-trigger="${i}"]`;
+  const opensDialog = await page.evaluate((s) => document.querySelector(s)?.getAttribute('aria-haspopup') === 'dialog', at).catch(() => false);
+  const hit = await page.click(at, { timeout: 2000 }).then(() => true, () => false);
+  if (hit && opensDialog) await page.waitForSelector('dialog[open]', { state: 'attached', timeout: 3000 }).catch(() => {});
+  return hit;
 }
 
 async function main() {
@@ -367,7 +409,7 @@ async function main() {
     for (const s of spot) {
       await page.setViewportSize({ width: s.width, height: s.height });
       await settle(page);
-      const m = await page.evaluate(measure).catch((err) => ({ error: err.message }));
+      const m = await measureSteady(page).catch((err) => ({ error: err.message }));
       const problems = m.error ? [{ kind: 'error', detail: m.error, els: [] }] : problemsOf(p, m);
       if (problems.length) report(state, s, problems);
     }
@@ -379,7 +421,7 @@ async function main() {
     const labels = await page.evaluate(markTriggers, kind);
     let opened = 0;
     for (let i = 0; i < labels.length && opened < MAX_OPENERS && budget.left > 0; i++) {
-      const hit = await page.click(`[data-vp-trigger="${i}"]`, { timeout: 2000 }).then(() => true, () => false);
+      const hit = await pressTrigger(page, i);
       if (!hit) continue;
       await settle(page);
       if (new URL(page.url()).pathname !== new URL(server.base + p).pathname) {
@@ -438,7 +480,7 @@ async function main() {
         await settle(page);
         let m;
         try {
-          m = await page.evaluate(measure);
+          m = await measureSteady(page);
         } catch (err) {
           results.push({ as, lang, page: p, size: `${s.width}x${s.height}`, seenAs: s.as, problems: [{ kind: 'error', detail: err.message, els: [] }] });
           continue;

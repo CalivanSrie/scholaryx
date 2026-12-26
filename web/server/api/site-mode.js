@@ -9,6 +9,7 @@ const { matchBackupCode } = require('../lib/totp');
 const { verifyPassword, hashPassword } = require('../lib/password');
 const { isPublicPassword } = require('../lib/demo-accounts');
 const { createCodeCheck } = require('../lib/second-step');
+const { supportsAttempts, knowsAddress } = require('../lib/attempts');
 const { openTextWithKey, KEY_NAMES, PREVIOUS_NAMES } = require('../lib/vault');
 const { publicUser } = require('../lib/auth');
 const { RateLimited } = require('../lib/rate-limits');
@@ -68,7 +69,9 @@ function register(route, ctx) {
     return host.publicStatus();
   }, { feature: 'signin', public: true });
 
-  async function lockKeyOf({ access: realAccess }, user, { identifier, code, ip, device }) {
+  const signedInFrom = async (realDb, userId, ip) => host.knownAddress(userId, ip) || (supportsAttempts(realDb) && knowsAddress(realDb, userId, limitKeyOf(ip)));
+
+  async function lockKeyOf({ access: realAccess, db: realDb }, user, { identifier, code, ip, device }) {
     if (!user || !realAccess.can(user, 'system.mode')) {
       return `name:${crypto.createHash('sha256').update(user ? user.id : identifier.toLowerCase()).digest('base64url')}`;
     }
@@ -76,7 +79,7 @@ function register(route, ctx) {
     const codeHash = tf.enabled ? await matchBackupCode(code, tf.backup || []) : null;
     if (codeHash) return `backup:${user.id}|${codeHash}`;
     if (device && device.userId === user.id) return `device:${user.id}|${device.id}`;
-    return host.knownAddress(user.id, ip) ? `known:${limitKeyOf(ip)}|${user.id}` : `id:${user.id}`;
+    return (await signedInFrom(realDb, user.id, ip)) ? `known:${limitKeyOf(ip)}|${user.id}` : `id:${user.id}`;
   }
 
   const mayOwn = (realAccess, user) => Boolean(user) && user.active !== false && realAccess.can(user, 'system.mode') && Boolean(user.twoFactor && user.twoFactor.enabled);
@@ -152,16 +155,17 @@ function register(route, ctx) {
     return { resetting: true };
   }, { feature: 'signin', public: true });
 
-  route('POST', '/api/auth/demo/:who', async ({ req, res, params }) => {
+  route('POST', '/api/auth/demo/:who', async ({ req, res, params, body }) => {
     if (mode !== 'demo' || !host || !ctx.demoGuard) throw notFound();
     const login = Object.prototype.hasOwnProperty.call(QUICK_TRY, params.who) ? QUICK_TRY[params.who] : '';
-    if (!login) throw notFound();
+    if (!login && params.who !== 'any') throw notFound();
     const wait = host.quickTryLimit.take(ipOf(req));
     if (wait) throw new RateLimited('too_many_attempts', wait);
-    const user = await db.findUserByLogin(login);
+    const drawn = !login || (body && body.random === true) ? ctx.demoGuard.quickTryPerson(params.who) : '';
+    const user = drawn ? await db.findUserById(drawn) : login ? await db.findUserByLogin(login) : null;
     if (!user || !ctx.demoGuard.quickTryAllowed(user)) throw notFound();
     if (needsDemoPass(ctx, user)) {
-      ctx.secondStep.begin(res, user, { demo: true });
+      await ctx.secondStep.begin(res, user, { demo: true });
       return { twoFactor: true, demoPass: true };
     }
     await auth.startSession(res, user, req);

@@ -38,7 +38,7 @@ function register(route, { config, settings, access, db, mail, messages }) {
 
   route('POST', '/api/messages/:kind', async ({ req, params, body }) => {
     if (!msg.KINDS.includes(params.kind)) throw new HttpError(404, 'not_found');
-    await messages.submit(params.kind, body, { ip: clientIp(req, trustProxy) });
+    await messages.submit(params.kind, body, { ip: clientIp(req, trustProxy), typed: req.typedBody || null });
     return { ok: true };
   }, { feature: 'messages', public: true });
 

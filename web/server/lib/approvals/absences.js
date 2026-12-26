@@ -1,6 +1,7 @@
 'use strict';
 
 const { createAbsenceService, TYPES } = require('../absences');
+const F = require('./facts');
 const { personal } = require('../exams/live');
 
 const step = (id, name, approvers, { requireProof = false, slaHours = 72 } = {}) => ({ id, name, approvers, mode: 'any', parallel: false, slaHours, escalateTo: null, requireProof });
@@ -33,7 +34,11 @@ function registerTypes(registry, flowFor) {
       name,
       defaultSteps: steps,
       describe,
-      href: (c) => `/absences?case=${encodeURIComponent(c.id)}`,
+      facts: F.absence(x),
+      href: (c, user, { db } = {}) => {
+        const teaches = ((c.context && c.context.teachers) || []).includes(user && user.id);
+        return !user || !db || user.id === c.subjectUserId || teaches || x(db).can(user, 'absences.manage') ? `/absences?case=${encodeURIComponent(c.id)}` : '';
+      },
       actions,
       forceProof,
       requiredSteps,

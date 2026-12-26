@@ -1,12 +1,13 @@
 import { api } from '../core/api.js';
-import { h } from '../core/dom.js';
+import { h, icon } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { field, say } from './office-tabs.js';
-import { P, enc, fail, btn, when, statusBadge, priorityBadge, dueCell, photoLinks, photoPicker, timeline, timelineItems, nameOf, OPEN } from './issues-common.js';
+import { P, enc, fail, refuse, btn, when, statusBadge, priorityBadge, dueCell, photoLinks, photoPicker, timeline, timelineItems, nameOf, OPEN } from './issues-common.js';
 
 const STAFF_STATUSES = ['in_progress', 'waiting', 'resolved', 'rejected'];
 const NEEDS_NOTE = ['waiting', 'resolved', 'rejected'];
 
+const needsNote = (err) => (err && err.code === 'note_required' ? Object.assign(err, { at: 'text' }) : err);
 const call = (id, action, body) => api(`/issues/${enc(id)}/${action}`, { method: 'POST', body });
 
 function facts(data) {
@@ -42,7 +43,7 @@ function commentForm(data, reload) {
       say(P, t('issues.commentSent'));
       reload();
     } catch (err) {
-      fail(err);
+      refuse({ text }, needsNote(err));
     }
   });
   return form;
@@ -63,7 +64,7 @@ function reporterActions(data, reload) {
         say(P, t('issues.reopened'));
         reload();
       } catch (err) {
-        fail(err);
+        refuse({ text: note }, needsNote(err));
       }
     });
   }
@@ -130,7 +131,7 @@ async function staffActions(data, reload, options) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (NEEDS_NOTE.includes(status.value) && !text.value.trim()) {
-      say(P, t('issues.error.note_required'));
+      refuse({ text }, needsNote({ code: 'note_required' }));
       return;
     }
     try {
@@ -138,7 +139,7 @@ async function staffActions(data, reload, options) {
       say(P, t('issues.statusSaved'));
       reload();
     } catch (err) {
-      fail(err);
+      refuse({ status, text }, needsNote(err));
     }
   });
   parts.push(form);
@@ -149,7 +150,7 @@ async function staffActions(data, reload, options) {
 function managerActions(data, reload, options) {
   const i = data.issue;
   const priority = h('select', {}, ...['low', 'normal', 'high', 'urgent'].map((p) => h('option', { value: p, selected: p === i.priority }, t(`issues.priority.${p}`))));
-  const units = h('select', {}, ...options.units.filter((u) => u.id !== i.unitId).map((u) => h('option', { value: u.id }, `${nameOf(u.name)} (${t(`issues.unitKind.${u.kind}`)})`)));
+  const units = h('select', {}, ...options.units.filter((u) => u.id !== i.unitId).map((u) => h('option', { value: u.id }, `${nameOf(u.name)} (${t(u.kind === 'faculty' && u.subtype && u.subtype !== 'faculty' ? `admin.org.subtype.${u.subtype}` : `issues.unitKind.${u.kind}`)})`)));
   const note = h('textarea', { rows: '3', maxlength: '2000' });
   return h('div', { class: 'iss-panel' }, h('h3', { class: 'iss-subtitle' }, t('issues.managerTitle')), field(t('issues.col.priority'), priority),
     h('div', { class: 'iss-actions' }, btn(t('issues.prioritySave'), async () => { await call(i.id, 'priority', { version: i.version, priority: priority.value }); say(P, t('issues.prioritySaved')); reload(); })),
@@ -184,12 +185,13 @@ export async function detailView(box, id, { back, options = null, me = null }) {
   const i = data.issue;
   const reload = () => detailView(box, id, { back, options, me }).catch(fail);
   const staff = data.viewer.staff;
-  const gone = () => box.replaceChildren(h('p', {}, h('a', { href: back }, t('issues.back'))), h('p', { class: 'iss-message' }, t('issues.movedAway')));
+  const backLink = () => h('p', {}, h('a', { class: 'btn btn--outline btn--sm', href: back }, icon('chevron-left'), h('span', {}, t('issues.back'))));
+  const gone = () => box.replaceChildren(backLink(), h('p', { class: 'iss-message' }, t('issues.movedAway')));
   const ctx = staff ? { me, units: ((options || (await api('/issues/options'))).units) || [], gone } : null;
   const closed = i.status === 'closed' || i.status === 'rejected';
   const parts = staff ? await staffActions(data, reload, ctx) : [];
   box.replaceChildren(
-    h('p', {}, h('a', { href: back }, t('issues.back'))),
+    backLink(),
     h('h2', { class: 'iss-title' }, i.title),
     facts(data),
     i.description ? h('p', { class: 'iss-text' }, i.description) : '',

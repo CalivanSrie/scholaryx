@@ -18,14 +18,13 @@ async function bisiteUnitChecks({ check }) {
     assert.equal(detectLang(['Hello', 'world']), 'en');
     assert.equal(detectLang(['Hello', 'สวัสดี']), 'th');
     const p = normalizePage({ title: { en: 'A <b>x</b>', th: 'ก <script>' }, summary: { en: '', th: 'สรุป' }, blocks: [{ type: 'text', title: { en: '<i>T</i>', th: 'หัว<>' }, body: { en: 'one\n\ntwo <img src=x>', th: ['หนึ่ง'] } }, { type: 'list', text: { en: 'BSc | 4 years\n- Chemistry', th: 'ปริญญาตรี\n- เคมี' } }] });
-    assert.deepEqual(p.title, { en: 'A bx/b', th: 'ก script' });
-    assert.deepEqual(p.blocks[0].title, { en: 'iT/i', th: 'หัว' });
-    assert.deepEqual(p.blocks[0].body, { en: ['one', 'two img src=x'], th: ['หนึ่ง'] });
+    assert.deepEqual(p.title, { en: 'A <b>x</b>', th: 'ก <script>' });
+    assert.deepEqual(p.blocks[0].title, { en: '<i>T</i>', th: 'หัว<>' });
+    assert.deepEqual(p.blocks[0].body, { en: ['one', 'two <img src=x>'], th: ['หนึ่ง'] });
     assert.deepEqual(p.blocks[1].groups.en, [{ title: 'BSc', note: '4 years', items: ['Chemistry'] }]);
     assert.deepEqual(p.blocks[1].groups.th, [{ title: 'ปริญญาตรี', note: '', items: ['เคมี'] }]);
     assert.equal(p.summary.th, 'สรุป');
-    assert.match(p.summary.en, /^iT\/i one two/, 'an empty summary comes from the blocks of the same language');
-    assert.doesNotMatch(JSON.stringify(p), /[<>]/);
+    assert.match(p.summary.en, /^<i>T<\/i> one two/, 'an empty summary comes from the blocks of the same language');
     const legacy = normalizePage({ title: 'ข่าว', blocks: [{ type: 'text', title: 'Heading', body: 'เนื้อหา' }] });
     assert.deepEqual([legacy.title, legacy.blocks[0].title], [{ en: '', th: 'ข่าว' }, { en: '', th: 'Heading' }], 'one post, one language');
     const html = normalizePage({ title: 'Old', body: '<h2>Hello</h2><p>World <script>alert(1)</script></p><img src="https://evil.example/x.webp">' });
@@ -53,7 +52,7 @@ async function bisiteUnitChecks({ check }) {
     assert.equal(mixed.errors['pages.0.title'], 'required', 'judged in the language it would be kept in');
     const ok = validateFacultySite({ intro: { en: 'Science <b>', th: 'วิทย์' }, pages: [{ title: { en: 'About', th: '' }, blocks: [{ type: 'image', caption: { en: 'Hall', th: 'อาคาร' } }] }] }, current);
     assert.deepEqual(ok.errors, {});
-    assert.deepEqual(ok.value.intro, { en: 'Science b', th: 'วิทย์' });
+    assert.deepEqual(ok.value.intro, { en: 'Science <b>', th: 'วิทย์' });
     assert.deepEqual(ok.value.pages[0].title, { en: 'About', th: '' });
     assert.deepEqual(ok.value.pages[0].blocks[0].caption, { en: 'Hall', th: 'อาคาร' });
     const thOff = { get: () => ({ languages: { enabled: ['th'], default: 'th' } }) };

@@ -20,6 +20,45 @@ function pointsOf(data) {
     .filter((p) => Number.isFinite(p.term) || Number.isFinite(p.cumulative));
 }
 
+function splitName(name) {
+  const at = name.trim().lastIndexOf(' ');
+  return at > 0 ? [name.slice(0, at).trim(), name.slice(at + 1).trim()] : [name];
+}
+
+function roomFor(spans, gap) {
+  const last = spans.length - 1;
+  const kept = [];
+  let end = -Infinity;
+  for (let i = 0; i < last; i += 1) {
+    if (spans[i][0] < end + gap || spans[i][1] + gap > spans[last][0]) continue;
+    kept.push(i);
+    end = spans[i][1];
+  }
+  return [...kept, last];
+}
+
+function planNames(root, points, x, gap) {
+  const probe = svg('text', { class: 'gp-chart__tick' });
+  root.append(probe);
+  const measure = (text) => {
+    probe.textContent = text;
+    return probe.getComputedTextLength();
+  };
+  const anchor = (i) => (points.length === 1 ? 'middle' : i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle');
+  const plan = (names) => {
+    const spans = names.map((lines, i) => {
+      const w = Math.max(...lines.map(measure));
+      const from = x(i) - { start: 0, middle: w / 2, end: w }[anchor(i)];
+      return [from, from + w];
+    });
+    return roomFor(spans, gap).map((i) => ({ i, lines: names[i], anchor: anchor(i) }));
+  };
+  const whole = plan(points.map((p) => [p.name]));
+  const labels = whole.length === points.length ? whole : plan(points.map((p) => splitName(p.name)));
+  probe.remove();
+  return labels;
+}
+
 function draw(box, tip, points, data, state) {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const width = Math.max(box.clientWidth, 10 * rem);
@@ -28,10 +67,14 @@ function draw(box, tip, points, data, state) {
   const d = decimalsOf(data);
   const pad = { left: 2.6 * rem, right: 1.2 * rem, top: 0.9 * rem, bottom: 2.2 * rem };
   const plotW = width - pad.left - pad.right;
-  const plotH = height - pad.top - pad.bottom;
   const x = (i) => pad.left + (points.length === 1 ? plotW / 2 : (i * plotW) / (points.length - 1));
-  const y = (v) => pad.top + plotH - (v / max) * plotH;
   const root = svg('svg', { class: 'gp-chart__svg', width, height, role: 'img', 'aria-label': t('gradepage.trend.aria'), tabindex: 0 });
+  box.replaceChildren(root, tip);
+  const names = planNames(root, points, x, 0.5 * rem);
+  const lineStep = 1.15 * rem;
+  if (names.some((n) => n.lines.length > 1)) pad.bottom += lineStep;
+  const plotH = height - pad.top - pad.bottom;
+  const y = (v) => pad.top + plotH - (v / max) * plotH;
   const steps = max <= 5 ? Math.round(max) : 4;
   for (let s = 0; s <= steps; s += 1) {
     const v = (max * s) / steps;
@@ -40,13 +83,13 @@ function draw(box, tip, points, data, state) {
     label.textContent = v.toFixed(max <= 5 ? 0 : 1);
     root.append(label);
   }
-  const every = Math.max(1, Math.ceil((points.length * 5.5 * rem) / Math.max(plotW, 1)));
-  points.forEach((p, i) => {
-    if (i % every !== 0 && i !== points.length - 1) return;
-    const label = svg('text', { class: 'gp-chart__tick', x: x(i), y: height - 0.7 * rem, 'text-anchor': points.length === 1 ? 'middle' : i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle' });
-    label.textContent = p.name;
-    root.append(label);
-  });
+  for (const n of names) {
+    n.lines.forEach((text, row) => {
+      const label = svg('text', { class: 'gp-chart__tick', x: x(n.i), y: pad.top + plotH + 1.5 * rem + row * lineStep, 'text-anchor': n.anchor });
+      label.textContent = text;
+      root.append(label);
+    });
+  }
   const cross = svg('line', { class: 'gp-chart__cross', y1: pad.top, y2: pad.top + plotH, x1: -10, x2: -10 });
   root.append(cross);
   for (const s of SERIES) {
@@ -91,7 +134,6 @@ function draw(box, tip, points, data, state) {
       show(e.key === 'Home' ? 0 : e.key === 'End' ? points.length - 1 : Math.min(points.length - 1, Math.max(0, at + (e.key === 'ArrowLeft' ? -1 : 1))));
     } else if (e.key === 'Escape') hide();
   });
-  box.replaceChildren(root, tip);
 }
 
 export function renderTrend(section, data) {

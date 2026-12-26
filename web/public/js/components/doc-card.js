@@ -31,7 +31,7 @@ export function docCard(item, { allowSubmit = false } = {}) {
     actions.append(download);
   }
 
-  if ((!isForm || allowSubmit || online) && featureOn('requests')) {
+  if ((!isForm || allowSubmit || online) && featureOn('requests') && !item.noRequest) {
     const send = h('button', { type: 'button', class: 'btn btn--primary btn--sm' },
       icon(online ? 'form' : 'send'), h('span', {}, t(online ? 'form.fillButton' : isForm ? 'hub.submit' : 'hub.request')));
     send.addEventListener('click', async () => {

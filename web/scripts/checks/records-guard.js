@@ -271,7 +271,8 @@ async function recordsGuardHttpChecks({ check, root }) {
 
     await check('records guard http: a delegation from a registrar gives an admin no sight of records and no approval', async () => {
       const change = need(await request('rg-pupil2', 'POST', '/api/records/me/changes', { group: 'other', values: { 'other.interests': 'DELEGATED-VALUE' } })).change;
-      need(await request('rg-reg1', 'POST', '/api/me/delegations', proved('rg-reg1', { to: 'rg-admin', endsAt: new Date(Date.now() + 864e5).toISOString() })), 201);
+      const handed = need(await request('rg-reg1', 'POST', '/api/me/delegations', proved('rg-reg1', { to: 'rg-admin', endsAt: new Date(Date.now() + 864e5).toISOString() })), 400);
+      assert.equal(handed.fields.to, 'no_shared_duty', 'refused at once: an admin has no such duty');
       const wrong = [];
       for (const action of ['approve', 'reject', 'return']) {
         const res = await decide('rg-admin', change.caseId, action);

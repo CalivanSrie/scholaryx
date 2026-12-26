@@ -103,6 +103,7 @@ function register(route, ctx) {
   };
   route('POST', '/api/assignments/:id/publish', action('publish'), opt);
   route('POST', '/api/assignments/:id/close', action('closeAssignment'), opt);
+  route('POST', '/api/assignments/:id/reopen', action('reopenAssignment'), opt);
   route('POST', '/api/assignments/:id/delete', action('remove'), opt);
   route('POST', '/api/assignments/:id/release', action('release'), opt);
 

@@ -5,6 +5,7 @@ import { toast } from '../core/toast.js';
 import { skeletons, errorState } from '../components/states.js';
 import { withProof } from '../components/proof-dialog.js';
 import { gradeError, busy, field } from './grade-staff-common.js';
+import { cardTable } from '../components/table-cards.js';
 
 const SPECIAL = ['S', 'U', 'I', 'W', 'AU'];
 const LETTER = /^[A-Z][A-Z+-]{0,3}$/;
@@ -147,7 +148,7 @@ export function setUpSettings(root) {
     h('section', { 'aria-labelledby': 'go-scale-title' },
       h('h3', { class: 'case-decide__title', id: 'go-scale-title' }, t('gradestaff.settings.scale')),
       h('p', { class: 'field__hint' }, t('gradestaff.settings.scaleHint')),
-      h('div', { class: 'table-scroll gs-scroll' }, h('table', { class: 'data-table data-table--compact gs-table' },
+      h('div', { class: 'table-scroll gs-scroll' }, cardTable(h('table', { class: 'data-table data-table--compact gs-table' },
         h('thead', {}, h('tr', {},
           h('th', { scope: 'col' }, t('gradestaff.settings.letter')),
           h('th', { scope: 'col', 'data-lang': 'en' }, langLabel(t('gradestaff.setup.name'), 'en', { need: 'required' })),
@@ -158,7 +159,7 @@ export function setUpSettings(root) {
           h('th', { scope: 'col' }, t('gradestaff.settings.earn')),
           h('th', { scope: 'col' }, t('gradestaff.settings.register')),
           h('th', { scope: 'col' }, ''))),
-        body)),
+        body))),
       addRow),
     h('section', { class: 'go-grid2' },
       field('decimals', t('gradestaff.settings.decimalsLabel'), decimals),

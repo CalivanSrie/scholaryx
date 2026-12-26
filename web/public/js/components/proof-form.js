@@ -16,7 +16,7 @@ export const proofErrorText = (err) => ({
  * @param {{ how: 'password'|'code', run: (proof: object) => Promise<void>, onCancel: () => void }} opts
  * @returns {HTMLFormElement}
  */
-export function proofForm({ how, run, onCancel }) {
+export function proofForm({ how, run, onCancel, label = '' }) {
   const isCode = how === 'code';
   const input = h('input', isCode
     ? { class: 'field__input code-input', id: 'proof-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 12, spellcheck: 'false', autocapitalize: 'off' }
@@ -26,7 +26,7 @@ export function proofForm({ how, run, onCancel }) {
   const cancel = h('button', { type: 'button', class: 'btn btn--outline', onclick: onCancel }, t('common.cancel'));
   const form = h('form', { class: 'tf-setup', novalidate: true },
     h('div', { class: 'field' },
-      h('label', { class: 'field__label', for: 'proof-input' }, t(isCode ? 'passkey.confirmCode' : 'passkey.confirmPassword')),
+      h('label', { class: 'field__label', for: 'proof-input' }, label || t(isCode ? 'passkey.confirmCode' : 'passkey.confirmPassword')),
       input),
     error,
     h('div', { class: 'tf-actions' }, cancel, go));

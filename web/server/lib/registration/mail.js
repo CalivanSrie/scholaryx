@@ -19,7 +19,7 @@ function createRegistrationMail(mail, log = console) {
   return {
     seatOffered(person, info) {
       send(person, { th: `มีที่นั่งว่าง ${info.courseCode}`, en: `A seat is offered: ${info.courseCode}` }, {
-        heading: { th: 'มีที่นั่งว่างในรายวิชาที่คุณรอ', en: 'A seat is offered in a course you wait for' },
+        heading: { th: 'มีที่นั่งว่างในรายวิชาที่ท่านรอ', en: 'A seat is offered in a course you wait for' },
         body: {
           th: [`ยืนยันภายใน ${info.hours} ชั่วโมง มิฉะนั้นที่นั่งจะส่งต่อให้ผู้รอคนถัดไป`],
           en: [`Confirm within ${info.hours} hours, or the seat passes to the next student on the waitlist.`],

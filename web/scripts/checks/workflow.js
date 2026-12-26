@@ -123,7 +123,7 @@ async function workflowChecks({ check, call, upload, signIn, files }) {
     assert.equal(csv.status, 200);
     assert.match(csv.headers.get('content-type'), /text\/csv/);
     assert.match(csv.headers.get('content-disposition'), /attachment; filename="requests-\d{4}-\d{2}-\d{2}\.csv"/);
-    assert.ok(csv.data.includes('reference'));
+    assert.ok(csv.data.includes('เลขที่คำร้อง'));
     await asStudent();
     assert.equal((await call('GET', '/api/staff/requests.csv')).status, 403);
     assert.equal((await call('GET', '/api/admin/users.csv')).status, 403);

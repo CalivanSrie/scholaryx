@@ -156,6 +156,17 @@ version 1.0.0 stored still open, but stay unencrypted until you do this once:
 Version 1.0.0 cannot open files stored or encrypted by this version. To go back, put back the upload folder from
 the backup made in step 1.
 
+### 1.2.0 (2026-12-26): timetable scripts, late check-ins and admissions adapters
+
+- **Scripts that import class timetable files.** A file of sections or enrollments that takes something away is refused
+  until its preview is confirmed. Change the script as in
+  [Scripts that import class timetable files](#scripts-that-import-class-timetable-files).
+- **Class attendance.** Check-in now marks people late after 10 minutes, where it was 15. Settings you saved yourself
+  stay as they are: if yours has the same number for "Late after (minutes)" as for the time check-in stays open, nobody
+  is ever late, so look at it once.
+- **A fork with its own admissions adapter** has to add `deleteRound` and keep `academicYear` of a round
+  (`web/server/db/ADMISSIONS_CONTRACT.md`). Without `deleteRound` admissions do not start.
+
 ## Database changes at start-up
 
 The server brings your data up to date when it starts. It only adds; nothing is deleted unless an entry under
@@ -332,6 +343,12 @@ The full list of commands is in [web/README.md](../web/README.md), "Commands".
 
 - **Backups page** (`/backups`, right `admin.backups`): scheduled backups, test restores and the number kept.
   SECURITY.md, section 5, explains the settings (`SCX_BACKUP_KEY`, `SCX_RESTORE_TEST_DB_URL`, `PG_BIN`).
+- **A test restore also opens encrypted data.** It takes a few encrypted values from the restored copy (student
+  records, issued documents, two-step sign-in and others) and opens them with the keys in the private folder.
+  If one does not open, the test fails and names the key. Usually `secrets.env` does not hold the key the data
+  was encrypted with; for a backup from before a key change, the old key is in `retired-keys.txt`. It also opens
+  a few uploaded files. Those are not part of the backup, so a file that does not open is a warning in System
+  health and the backup still counts as good. A test looks at a sample, not at everything.
 - **`npm run db:backup`** (PostgreSQL only) uses the same code as the page: one backup at a time, encrypted with
   `SCX_BACKUP_KEY` when it is set, listed in `backups.json` in the private folder. `SCX_BACKUP_KEEP` sets how many
   it keeps (default 14); the newest backup that passed a test is always kept. It also backs up the admissions
@@ -410,9 +427,28 @@ file, run one process only.
 
 - Every process uses the same private folder (`SCX_PRIVATE_DIR` with the same `secrets.env` keys), or it stops
   at start.
-- Keep load-balancer affinity (sticky sessions): the second step of two-step sign-in and password proofs stay in
-  the process that started them, and rate limits count per process. Some guards against a request sent twice at
-  the same moment also work inside one process only.
+- Signing in needs no load-balancer affinity (sticky sessions): the second step of two-step sign-in, signing in with a
+  passkey or the university account, and password proofs may start in one process and end in another.
+- A change to settings, systems, roles or units, and a pause of protected rights, applies in every process from the next
+  request. Each process looks at `settings.json` and asks the database before it decides what an account may do. Settings
+  that two processes save at the same moment are both kept (`settings.json.lock` is there while one is saved).
+- A secret saved in the back office reaches every process at the next request, and secrets saved in two processes are both
+  kept. The mail server and the bot check are set up when a process starts, so restart every process after changing
+  `SCX_SMTP_URL`, `SCX_MAIL_FROM` or the `SCX_TURNSTILE_…` keys.
+- The processes take turns writing the change history (`admin-audit.log.lock` is there while one writes). A history that an
+  earlier version already reports as changed because several processes wrote to it is still reported.
+- A process waits up to 20 seconds for its turn at one of these files and answers nothing else meanwhile. The lock of a
+  process that was killed is removed at once on the same server (in the same container), and after 10 seconds when the
+  process ran elsewhere. After 20 seconds it writes without a turn and the log says `is still held by another process`;
+  if that line appears, look at the load and the disk of the server.
+- Keep affinity for the back office, so that a directory sync is applied in the process that made its preview.
+- Limits on requests, uploads and downloads count per process. Some guards against a request sent twice at the same
+  moment also work inside one process only. **Admin → System health** warns while more than one process runs (a process
+  that was killed is counted for up to three minutes).
+- A two-step code, a backup code and a password or invitation link work once across all processes, and wrong
+  passwords, two-step codes and admissions codes are counted together. With PostgreSQL this is kept in the database
+  (`scx_signin_steps`, `scx_attempts`); `password-resets.json`, `known-secrets.json` and `login-locks.json` move there
+  at the first start and are removed from the private folder.
 - Stop every process before you back up, and update them all to the same version before you start any.
 
 ### Load test before opening registration
@@ -436,7 +472,8 @@ databases. It starts its own servers on that data and prints the timings per rou
   PostgreSQL database with its own database user) or `admissions.json` next to the main json file. The server
   refuses an address that is the main or the demo database.
 - `SCX_ADMISSIONS_KEY` (32 random bytes as base64url, in `secrets.env`) seals applicants' details and documents.
-  The server never makes it. Without the database or the key, admissions stay off.
+  The server never makes it. Without the database or the key, admissions stay off. `npm run keys:rotate` replaces it
+  (SECURITY.md, section 5).
 - Admissions are always off in the demo data set: **no demo admissions database is needed**.
 - With `SCX_DB_AUTO_UPGRADE=0`, run its schema yourself at each update
   ([how](#when-the-database-user-may-not-change-tables)).
@@ -513,9 +550,15 @@ A script that sends class timetable files to `/api/admin/timetable/import/<kind>
 one-time token, never with the password in a header (a request that sends `X-Scholaryx-Proof` is refused with
 `400 proof_header_removed`):
 
-1. `POST /api/proof/token` with the JSON body `{ "purpose": "timetable_import", "password": "…" }` (or `"code"`
+1. For `sections` and `enrollments`, send the file with `?term=<term>&preview=1` first. Nothing is saved and no
+   password is needed. The answer's `plan` has the numbers that would be added and removed, and a `stamp`.
+2. `POST /api/proof/token` with the JSON body `{ "purpose": "timetable_import", "password": "…" }` (or `"code"`
    for an account that confirms with a two-step code), in the signed-in session.
-2. Send the file with the answer's `token` in the `X-Scholaryx-Proof-Token` header.
+3. Send the file again with the answer's `token` in the `X-Scholaryx-Proof-Token` header and, for `sections` and
+   `enrollments`, `?term=<term>&confirm=<stamp>` in the address.
+
+A file that takes something away is refused with `409 import_confirm_needed` when the stamp is missing, or when the
+term changed after the preview. Look at the new numbers, then begin again at step 1.
 
 A token works once, for that purpose, that account and that session, for two minutes. Wrong passwords count
 against the same limit as every other password check. For other connections use the read-only API keys and

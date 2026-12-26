@@ -19,14 +19,19 @@ module.exports = function toGrades(svc) {
     const submissions = assignments.length ? await svc.allSubmissions({ assignmentIds: assignments.map((a) => a.id) }) : [];
     const components = sheet ? sheet.components || [] : [];
     const result = R.gradeValues({ assignments, submissions, userIds: students.map((r) => r.userId), components, now: svc.clock() });
-    return { g, section, sheet, students, components, result };
+    const overwrite = students.filter((r) => Object.entries(result.values.get(r.userId) || {}).some(([part, value]) => {
+      const had = (r.scores || {})[part];
+      return had !== undefined && had !== null && Number(had) !== value;
+    })).length;
+    return { g, section, sheet, students, components, result, overwrite };
   }
 
   svc.gradePreview = async (user, sectionId) => {
-    const { sheet, students, components, result } = await gather(user, sectionId);
+    const { sheet, students, components, result, overwrite } = await gather(user, sectionId);
     return {
       sheet: sheet ? { version: sheet.version, status: sheet.status } : null,
       students: students.length,
+      overwrite,
       open: result.open,
       unscored: result.unscored,
       components: components.map((c) => {
@@ -38,13 +43,15 @@ module.exports = function toGrades(svc) {
 
   svc.sendToGrades = async (user, sectionId, body) => {
     const given = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
-    for (const k of Object.keys(given)) if (k !== 'sheetVersion') throw svc.invalid({ [k]: 'unknown_setting' });
+    for (const k of Object.keys(given)) if (k !== 'sheetVersion' && k !== 'overwrite') throw svc.invalid({ [k]: 'unknown_setting' });
     if (!Number.isInteger(given.sheetVersion) || given.sheetVersion < 0) throw svc.invalid({ sheetVersion: 'invalid' });
-    const { g, section, sheet, students, result } = await gather(user, sectionId);
+    if (given.overwrite !== undefined && (!Number.isInteger(given.overwrite) || given.overwrite < 0)) throw svc.invalid({ overwrite: 'invalid' });
+    const { g, section, sheet, students, result, overwrite } = await gather(user, sectionId);
     if (sheet && sheet.status !== 'open') throw svc.fail(409, 'sheet_locked');
     if ((sheet ? sheet.version : 0) !== given.sheetVersion) throw svc.fail(409, 'sheet_changed');
     if (result.open) throw svc.fail(409, 'still_open', { count: result.open });
     if (result.unscored) throw svc.fail(409, 'unscored', { count: result.unscored });
+    if (overwrite && given.overwrite !== overwrite) throw svc.fail(409, 'overwrite_unconfirmed', { count: overwrite });
     const items = students.filter((r) => result.values.has(r.userId)).map((r) => ({ userId: r.userId, version: r.version, scores: result.values.get(r.userId) }));
     let written = 0;
     const failed = [];

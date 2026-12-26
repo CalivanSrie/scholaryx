@@ -1,6 +1,7 @@
 'use strict';
 
 const SV = require('../standing');
+const F = require('./facts');
 
 const step = (id, name, approvers, requireProof = true) => ({ id, name, approvers, mode: 'any', parallel: false, slaHours: 72, escalateTo: null, requireProof });
 
@@ -16,6 +17,7 @@ function registerTypes(registry, flowFor) {
     name: { en: 'Academic standing of a term', th: 'สถานภาพทางวิชาการประจำภาค' },
     defaultSteps: STEPS,
     describe: SV.describe,
+    facts: F.inTerm(),
     href: SV.href,
     actions: ['approve', 'return'],
     forceProof: true,

@@ -2,6 +2,7 @@
 
 const path = require('node:path');
 const { createPrivateStore } = require('../private-store');
+const { KINDS } = require('./sealed-sample');
 
 const FILE = 'backups.json';
 const MAX_ROWS = 200;
@@ -25,9 +26,15 @@ function tablesOf(v) {
   return out;
 }
 
+const tallyOf = (v) => ({
+  opened: count(isPlain(v) ? v.opened : 0), failed: count(isPlain(v) ? v.failed : 0), keys: isPlain(v) && Array.isArray(v.keys) ? KINDS.filter((k) => v.keys.includes(k)) : [],
+});
+const sealedOf = (v) => (isPlain(v) ? { data: tallyOf(v.data), files: tallyOf(v.files) } : null);
+
 function testOf(t) {
   if (!isPlain(t)) return null;
   return {
+    sealed: sealedOf(t.sealed),
     at: isoOr(t.at), by: typeof t.by === 'string' && BY.test(t.by) ? t.by : '', ok: t.ok === true, tables: tablesOf(t.tables),
     missing: Array.isArray(t.missing) ? t.missing.filter((x) => typeof x === 'string' && TABLE_NAME.test(x)).slice(0, 1000) : [], error: codeOr(t.error),
   };

@@ -6,6 +6,7 @@ import { toast } from '../core/toast.js';
 import { confirmBox } from '../components/confirm.js';
 import { withProof } from '../components/proof-dialog.js';
 import { say, problemText, showSecret } from './integrations.js';
+import { cardTable } from '../components/table-cards.js';
 
 const enc = encodeURIComponent;
 const state = { data: null, editing: null };
@@ -103,7 +104,7 @@ async function showDeliveries(w, status = '') {
     h('option', { value: '' }, t('integrations.statusAll')),
     ...['pending', 'sent', 'failed', 'dead'].map((s) => h('option', { value: s, selected: s === status }, t(`integrations.deliveryStatus.${s}`))));
   const table = out.deliveries.length
-    ? h('div', { class: 'ig-table-wrap', tabindex: '0', role: 'region', 'aria-label': t('integrations.deliveriesTitle', { name: w.name }) }, h('table', { class: 'data-table ig-table' }, h('caption', { class: 'visually-hidden' }, t('integrations.deliveriesTitle', { name: w.name })),
+    ? h('div', { class: 'ig-table-wrap', tabindex: '0', role: 'region', 'aria-label': t('integrations.deliveriesTitle', { name: w.name }) }, cardTable(h('table', { class: 'data-table ig-table' }, h('caption', { class: 'visually-hidden' }, t('integrations.deliveriesTitle', { name: w.name })),
       h('thead', {}, h('tr', {}, ...['integrations.col.when', 'integrations.col.event', 'integrations.col.status', 'integrations.col.attempts', 'integrations.col.answer', 'integrations.col.actions']
         .map((x) => h('th', { scope: 'col' }, t(x))))),
       h('tbody', {}, ...out.deliveries.map((d) => h('tr', {},
@@ -113,7 +114,7 @@ async function showDeliveries(w, status = '') {
           d.nextAt && (d.status === 'pending' || d.status === 'failed') ? h('span', { class: 'ig-sub' }, t('integrations.nextTry', { at: formatDateTime(d.nextAt) })) : null),
         h('td', { class: 'ig-num' }, String(d.attempts)),
         h('td', {}, d.lastCode ? String(d.lastCode) : '', d.lastError ? h('span', { class: 'ig-sub' }, d.lastError) : null),
-        h('td', {}, d.canResend ? h('button', { type: 'button', class: 'btn btn--outline btn--sm', onclick: () => resend(w, d) }, t('integrations.resend')) : null))))))
+        h('td', {}, d.canResend ? h('button', { type: 'button', class: 'btn btn--outline btn--sm', onclick: () => resend(w, d) }, t('integrations.resend')) : null)))))))
     : h('p', { class: 'ig-hint' }, t('integrations.noDeliveries'));
   box.replaceChildren(
     h('div', { class: 'ig-head' }, h('h3', { class: 'ig-subtitle' }, t('integrations.deliveriesTitle', { name: w.name })),
@@ -150,7 +151,7 @@ function renderList() {
         w.disabledAt ? h('span', { class: 'ig-sub' }, t('integrations.disabledAt', { at: formatDateTime(w.disabledAt) })) : null),
       h('td', {}, h('div', { class: 'ig-row-actions' }, ...actions)));
   });
-  $('#ig-hook-list').replaceChildren(h('table', { class: 'data-table ig-table' }, h('caption', { class: 'visually-hidden' }, t('integrations.webhooksTitle')), h('thead', {}, head), h('tbody', {}, ...rows)));
+  $('#ig-hook-list').replaceChildren(cardTable(h('table', { class: 'data-table ig-table' }, h('caption', { class: 'visually-hidden' }, t('integrations.webhooksTitle')), h('thead', {}, head), h('tbody', {}, ...rows))));
 }
 
 async function load() {

@@ -158,6 +158,9 @@ async function classListChecks({ check, root }) {
       assert.equal(x.buffer.readUInt32LE(0), 0x04034b50);
       const partOf = (buf, name) => require('node:zlib').inflateRawSync(buf.subarray(buf.indexOf(name) + name.length)).toString('utf8');
       assert.doesNotMatch(partOf(x.buffer, 'xl/worksheets/sheet1.xml'), /<v>/, 'the class list file keeps text cells only');
+      const sheet = partOf(x.buffer, 'xl/worksheets/sheet1.xml');
+      assert.ok(sheet.includes('>Studying<') || sheet.includes('>กำลังศึกษา<'), 'the status is a name');
+      assert.doesNotMatch(sheet, /studying /, 'not the word the system keeps for it');
       assert.match(partOf(x.buffer, 'xl/styles.xml'), /<cellXfs count="3">/);
       const d = await lists.exportDocx(staff, query({ curriculumId: w.curriculumId, lang: 'en' }));
       const { readZip, checkDocx } = require('../../server/lib/file-checks/docx');

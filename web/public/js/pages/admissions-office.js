@@ -2,14 +2,11 @@ import { boot, start } from '../core/boot.js';
 import { $, h } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 
 const MODULE = /^\.\/admissions-office-[a-z-]{2,30}\.js$/;
 
-function say(text) {
-  const box = $('#ao-message');
-  box.textContent = text || '';
-  box.hidden = !text;
-}
+const say = (text) => tell($('#ao-message'), text);
 
 async function loadViews(me) {
   const out = {};

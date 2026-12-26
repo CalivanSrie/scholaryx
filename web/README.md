@@ -62,6 +62,16 @@ authenticator app) the first time they sign in, before they can use anything els
 your own computer, start with `SCX_TWO_FACTOR_ROLES=` (empty). In PowerShell, set `$env:SCX_TWO_FACTOR_ROLES=' '` (one space: some versions
 remove a variable set to `''`) before `npm start`. Never do that on a live server.
 
+### A demo site that stays up to date
+
+A demo site makes its sample data for the current date. In the night to Monday (3 am in Bangkok), and when a demo with
+`SCX_DEMO_RESET_ON_START=1` starts in a new week, it makes the data again, so the sample accounts are in the term of the
+day. The site answers 503 for a minute or two while this happens. If the data cannot be made, last week's comes back and
+the next night tries again. The dates and terms need no upkeep.
+
+The try buttons of a demo site sign a visitor in as a random sample person who holds the position they pick, or as anyone.
+The people have the public password of their position.
+
 ### Try "sign in with the university account" without Microsoft or Google
 
 ```bash
@@ -101,7 +111,7 @@ and several scripts that change data then refuse to run.
 | `npm run grant:confirm -- list` · `-- confirm <reference>` | protected rights waiting for a confirmation that nobody in the system can give any more |
 | `npm run account-holds -- <command>` | the 24-hour pauses of protected rights: `status` (the default), `lift <ID or email>`, `lift-source <source>`, `lift-all`; add `--demo` for the demo data set, as in `npm run account-holds -- status --demo`. Stop the server before lifting |
 | `npm run uploads:organize` | move and encrypt files uploaded by older versions |
-| `npm run keys:rotate -- status\|start\|run\|finish` | replace `SCX_FILES_KEY`, `SCX_2FA_KEY` and `SCX_RECORDS_KEY` (`--kind files,2fa,records`, `--dry-run`, `--limit N`): `start` makes new keys and keeps the old ones as `*_PREVIOUS`, `run` seals everything again (stop and run again any time; the server may run in between), `finish` checks nothing needs the old keys and retires them to `retired-keys.txt` in the private folder. Stop the server for each step and back up the private folder after `start` and `finish` |
+| `npm run keys:rotate -- status\|start\|run\|finish` | replace `SCX_FILES_KEY`, `SCX_2FA_KEY`, `SCX_RECORDS_KEY`, `SCX_ADMISSIONS_KEY` and `SCX_FORM_KEY` (`--kind files,2fa,records,admissions,form`, `--dry-run`, `--limit N`): `start` makes new keys and keeps the old ones as `*_PREVIOUS`, `run` seals everything again (stop and run again any time; the server may run in between), `finish` checks nothing needs the old keys and retires them to `retired-keys.txt` in the private folder. Stop the server for each step and back up the private folder after `start` and `finish`. `start --kind signing,audit` replaces `SCX_SIGNING_KEY` and `SCX_AUDIT_KEY` in one step, for good ([SECURITY.md](../SECURITY.md), section 5) |
 | `npm run migrate:org-rbac` | move accounts of older versions to units and roles (`-- --dry-run` first) |
 | `npm run forms` | write placeholder PDFs into `data/files/` (or `SCX_FORMS_DIR`) for the forms listed in the starting data (`data/seed.json` or `SCX_SEED_FILE`). The shipped `data/seed.json` lists none, so on a new installation it writes nothing. A file already there is kept; `npm run forms -- --force` writes it again |
 | `npm run sample` · `npm run sample -- university` | the made-up sample university, kept apart in `data/sample/`; its pretend sign-in page |
@@ -272,7 +282,8 @@ them (see SECURITY.md).
 
 | | Student | Teacher | Staff (chosen faculties) | Staff (all faculties) | Admin |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Ask for documents, submit forms, follow **own** requests | ✔ | ✔ | ✔ | ✔ | ✔ |
+| Ask for student documents (categories academic records, registration, graduation, fees and scholarships) | ✔ | – | – | – | – |
+| Send general requests, follow **own** requests, download blank forms | ✔ | ✔ | ✔ | ✔ | ✔ |
 | Sign requests they were asked to sign (and see only those) | – | ✔ | – | – | – |
 | See and handle students' requests and files | – | – | only their faculties | ✔ | – |
 | Handle **their own** request | – | – | – | – | – |
@@ -359,7 +370,9 @@ as CSV files (UTF-8; samples at `/templates/*.csv`):
 
 A file with any wrong line imports nothing and lists each line with the problem (unknown teacher or
 student, wrong time or day, a section listed with different teachers, a student in two sections of
-one course…). Class time clashes are imported but listed as warnings. The latest imported term is used
+one course…). A file of sections or enrollments replaces the whole term: the page shows what would be
+added and removed, and saves after you confirm. A section with records of its own, such as exams or
+attendance, cannot be taken away. Class time clashes are imported but listed as warnings. The latest imported term is used
 unless the admin picks one. Students see their classes and advisor in **My account**; teachers see the
 sections they teach. A university can also provide this data directly from its own database through
 the adapter (see `server/db/CONTRACT.md`).
@@ -438,8 +451,10 @@ account first starts waiting (not again while the waits keep doubling), and one 
 password enters many wrong two-step codes; never for a name that is not an account.
 
 The wait of each account and the addresses it signed in from are saved in `login-locks.json` in the private
-folder, so a restart does not end them. The other counts are kept in memory, so they reset when the server
-restarts. None are shared between several server processes. Behind a proxy, set `server.trustProxy` (above)
+folder, so a restart does not end them. With PostgreSQL they are kept in the database instead (`scx_attempts`),
+with the other counts of wrong passwords, two-step codes and admissions codes, and every server process shares
+them and the sign-ins under way (`scx_signin_steps`). The remaining limits are kept in memory: they reset when the server restarts and each process counts its
+own. Behind a proxy, set `server.trustProxy` (above)
 so addresses are real.
 
 ## Admin back office (`/console`)
@@ -477,6 +492,7 @@ scholaryx-private/        (move it with the SCX_PRIVATE_DIR environment variable
   admin-audit.head        sealed note of the history's last line, so a cut end shows too
   sessions.json           open sessions, as hashes of the tokens
   login-locks.json        each account's wrong-password count and wait, and the addresses it signed in from
+                          (json database only; PostgreSQL keeps them in scx_attempts)
   jobs.json               when each scheduled job last ran
   site-mode.json          which data set the site uses (real or demo)
   demo/                   the demo data set's own private folder (only once site mode was used)
@@ -634,7 +650,8 @@ Each screen loads only the styles and scripts it needs.
 
 ## Not built yet
 
-- Fingerprint or face sign-in inside the mobile app needs native setup (see `../app/README.md`).
+- Fingerprint or face sign-in inside the Android app needs `SCX_ANDROID_APP`; the iOS app cannot do it yet (see
+  `../app/README.md`).
   It works in the web browser now
 - Signatures stamped into the PDF (teacher signatures are approval records inside Scholaryx)
 - A payment gateway (fees are paid outside Scholaryx, then recorded or imported by finance)
@@ -647,5 +664,5 @@ responsible for the security of their server and data.
 
 ## Contributing
 
-This repository does not accept pull requests. Send ideas and bug reports by email.
+The public project does not accept pull requests at the moment. Send ideas and bug reports by email.
 See [CONTRIBUTING.md](../CONTRIBUTING.md).

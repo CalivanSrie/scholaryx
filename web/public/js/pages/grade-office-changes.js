@@ -5,6 +5,8 @@ import { formatDate, formatDateTime } from '../core/format.js';
 import { toast } from '../core/toast.js';
 import { skeletons, emptyState, errorState } from '../components/states.js';
 import { gradeError, studentLabel, sectionTitle, queryOf, moreButton, field, openCaseDialog, openSheetDialog } from './grade-staff-common.js';
+import { auditWords } from './grade-audit-words.js';
+import { cardTable } from '../components/table-cards.js';
 
 const PAGE = 30;
 const KINDS = ['', 'change', 'import', 'appeal'];
@@ -23,7 +25,7 @@ async function showChange(id, reload) {
   const open = change.caseId ? h('button', { type: 'button', class: 'btn btn--primary btn--sm' }, t('gradestaff.changes.progress')) : null;
   const dialog = openSheetDialog(t('gradestaff.changes.detailTitle'),
     change.reason ? h('p', { class: 'sheet__intro' }, change.reason) : null,
-    h('div', { class: 'table-scroll gs-scroll' }, h('table', { class: 'data-table data-table--compact gs-table' },
+    h('div', { class: 'table-scroll gs-scroll' }, cardTable(h('table', { class: 'data-table data-table--compact gs-table' },
       h('thead', {}, h('tr', {},
         h('th', { scope: 'col' }, t('gradestaff.grid.student')),
         h('th', { scope: 'col' }, t('gradestaff.changes.from')),
@@ -33,7 +35,7 @@ async function showChange(id, reload) {
         h('th', { scope: 'row' }, r.name || r.studentId || r.userId || ''),
         h('td', {}, r.from == null ? '' : String(r.from)),
         h('td', {}, r.to == null ? (r.letter || '') : String(r.to)),
-        h('td', {}, r.reason || '')))))),
+        h('td', {}, r.reason || ''))))))),
     open ? h('div', { class: 'sheet__actions' }, open) : null);
   if (open) open.addEventListener('click', () => openCaseDialog(change.caseId, { done: () => { dialog.close(); reload(); } }));
 }
@@ -101,7 +103,7 @@ export function setUpChangesList(root) {
 export function setUpAudit(root, { allUnits = true } = {}) {
   const section = h('input', { class: 'field__input', id: 'go-aud-section', maxlength: 80, autocomplete: 'off' });
   const student = h('input', { class: 'field__input', id: 'go-aud-student', maxlength: 80, autocomplete: 'off' });
-  const apply = h('button', { type: 'button', class: 'btn btn--primary btn--sm' }, t('gradestaff.audit.apply'));
+  const apply = h('button', { type: 'button', class: 'btn btn--outline' }, t('gradestaff.audit.apply'));
   const out = h('div', { class: 'table-scroll gs-scroll' });
   const state = { items: [], total: 0 };
   root.replaceChildren(
@@ -113,17 +115,20 @@ export function setUpAudit(root, { allUnits = true } = {}) {
       out.replaceChildren(h('ul', { class: 'staff-list' }, emptyState(t('gradestaff.audit.empty'))));
       return;
     }
-    out.replaceChildren(h('table', { class: 'data-table data-table--compact gs-table' },
+    out.replaceChildren(cardTable(h('table', { class: 'data-table data-table--compact gs-table' },
       h('thead', {}, h('tr', {}, ['when', 'by', 'course', 'student', 'what', 'from', 'to', 'reason'].map((k) => h('th', { scope: 'col' }, t(`gradestaff.audit.col.${k}`))))),
-      h('tbody', {}, state.items.map((x) => h('tr', {},
-        h('td', {}, h('time', { datetime: x.at }, formatDateTime(x.at))),
-        h('td', {}, x.by && x.by.name ? x.by.name : t('gradestaff.audit.system')),
-        h('td', {}, x.courseCode || ''),
-        h('td', {}, studentLabel(x.student)),
-        h('td', {}, t(`gradestaff.audit.${x.what}`)),
-        h('td', {}, x.from == null ? '' : String(x.from)),
-        h('td', {}, x.to == null ? '' : String(x.to)),
-        h('td', {}, x.reason || ''))))));
+      h('tbody', {}, state.items.map((x) => {
+        const w = auditWords(x);
+        return h('tr', {},
+          h('td', {}, h('time', { datetime: x.at }, formatDateTime(x.at))),
+          h('td', {}, w.by),
+          h('td', {}, x.courseCode || ''),
+          h('td', {}, studentLabel(x.student)),
+          h('td', {}, w.what),
+          h('td', {}, w.from),
+          h('td', {}, w.to),
+          h('td', {}, w.reason));
+      })))));
     if (state.items.length < state.total) out.append(moreButton(() => load(true)));
   }
 

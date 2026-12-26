@@ -44,22 +44,33 @@ function everyText(value) {
   return LANGS.map((l) => at(value, l)).filter((v) => typeof v === 'string').join(' ');
 }
 
-const MAIN_KEYS = ['body', 'groups', 'caption', 'place', 'address'];
+const MAIN_KEYS = ['body', 'groups', 'caption', 'place', 'address', 'quote', 'name', 'role', 'head', 'rows'];
 const TEXT_KEYS = ['title', ...MAIN_KEYS];
 const BLOCK_TEXT_KEYS = [...TEXT_KEYS, 'text'];
-const EMPTY = { title: '', body: [], groups: [], caption: '', place: '', address: [] };
+const EMPTY = { title: '', body: [], groups: [], caption: '', place: '', address: [], quote: '', name: '', role: '', head: [], rows: [] };
+const ITEM_TEXTS = {
+  stats: ['label'],
+  cards: ['title', 'text', 'tag'],
+  people: ['name', 'role', 'note'],
+  items: ['question', 'answer'],
+  pictures: ['caption'],
+};
+const ITEM_LISTS = Object.keys(ITEM_TEXTS);
 
 function localBlock(block, lang, def) {
   const keys = TEXT_KEYS.filter((k) => block[k] !== undefined);
   const main = keys.filter((k) => k !== 'title');
+  const lists = ITEM_LISTS.filter((k) => Array.isArray(block[k]));
   const has = (l, list) => list.some((k) => filled(at(block[k], l)));
+  const inItems = (l) => lists.some((k) => block[k].some((item) => ITEM_TEXTS[k].some((f) => filled(at(item[f], l)))));
   const codes = order(lang, def);
-  const use = codes.find((l) => has(l, main)) || codes.find((l) => has(l, keys)) || lang;
+  const use = codes.find((l) => has(l, main) || inItems(l)) || codes.find((l) => has(l, keys)) || lang;
+  const own = (value, empty) => (filled(at(value, use)) ? at(value, use) : localText(value, use, def).text || empty);
   const out = { ...block, lang: use };
-  for (const k of keys) {
-    const own = at(block[k], use);
-    out[k] = filled(own) ? own : localText(block[k], use, def).text || EMPTY[k];
-  }
+  const alt = (x) => (x.alt !== undefined ? { alt: own(x.alt, '') } : {});
+  for (const k of keys) out[k] = own(block[k], EMPTY[k]);
+  for (const k of lists) out[k] = block[k].map((item) => ({ ...item, ...Object.fromEntries(ITEM_TEXTS[k].map((f) => [f, own(item[f], '')])), ...alt(item) }));
+  Object.assign(out, alt(block));
   return out;
 }
 
@@ -87,4 +98,4 @@ function localFaculty(site, lang, def) {
   };
 }
 
-module.exports = { LANGS, THAI, TEXT_KEYS, BLOCK_TEXT_KEYS, isPlain, isLangValue, isLegacy, detectLang, perLang, filled, localText, everyText, localBlocks, localPage, localFaculty };
+module.exports = { LANGS, THAI, TEXT_KEYS, BLOCK_TEXT_KEYS, ITEM_TEXTS, ITEM_LISTS, isPlain, isLangValue, isLegacy, detectLang, perLang, filled, localText, everyText, localBlocks, localPage, localFaculty };

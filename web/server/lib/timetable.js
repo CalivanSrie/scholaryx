@@ -4,6 +4,7 @@ const { parseCsv: readCsv } = require('./csv');
 const { termIdOf, legacyTermOf, normalizeSectionId } = require('./academics/legacy');
 const { currentTermId } = require('./academics');
 const { pick, defaultLang } = require('./languages');
+const { facultyNames } = require('./org');
 
 /**
  * Class timetable from the university's registration system, and who is related to whom.
@@ -272,13 +273,39 @@ async function timetableReach(db, settings, user, is = BY_ROLE) {
   return out;
 }
 
-const courseName = (course, settings) => (course ? pick(course.names, defaultLang(settings), settings) || course.name || '' : '');
+const courseName = (course, settings, lang = '') => (course ? pick(course.names, lang || defaultLang(settings), settings) || course.name || '' : '');
+
+async function localizeSigners(db, requests, lang, settings, tree) {
+  const terms = new Map();
+  const faculties = new Map();
+  async function namesOf(term) {
+    if (!terms.has(term)) terms.set(term, new Map(typeof db.getTimetable === 'function' ? (await db.getTimetable(term)).courses.map((c) => [c.code, courseName(c, settings, lang)]) : []));
+    return terms.get(term);
+  }
+  async function facultyOf(s) {
+    if (!faculties.has(s.userId)) {
+      const teacher = await db.findUserById(s.userId);
+      faculties.set(s.userId, teacher ? facultyNames(teacher, tree)[lang] || '' : '');
+    }
+    return faculties.get(s.userId) || s.faculty;
+  }
+  const out = [];
+  for (const r of requests) {
+    const signers = [];
+    for (const s of r.signers || []) {
+      const name = s.course && s.course.term ? (await namesOf(s.course.term)).get(s.course.code) : '';
+      signers.push({ ...s, ...(s.faculty ? { faculty: await facultyOf(s) } : {}), ...(name ? { course: { ...s.course, name } } : {}) });
+    }
+    out.push(r.signers ? { ...r, signers, ...(r.mine ? { mine: signers.find((s) => s.id === r.mine.id) || r.mine } : {}) } : r);
+  }
+  return out;
+}
 
 /**
  * Everything a student can ask for a signature: advisor and the sections they are enrolled in.
  * @returns {{ term, advisorId, sections: [{ id, courseCode, courseName, faculty, section, teacherIds, schedule }] }}
  */
-async function relationsOf(db, settings, student) {
+async function relationsOf(db, settings, student, lang = '') {
   const out = { term: '', advisorId: student.advisorId || null, sections: [] };
   if (typeof db.listTimetableTerms !== 'function') return out;
   out.term = await currentTerm(db, settings);
@@ -289,7 +316,7 @@ async function relationsOf(db, settings, student) {
   out.sections = sections.filter((s) => mine.has(s.id)).map((s) => ({
     id: s.id,
     courseCode: s.courseCode,
-    courseName: courseName(courseBy.get(s.courseCode), settings),
+    courseName: courseName(courseBy.get(s.courseCode), settings, lang),
     faculty: (courseBy.get(s.courseCode) || {}).faculty || '',
     section: s.section,
     teacherIds: s.teacherIds,
@@ -313,5 +340,5 @@ function relationHolds(rel, teacherId, { relation, sectionId: sid }) {
 }
 
 module.exports = {
-  TERM, MAX_ROWS, parseCsv, readFile, accountNumbers, readSections, readEnrollments, readAdvisors, currentTerm, timetableReach, relationsOf, relationHolds, sectionId,
+  TERM, MAX_ROWS, parseCsv, readFile, accountNumbers, readSections, readEnrollments, readAdvisors, currentTerm, timetableReach, relationsOf, relationHolds, sectionId, localizeSigners,
 };

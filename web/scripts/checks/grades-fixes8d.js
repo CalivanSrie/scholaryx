@@ -43,6 +43,7 @@ async function loadSettingsPage(root, api) {
     'core/toast.js': 'export const toast = () => {};',
     'components/states.js': 'export const skeletons = () => [];\nexport const errorState = () => null;',
     'components/proof-dialog.js': 'export const withProof = (fn) => fn({});',
+    'components/table-cards.js': 'export const cardTable = (table) => table;',
     'pages/grade-staff-common.js': 'export const gradeError = (e) => String(e && e.code);\nexport const busy = () => {};\nexport const field = (id, label, input) => input;',
   };
   for (const [file, source] of Object.entries(stubs)) {

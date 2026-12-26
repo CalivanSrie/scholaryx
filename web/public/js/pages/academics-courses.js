@@ -4,12 +4,14 @@ import { t, pick, requiredLanguage } from '../core/i18n.js';
 import { toast } from '../core/toast.js';
 import { addImportButton } from '../components/import-panel.js';
 import { emptyState, errorState, skeletons } from '../components/states.js';
+import { refused } from '../core/field-errors.js';
 import {
-  PAGE, field, input, pairFields, openForm, rowCard, smallButton, pager, unitSelect, unitName, canManageUnit, manageable, toolbar, list,
+  PAGE, field, input, pairFields, openForm, rowCard, smallButton, pager, unitSelect, unitName, canManageUnit, manageable, toolbar, list, saveAfterAsking,
 } from './academics-ui.js';
 
 const view = { q: '', active: '', offset: 0, list: null, pagerSlot: null, seq: 0 };
 
+export const creditsKnown = (c) => Boolean(c && (Number(c.credits) > 0 || c.creditPattern));
 export const creditsText = (c) => (c.creditPattern || (Number(c.credits) > 0 ? t('academics.courses.credits', { n: c.credits }) : ''));
 
 export function setUpCourses(root) {
@@ -87,12 +89,19 @@ function openCourse(c) {
     ],
     errorMap: { code: 'ac-course-code', name: `ac-course-name-${requiredLanguage()}`, credits: 'ac-course-credits', creditPattern: 'ac-course-pattern', unitId: 'ac-course-unit', prerequisites: 'ac-course-prereq', description: `ac-course-desc-${requiredLanguage()}` },
     onSubmit: async () => {
+      if (credits.value === '') throw refused({ credits: 'required' });
       const body = {
-        name: name.value(), credits: credits.value === '' ? '' : Number(credits.value), creditPattern: pattern.value.trim(), unitId: unit.value,
+        name: name.value(), credits: Number(credits.value), creditPattern: pattern.value.trim(), unitId: unit.value,
         prerequisites: prereq.value.split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean), description: description.value(), active: active.checked,
       };
       if (isNew) await api('/academics/courses', { method: 'POST', body: { ...body, code: code.value.trim().toUpperCase() } });
-      else await api(`/academics/courses/${encodeURIComponent(c.code)}`, { method: 'POST', body });
+      else {
+        await saveAfterAsking((extra) => api(`/academics/courses/${encodeURIComponent(c.code)}`, { method: 'POST', body: { ...body, ...extra } }), 'course_has_sections', (found) => ({
+          message: t('academics.courses.closeConfirm', { code: c.code, n: found.sections, terms: found.terms.join(', ') }),
+          confirmLabel: t('academics.courses.closeAnyway'),
+          answer: { confirmSections: found.sections },
+        }));
+      }
       toast(t('academics.saved'));
       await load();
     },

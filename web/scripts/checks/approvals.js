@@ -573,21 +573,23 @@ async function approvalHttpChecks({ check, call, signIn, signOut }) {
   });
 
   await check('approvals http: hand over approvals to a colleague for a while, then take it back', async () => {
-    await asTeacher();
+    const asStaff = () => signIn('staff-001', 'scholaryx-staff');
+    await asStaff();
     const start = new Date(Date.now() - 60e3).toISOString();
     const end = new Date(Date.now() + 3 * 864e5).toISOString();
-    assert.equal((await call('POST', '/api/me/delegations', { body: { to: 'teacher-001', startsAt: start, endsAt: end } })).status, 400);
+    assert.equal((await call('POST', '/api/me/delegations', { body: { to: 'staff-001', startsAt: start, endsAt: end } })).status, 400);
     assert.equal((await call('POST', '/api/me/delegations', { body: { to: '64000001', startsAt: start, endsAt: end } })).status, 400);
-    assert.equal((await call('POST', '/api/me/delegations', { body: { to: 'teacher-003', startsAt: start, endsAt: end } })).data.error, 'proof_needed');
-    const made = await call('POST', '/api/me/delegations', { body: { to: 'teacher-003', startsAt: start, endsAt: end, note: 'ลาประชุม', password: 'scholaryx-teacher' } });
+    assert.equal((await call('POST', '/api/me/delegations', { body: { to: 'teacher-003', startsAt: start, endsAt: end } })).data.fields.to, 'no_shared_duty');
+    assert.equal((await call('POST', '/api/me/delegations', { body: { to: 'staff-002', startsAt: start, endsAt: end } })).data.error, 'proof_needed');
+    const made = await call('POST', '/api/me/delegations', { body: { to: 'staff-002', startsAt: start, endsAt: end, note: 'ลาประชุม', password: 'scholaryx-staff' } });
     assert.equal(made.status, 201, JSON.stringify(made.data));
     const list = await call('GET', '/api/me/delegations');
     assert.equal(list.data.canDelegate, true);
     assert.ok(list.data.given.some((d) => d.id === made.data.delegation.id && d.to.name));
-    await signIn('teacher-003', 'scholaryx-teacher3');
+    await signIn('staff-002', 'scholaryx-staff2');
     assert.ok((await call('GET', '/api/me/delegations')).data.received.some((d) => d.id === made.data.delegation.id));
     assert.equal((await call('POST', `/api/me/delegations/${made.data.delegation.id}/delete`, { body: {} })).status, 404);
-    await asTeacher();
+    await asStaff();
     assert.equal((await call('POST', `/api/me/delegations/${made.data.delegation.id}/delete`, { body: {} })).status, 200);
     assert.equal((await call('GET', '/api/me/delegations')).data.given.length, 0);
   });

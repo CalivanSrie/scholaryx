@@ -201,7 +201,9 @@ async function graduationChecks({ check, root }) {
       assert.ok(follow.items.some((x) => x.userId === ids.student && x.want === 'graduated'));
       assert.equal((await db.getStudentRecord(ids.student)).open.status, 'studying', 'the record is never written by itself');
       const office = await g.office(await user('registrar'), query({ status: 'approved' }));
-      assert.ok(office.items.some((x) => x.id === app.id));
+      const listed = office.items.find((x) => x.id === app.id);
+      const known = await db.getCurriculum(listed.curriculumId);
+      assert.deepEqual(listed.curriculum, { code: known.code, name: known.name }, 'the list names the curriculum, not only its key');
       await w.refused(g.office(await user('student'), query()), 'forbidden');
     });
 

@@ -86,7 +86,7 @@ module.exports = function scholarshipsPostgres({ rows, one, inTransaction, Confl
     return out.length ? `WHERE ${out.join(' AND ')}` : '';
   }
 
-  function awardWhere({ callId, callIds, studentId, unitIds, status, ids, applicationId, creditOpen, excludeStudentId } = {}, params) {
+  function awardWhere({ callId, callIds, studentId, unitIds, status, ids, applicationId, creditOpen, payout, excludeStudentId } = {}, params) {
     const out = [];
     if (callId) out.push(`w.call_id = $${params.push(String(callId))}`);
     if (Array.isArray(callIds)) out.push(`w.call_id = ANY($${params.push(callIds.map(String))}::text[])`);
@@ -97,6 +97,7 @@ module.exports = function scholarshipsPostgres({ rows, one, inTransaction, Confl
     if (statuses) out.push(`w.status = ANY($${params.push(statuses.map(String))}::text[])`);
     if (Array.isArray(ids)) out.push(`w.id = ANY($${params.push(ids.map(String))}::text[])`);
     if (applicationId) out.push(`w.application_id = $${params.push(String(applicationId))}`);
+    if (payout) out.push(`w.payout = $${params.push(String(payout))}`);
     if (creditOpen) out.push("w.credit_key IS NOT NULL AND w.credit_status IS DISTINCT FROM 'withdrawn'");
     return out.length ? `WHERE ${out.join(' AND ')}` : '';
   }
@@ -118,6 +119,10 @@ module.exports = function scholarshipsPostgres({ rows, one, inTransaction, Confl
     if (unique(err, 'scx_scholarship_applications_one_idx')) return new ConflictError('applied');
     if (unique(err, 'scx_scholarship_applications_idem_idx')) return new ConflictError('idem');
     return err;
+  };
+  const callOpenQ = async (q, callId, today) => {
+    const [c] = await q('SELECT status, opens_on, closes_on FROM scx_scholarship_calls WHERE id = $1 FOR SHARE', [String(callId)]);
+    if (!c || c.status !== 'open' || c.opens_on > today || c.closes_on < today) throw new ConflictError('call_closed');
   };
 
   return {
@@ -150,11 +155,19 @@ module.exports = function scholarshipsPostgres({ rows, one, inTransaction, Confl
           if (!made) throw new ConflictError('version');
           return toCall(made);
         }
-        const saved = await one(`UPDATE scx_scholarship_calls SET unit_id = $3, code = $4, name = $5::jsonb, description = $6::jsonb, sponsor = $7, kind = $8, amount_satang = $9,
+        const update = [`UPDATE scx_scholarship_calls SET unit_id = $3, code = $4, name = $5::jsonb, description = $6::jsonb, sponsor = $7, kind = $8, amount_satang = $9,
           currency = $10, awards = $11, opens_on = $12, closes_on = $13, term_id = $14, eligibility = $15::jsonb, elig_units = $16::text[], admit_years = $17::int[], documents = $18::jsonb,
           committee_ids = $19::text[], min_reviews = $20, advisor_step = $21, status = $22, announced_on = $23, announced_at = $24::timestamptz, closed_at = $25::timestamptz,
           updated_by = $26, updated_at = now(), version = version + 1
-          WHERE id = $1 AND version = $2 RETURNING *`, [String(c.id), Number(expectedVersion), ...v]);
+          WHERE id = $1 AND version = $2 RETURNING *`, [String(c.id), Number(expectedVersion), ...v]];
+        let saved = null;
+        if (c.status === 'cancelled') {
+          await inTransaction(async (q) => {
+            await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`sc|${c.id}`]);
+            if ((await q("SELECT 1 FROM scx_scholarship_awards WHERE call_id = $1 AND status = 'active' LIMIT 1", [String(c.id)])).length) throw new ConflictError('has_awards');
+            [saved] = await q(...update);
+          });
+        } else saved = await one(...update);
         if (!saved) throw new ConflictError('version');
         return toCall(saved);
       } catch (err) {
@@ -189,35 +202,45 @@ module.exports = function scholarshipsPostgres({ rows, one, inTransaction, Confl
       return Number((await one(`SELECT count(*)::int AS n FROM scx_scholarship_applications a ${appWhere(filter, params)}`, params)).n);
     },
 
-    async saveScholarshipApplication(a, { expectedVersion = 0 } = {}) {
+    async saveScholarshipApplication(a, { expectedVersion = 0, today = null } = {}) {
       try {
         if (!(Number(expectedVersion) || 0)) {
-          const made = await one(`INSERT INTO scx_scholarship_applications (id, call_id, student_id, unit_id, sealed, documents, share_gpax, status, case_id, reviews, award_id,
+          const insert = [`INSERT INTO scx_scholarship_applications (id, call_id, student_id, unit_id, sealed, documents, share_gpax, status, case_id, reviews, award_id,
             idem_key, idem_hash, created_at, submitted_at, decided_at, updated_at, version)
             VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10::jsonb, $11, $12, $13, coalesce($14::timestamptz, now()), $15::timestamptz, $16::timestamptz, now(), 1)
             ON CONFLICT (id) DO NOTHING RETURNING *`, [
             a.id || `sa_${crypto.randomUUID()}`, String(a.callId), String(a.studentId), a.unitId || null, a.sealed || '', json(a.documents || []), a.shareGpax === true, a.status || 'draft',
-            a.caseId || null, json(a.reviews || []), a.awardId || null, a.idemKey || null, a.idemHash || null, a.createdAt || null, a.submittedAt || null, a.decidedAt || null]);
+            a.caseId || null, json(a.reviews || []), a.awardId || null, a.idemKey || null, a.idemHash || null, a.createdAt || null, a.submittedAt || null, a.decidedAt || null]];
+          let made = null;
+          if (today) {
+            await inTransaction(async (q) => {
+              await callOpenQ(q, a.callId, today);
+              [made] = await q(...insert);
+            });
+          } else made = await one(...insert);
           if (!made) throw new ConflictError('version');
           return toApp(made);
         }
-        const saved = await one(`UPDATE scx_scholarship_applications SET unit_id = $3, sealed = $4, documents = $5::jsonb, share_gpax = $6, status = $7, case_id = $8, reviews = $9::jsonb,
+        const saved = await one(`UPDATE scx_scholarship_applications SET unit_id = $3, sealed = $4, documents = $5::jsonb, share_gpax = $6, status = $7, case_id = $8, reviews = coalesce($9::jsonb, reviews),
           award_id = $10, submitted_at = $11::timestamptz, decided_at = $12::timestamptz, updated_at = now(), version = version + 1
           WHERE id = $1 AND version = $2 RETURNING *`, [String(a.id), Number(expectedVersion), a.unitId || null, a.sealed || '', json(a.documents || []), a.shareGpax === true,
-          a.status, a.caseId || null, json(a.reviews || []), a.awardId || null, a.submittedAt || null, a.decidedAt || null]);
+          a.status, a.caseId || null, a.reviews === undefined ? null : json(a.reviews || []), a.awardId || null, a.submittedAt || null, a.decidedAt || null]);
         if (!saved) throw new ConflictError('version');
         return toApp(saved);
       } catch (err) {
-        throw appConflict(err);
+        const known = appConflict(err);
+        if (known.field === 'applied' && a.idemKey && await one('SELECT 1 FROM scx_scholarship_applications WHERE idem_key = $1 AND id <> $2', [a.idemKey, String(a.id || '')])) throw new ConflictError('idem');
+        throw known;
       }
     },
 
-    async submitScholarshipApplication({ id, expectedVersion, maxOpen, at, unitId, caseId }) {
+    async submitScholarshipApplication({ id, expectedVersion, maxOpen, at, unitId, caseId, today = null }) {
       let saved = null;
       await inTransaction(async (q) => {
-        const [cur] = await q('SELECT student_id, version FROM scx_scholarship_applications WHERE id = $1', [String(id)]);
+        const [cur] = await q('SELECT student_id, call_id, version FROM scx_scholarship_applications WHERE id = $1', [String(id)]);
         if (!cur || Number(cur.version) !== (Number(expectedVersion) || 0)) throw new ConflictError('version');
         await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`sa|${cur.student_id}`]);
+        if (today) await callOpenQ(q, cur.call_id, today);
         [saved] = await q(`UPDATE scx_scholarship_applications a SET status = 'submitted', submitted_at = $3::timestamptz, decided_at = NULL, unit_id = CASE WHEN $7::boolean THEN $5 ELSE a.unit_id END,
           case_id = CASE WHEN $8::boolean THEN $6 ELSE a.case_id END, updated_at = now(), version = a.version + 1
           WHERE a.id = $1 AND a.version = $2 AND (SELECT count(*) FROM scx_scholarship_applications o WHERE o.student_id = a.student_id AND o.status = 'submitted' AND o.id <> a.id
@@ -254,6 +277,8 @@ module.exports = function scholarshipsPostgres({ rows, one, inTransaction, Confl
           out = { ...toAward(found), existing: true };
           return;
         }
+        const [call] = await q('SELECT status FROM scx_scholarship_calls WHERE id = $1', [String(award.callId)]);
+        if (call && call.status === 'cancelled') throw new ConflictError('call_cancelled');
         const [app] = await q('SELECT status, call_id FROM scx_scholarship_applications WHERE id = $1 FOR UPDATE', [String(award.applicationId)]);
         if (!app || app.status !== 'submitted' || app.call_id !== award.callId) throw new ConflictError('version');
         const [{ n }] = await q("SELECT count(*)::int AS n FROM scx_scholarship_awards WHERE call_id = $1 AND status = 'active'", [String(award.callId)]);

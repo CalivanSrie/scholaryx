@@ -12,13 +12,17 @@ import { pager as pagerBar } from '../components/pager.js';
 const P = 'scho';
 const PAGE = 50;
 const REASONS = ['ineligible', 'left', 'error'];
-const say = (text) => sayIn(P, text);
+const REPORT_STATUSES = ['submitted', 'returned', 'awarded', 'not_awarded', 'withdrawn'];
+const say = (text, how = {}) => {
+  sayIn(P, text, how);
+  $(`#${P}-message`).classList.toggle('sch-warn', Boolean(text && how.bad));
+};
 
 function showIn(name, fill) {
   document.querySelectorAll(`.${P}-view`).forEach((v) => { v.hidden = v.id !== `${P}-view-${name}`; });
   const box = $(`#${P}-view-${name}`);
   box.hidden = false;
-  return fill(box).catch((err) => say(schError(err)));
+  return fill(box).catch((err) => say(schError(err), { bad: true }));
 }
 
 function openApps(callId, back) {
@@ -41,10 +45,10 @@ async function awardsView(box, filters = { status: 'active', offset: 0 }) {
   const data = await api(`/scholarships/office/awards?${qs}`);
   const reload = () => awardsView(box, filters);
   const status = h('select', {}, h('option', { value: '' }, t('scholarships.allStatuses')), ...['active', 'withdrawn', 'declined'].map((s) => h('option', { value: s, selected: s === filters.status }, t(`scholarships.awardState.${s}`))));
-  const bar = h('form', { class: 'sch-bar' }, field(t('scholarships.statusLabel'), status), h('button', { type: 'submit', class: 'btn btn--primary' }, t('scholarships.filter')));
+  const bar = h('form', { class: 'sch-bar' }, field(t('scholarships.statusLabel'), status), h('button', { type: 'submit', class: 'btn btn--outline' }, t('scholarships.filter')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
-    awardsView(box, { status: status.value, offset: 0 }).catch((err) => say(schError(err)));
+    awardsView(box, { status: status.value, offset: 0 }).catch((err) => say(schError(err), { bad: true }));
   });
   const rows = data.items.map((w) => {
     let action = '-';
@@ -57,12 +61,12 @@ async function awardsView(box, filters = { status: 'active', offset: 0 }) {
           await withProof((proof) => api(`/scholarships/office/awards/${enc(w.id)}/withdraw`, { method: 'POST', body: { version: w.version, reason: reason.value, ...proof } }));
           await reload();
         } catch (err) {
-          say(schError(err));
+          say(schError(err), { bad: true });
         } finally {
           b.removeAttribute('aria-busy');
         }
       });
-      action = h('div', { class: 'sch-actions' }, field(t('scholarships.reason'), reason), b);
+      action = h('div', { class: 'sch-actions sch-actions--stack' }, field(t('scholarships.reason'), reason), b);
     }
     return [
       w.call ? `${w.call.code} ${pick(w.call.name)}` : '-', w.student ? `${w.student.studentId} ${w.student.name}` : '-', amountText(w.amountSatang, w.currency), w.termId || '-',
@@ -86,10 +90,11 @@ function pager(offset, total, go) {
 async function reportView(box, filters = { offset: 0 }) {
   const qs = new URLSearchParams({ limit: String(PAGE), offset: String(filters.offset) });
   const data = await api(`/scholarships/office/report?${qs}`);
-  const rows = data.rows.map((r) => [r.code || r.callId, t(`scholarships.status.${r.status}`), String(r.count), String(r.awards), amountText(r.awardedSatang, r.currency)]);
+  const split = (r) => REPORT_STATUSES.filter((s) => r.statuses[s]).map((s) => `${t(`scholarships.status.${s}`)} ${r.statuses[s]}`).join(' · ');
+  const rows = data.rows.map((r) => [`${r.code || r.callId} ${pick(r.name)}`.trim(), String(r.count), split(r), String(r.awards), amountText(r.awardedSatang, r.currency)]);
   box.replaceChildren(
     rows.length
-      ? table(P, [t('scholarships.code'), t('scholarships.statusLabel'), t('scholarships.count'), t('scholarships.awardsMade'), t('scholarships.awardedTotal')], rows)
+      ? table(P, [t('scholarships.call'), t('scholarships.count'), t('scholarships.statusLabel'), t('scholarships.awardsMade'), t('scholarships.awardedTotal')], rows)
       : h('p', { class: 'empty' }, t('scholarships.noReport')),
     pager(filters.offset, data.total, (offset) => reportView(box, { offset })),
   );
@@ -137,7 +142,7 @@ start(async () => {
   const params = new URLSearchParams(location.search);
   const caseId = params.get('case');
   const callId = params.get('call');
-  if (caseId) await caseView(caseId, back).catch((err) => say(schError(err)));
+  if (caseId) await caseView(caseId, back).catch((err) => say(schError(err), { bad: true }));
   else if (callId && s.office) await openApps(callId, back);
   else await show();
   window.addEventListener('hashchange', show);

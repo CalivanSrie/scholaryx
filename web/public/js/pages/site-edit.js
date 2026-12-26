@@ -5,7 +5,7 @@
 import { boot, start } from '../core/boot.js';
 import { api, uploadFile } from '../core/api.js';
 import { $, h, icon } from '../core/dom.js';
-import { t, pick, textLine, readLines } from '../core/i18n.js';
+import { t, pick, textLine, readLines, LANGUAGES } from '../core/i18n.js';
 import { toast } from '../core/toast.js';
 import { errorText } from '../core/errors.js';
 import { formatDate } from '../core/format.js';
@@ -44,7 +44,7 @@ start(async () => {
 
   $('#se-new').addEventListener('click', () => openEditor(null));
   $('#se-home').addEventListener('click', () => openHome());
-  $('#se-close').addEventListener('click', closeEditor);
+  $('#se-close').addEventListener('click', async () => { if (await leavePost()) closeEditor(); });
   editor.addEventListener('submit', savePage);
   $('#se-settings').addEventListener('submit', saveSettings);
   $('#se-cover-file').addEventListener('change', (e) => uploadCover(e.target));
@@ -54,18 +54,21 @@ start(async () => {
 
   $('#fc-add').addEventListener('submit', addFaculty);
   $('#fc-add-name').addEventListener('change', suggestCode);
-  $('#fc-close').addEventListener('click', closeFaculty);
+  $('#fc-close').addEventListener('click', async () => { if (await leaveFaculty()) closeFaculty(); });
   facultyForm.addEventListener('submit', saveFaculty);
   $('#fc-delete').addEventListener('click', removeFaculty);
   $('#fc-cover-file').addEventListener('change', (e) => uploadFacultyCover(e.target));
   $('#fc-cover-remove').addEventListener('click', () => setFacultyCover('', ''));
   $('#fc-page-remove').addEventListener('click', removeFacultyPage);
+  ['#fc-look-theme', '#fc-look-pattern'].forEach((sel) => $(sel).addEventListener('change', showLook));
   ['#fc-page-title-en', '#fc-page-title-th'].forEach((sel) => $(sel).addEventListener('input', () => { stashPage(); renderPageTabs(); }));
 
   if (featureOn('facultySites')) renderFaculties(await api('/site/faculties'));
   if (((me && me.permissions) || []).includes('site.edit')) {
     ['#se-list-card', '#se-settings'].forEach((sel) => { $(sel).hidden = false; });
-    render(await api('/site'));
+    const snapshot = await api('/site');
+    render(snapshot);
+    renderSettings(snapshot.settings, snapshot.canChangeFolder);
     if (featureOn('messages')) await startInbox();
   }
 });
@@ -132,6 +135,7 @@ async function addFaculty(event) {
   event.preventDefault();
   const form = $('#fc-add');
   clearErrors(form);
+  if (!(await leaveFaculty())) return;
   try {
     const r = await api('/site/faculties', {
       method: 'POST',
@@ -151,7 +155,12 @@ async function addFaculty(event) {
   }
 }
 
+const discardAllowed = () => confirmBox(t('siteEdit.discardText'), { danger: true, title: t('siteEdit.discardTitle'), confirmLabel: t('siteEdit.discard') });
+const leaveFaculty = async () => !facultyEditing || JSON.stringify(facultyBody()) === facultyEditing.saved || discardAllowed();
+const leavePost = async () => !editing || JSON.stringify(postBody()) === editing.saved || discardAllowed();
+
 async function openFaculty(code) {
+  if (!(await leaveFaculty())) return;
   try {
     fillFaculty((await api(`/site/faculties/${encodeURIComponent(code)}`)).site);
   } catch (err) {
@@ -165,10 +174,10 @@ async function openFaculty(code) {
 function stashPage() {
   const f = facultyEditing;
   if (!f) return;
-  if (f.current < 0) f.home = facultyBlocks.get();
+  if (f.current < 0) f.home = facultyBlocks.get({ urls: true });
   else {
     const p = f.pages[f.current];
-    p.blocks = facultyBlocks.get();
+    p.blocks = facultyBlocks.get({ urls: true });
     p.title = readLangs('fc-page-title', p.title);
     p.published = $('#fc-page-published').checked;
   }
@@ -207,9 +216,13 @@ async function removeFacultyPage() {
 }
 
 function fillFaculty(site, keep = -1) {
-  facultyEditing = { code: site.code, cover: site.cover, home: site.blocks, intro: site.intro, pages: site.pages.map((p) => ({ ...p, title: { ...p.title } })), current: -1 };
-  clearErrors(facultyForm);
+  const tidy = (blocks) => { facultyBlocks.set(blocks); return facultyBlocks.get({ urls: true }); };
   const name = pick(site.faculty) || site.code;
+  facultyEditing = {
+    code: site.code, name, cover: site.cover, home: tidy(site.blocks), intro: site.intro, current: -1,
+    pages: site.pages.map((p) => ({ ...p, title: { ...p.title, ...Object.fromEntries(LANG_IDS.map((code) => [code, (p.title || {})[code] || ''])) }, published: p.published !== false, blocks: tidy(p.blocks) })),
+  };
+  clearErrors(facultyForm);
   $('#fc-editor-title').textContent = t('faculty.editTitle', { name });
   $('#fc-view').href = `/${faculties.folder}/${site.code}/`;
   $('#fc-names').hidden = !faculties.canManage;
@@ -224,8 +237,11 @@ function fillFaculty(site, keep = -1) {
     $(`#fc-contact-${k}`).value = /^https:/.test(v) ? decodeLink(v) : v;
   });
   $('#fc-published').checked = site.published;
+  fillLook(site.look, name);
+  $('#fc-ai').checked = site.aiPictures === true;
   setFacultyCover(site.cover, site.coverUrl);
   showPage(keep < facultyEditing.pages.length ? keep : -1);
+  facultyEditing.saved = JSON.stringify(facultyBody());
   if (keep < 0) {
     facultyForm.hidden = false;
     facultyForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -234,7 +250,45 @@ function fillFaculty(site, keep = -1) {
 
 function closeFaculty() {
   facultyForm.hidden = true;
+  facultyForm.reset();
   facultyEditing = null;
+}
+
+function facultyBody() {
+  stashPage();
+  const f = facultyEditing;
+  return {
+    ...(faculties.canManage ? { faculty: { th: $('#fc-name-th').value, en: $('#fc-name-en').value }, kind: $('#fc-kind').value } : {}),
+    intro: readLangs('fc-intro', f.intro),
+    website: $('#fc-website').value.trim(),
+    contact: Object.fromEntries(CONTACT_KEYS.map((k) => [k, $(`#fc-contact-${k}`).value.trim()])),
+    cover: f.cover || '',
+    published: $('#fc-published').checked,
+    look: chosenLook(),
+    aiPictures: $('#fc-ai').checked,
+    blocks: f.home,
+    pages: f.pages.map((p) => ({ id: p.id, title: p.title, published: p.published !== false, blocks: p.blocks })),
+  };
+}
+
+function chosenLook() {
+  const theme = $('#fc-look-theme').value;
+  return theme ? { theme, pattern: $('#fc-look-pattern').value } : null;
+}
+
+function fillLook(look, name) {
+  const options = (kind, list, current) => ['', ...list].map((key) => h('option', { value: key, selected: key === (current || '') }, t(`faculty.${kind}.${key || 'none'}`)));
+  $('#fc-look-theme').replaceChildren(...options('theme', faculties.looks.themes, look && look.theme));
+  $('#fc-look-pattern').replaceChildren(...options('pattern', faculties.looks.patterns, look && look.pattern));
+  $('#fc-look-sample-name').textContent = name;
+  showLook();
+}
+
+function showLook() {
+  const look = chosenLook();
+  $('#fc-look-pattern').disabled = !look;
+  $('#fc-look-sample').hidden = !look;
+  $('#fc-look-sample').className = look ? `fl-sample fl fl--${look.theme}${look.pattern ? ` fl-p--${look.pattern}` : ''}` : 'fl-sample';
 }
 
 function setFacultyCover(file, url) {
@@ -253,24 +307,12 @@ async function saveFaculty(event) {
   event.preventDefault();
   if (!facultyEditing) return;
   clearErrors(facultyForm);
-  stashPage();
+  const body = facultyBody();
   const f = facultyEditing;
   const button = $('#fc-save');
   button.setAttribute('aria-busy', 'true');
   try {
-    const r = await api(`/site/faculties/${encodeURIComponent(f.code)}`, {
-      method: 'POST',
-      body: {
-        ...(faculties.canManage ? { faculty: { th: $('#fc-name-th').value, en: $('#fc-name-en').value }, kind: $('#fc-kind').value } : {}),
-        intro: readLangs('fc-intro', f.intro),
-        website: $('#fc-website').value.trim(),
-        contact: Object.fromEntries(CONTACT_KEYS.map((k) => [k, $(`#fc-contact-${k}`).value.trim()])),
-        cover: f.cover || '',
-        published: $('#fc-published').checked,
-        blocks: f.home,
-        pages: f.pages.map((p) => ({ id: p.id, title: p.title, published: p.published !== false, blocks: p.blocks })),
-      },
-    });
+    const r = await api(`/site/faculties/${encodeURIComponent(f.code)}`, { method: 'POST', body });
     renderFaculties(r);
     fillFaculty(r.site, f.current);
     toast(t('siteEdit.saved'));
@@ -290,7 +332,7 @@ async function saveFaculty(event) {
 }
 
 async function removeFaculty() {
-  if (!facultyEditing || !(await confirmBox(t('faculty.deleteConfirm'), { danger: true }))) return;
+  if (!facultyEditing || !(await confirmBox(t('faculty.deleteConfirm', { name: facultyEditing.name }), { danger: true }))) return;
   try {
     renderFaculties(await api(`/site/faculties/${encodeURIComponent(facultyEditing.code)}/delete`, { method: 'POST', body: {} }));
     closeFaculty();
@@ -304,7 +346,7 @@ async function removeFaculty() {
 
 function render(snapshot) {
   state = snapshot;
-  const { settings, pages, home, canChangeFolder } = snapshot;
+  const { settings, pages, home } = snapshot;
   $('#se-view').href = `/${settings.folder}/`;
   $('#se-home').querySelector('span').textContent = t(home ? 'siteEdit.editHome' : 'siteEdit.makeHome');
   $('#se-list').replaceChildren(...(pages.length ? pages.map((p) => h('li', { class: 'se-item' },
@@ -320,7 +362,6 @@ function render(snapshot) {
   // Categories already in use: one tap adds one, so the same category is spelled the same way.
   const used = [...new Set(pages.flatMap((p) => p.categories || []))].slice(0, 30);
   $('#se-category-used').replaceChildren(...used.map((name) => h('button', { type: 'button', class: 'chip se-chip', onclick: () => addCategory(name) }, `+ ${name}`)));
-  renderSettings(settings, canChangeFolder);
 }
 
 async function removePage(p) {
@@ -351,6 +392,7 @@ function firstLangInput(base) {
 }
 
 async function openEditor(slug) {
+  if (!(await leavePost())) return;
   let page = emptyPage();
   if (slug) {
     try {
@@ -365,7 +407,7 @@ async function openEditor(slug) {
 
 async function openHome() {
   if (state.home) return openEditor('index');
-  fillEditor(emptyPage('index'), '', true);
+  if (await leavePost()) fillEditor(emptyPage('index'), '', true);
   return undefined;
 }
 
@@ -383,8 +425,10 @@ function fillEditor(page, original, isHome = page.slug === 'index') {
   renderAttachments();
   $('#se-published').checked = page.published;
   $('#se-pinned').checked = page.pinned;
+  $('#se-ai').checked = page.aiPictures === true;
   setCover(page.cover, page.coverUrl);
   postBlocks.set(page.blocks);
+  editing.saved = JSON.stringify(postBody());
   editor.hidden = false;
   editor.scrollIntoView({ behavior: 'smooth', block: 'start' });
   firstLangInput('se-title').focus({ preventScroll: true });
@@ -392,7 +436,24 @@ function fillEditor(page, original, isHome = page.slug === 'index') {
 
 function closeEditor() {
   editor.hidden = true;
+  editor.reset();
   editing = null;
+}
+
+function postBody() {
+  return {
+    original: editing.original,
+    slug: editing.home ? 'index' : '',
+    title: readLangs('se-title', editing.title),
+    summary: readLangs('se-summary', editing.summary),
+    categories: editing.home ? [] : $('#se-category').value.split(',').map((x) => x.trim()).filter(Boolean),
+    attachments: editing.attachments.map(({ file, name, size }) => ({ file, name, size })),
+    blocks: postBlocks.get(),
+    cover: editing.cover || '',
+    published: $('#se-published').checked,
+    pinned: $('#se-pinned').checked,
+    aiPictures: $('#se-ai').checked,
+  };
 }
 
 // A post's address is its number, given by the server on the first save (/edu/1, /edu/2, …).
@@ -449,28 +510,21 @@ async function savePage(event) {
   clearErrors(editor);
   const button = $('#se-save');
   button.setAttribute('aria-busy', 'true');
+  const current = editing;
   try {
-    const r = await api('/site/pages', {
-      method: 'POST',
-      body: {
-        original: editing.original,
-        slug: editing.home ? 'index' : '',
-        title: readLangs('se-title', editing.title),
-        summary: readLangs('se-summary', editing.summary),
-        categories: editing.home ? [] : $('#se-category').value.split(',').map((x) => x.trim()).filter(Boolean),
-        attachments: editing.attachments.map(({ file, name, size }) => ({ file, name, size })),
-        blocks: postBlocks.get(),
-        cover: editing.cover || '',
-        published: $('#se-published').checked,
-        pinned: $('#se-pinned').checked,
-      },
-    });
+    const body = postBody();
+    const sent = JSON.stringify(body);
+    const r = await api('/site/pages', { method: 'POST', body });
     render(r);
-    editing.original = r.page.slug;
-    if (!editing.home) showAddress(r.page.slug);
-    editing.attachments = r.page.attachments.map((a) => ({ ...a }));
-    renderAttachments();
-    postBlocks.set(r.page.blocks);
+    if (editing === current) {
+      const untouched = JSON.stringify(postBody()) === sent;
+      editing.original = r.page.slug;
+      if (!editing.home) showAddress(r.page.slug);
+      editing.attachments = r.page.attachments.map((a) => ({ ...a }));
+      renderAttachments();
+      postBlocks.set(r.page.blocks);
+      editing.saved = untouched ? JSON.stringify(postBody()) : sent;
+    }
     toast(t('siteEdit.saved'));
   } catch (err) {
     if (err.data && err.data.fields) showErrors(editor, err.data.fields, '#se-error');
@@ -515,6 +569,22 @@ const SAMPLE_MENU = [
   { name: { th: 'ติดต่อเรา', en: 'Contact' }, url: '#st-foot-contact', children: [] },
 ];
 
+const SLIDE_WORDS = { title: ['siteEdit.slideTitle', 120], text: ['siteEdit.slideText', 240] };
+
+function slideWordInputs(slide) {
+  return h('div', { class: 'se-slide__words' }, ...Object.entries(SLIDE_WORDS).flatMap(([key, [label, max]]) => LANGUAGES.map((l) => {
+    const name = t('bisite.inLang', { field: t(label), lang: l.label });
+    return h('input', { class: 'field__input', 'data-words': key, 'data-in': l.code, lang: l.code, value: (slide[key] || {})[l.code] || '', maxlength: max, autocomplete: 'off', placeholder: name, 'aria-label': name });
+  })));
+}
+
+function readSlideWords(li) {
+  const kept = ((shownSettings && shownSettings.slides) || []).find((s) => s.file === li.dataset.file) || {};
+  return Object.fromEntries(Object.keys(SLIDE_WORDS).map((key) => [key, {
+    ...kept[key], ...Object.fromEntries([...li.querySelectorAll(`[data-words="${key}"]`)].map((el) => [el.dataset.in, el.value])),
+  }]));
+}
+
 function renderSettings(settings, canChangeFolder) {
   shownSettings = settings;
   $('#se-menu').placeholder = menuToText(SAMPLE_MENU);
@@ -530,22 +600,32 @@ function renderSettings(settings, canChangeFolder) {
   $('#se-foot-phone').value = settings.footer.phone;
   $('#se-foot-email').value = settings.footer.email.join(', ');
   $('#se-foot-links').value = menuToText(settings.footer.links);
-  $('#se-slides').replaceChildren(...settings.slides.map((s) => h('li', { class: 'se-slide', 'data-file': s.file },
+  $('#se-slides').replaceChildren(...settings.slides.map(slideRow));
+}
+
+function slideRow(s) {
+  return h('li', { class: 'se-slide', 'data-file': s.file },
     h('img', { src: s.url, alt: '', loading: 'lazy', width: 160, height: 60 }),
     h('input', { class: 'field__input', 'data-slide': 'alt', value: s.alt, maxlength: 200, placeholder: t('siteEdit.slideAlt'), 'aria-label': t('siteEdit.slideAlt') }),
     h('input', { class: 'field__input', 'data-slide': 'link', value: s.link, inputmode: 'url', spellcheck: 'false', placeholder: t('siteEdit.slideLink'), 'aria-label': t('siteEdit.slideLink') }),
-    h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm', onclick: (e) => { e.target.closest('li').remove(); toast(t('siteEdit.slideRemoved')); } }, t('siteEdit.slideRemove')))));
+    h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm', onclick: (e) => { e.target.closest('li').remove(); toast(t('siteEdit.slideRemoved')); } }, t('siteEdit.slideRemove')),
+    slideWordInputs(s));
 }
 
 async function addSlide(input) {
   const file = input.files && input.files[0];
   if (!file) return;
   try {
-    const before = state.settings.slides.length;
     const r = await uploadFile('/site/slides', file, 'siteImage');
     input.value = '';
-    render(r);
-    if (r.settings.slides.length > before) toast(t('siteEdit.slideAdded'));
+    state = r;
+    const list = $('#se-slides');
+    const added = r.settings.slides[r.settings.slides.length - 1];
+    if (added && ![...list.children].some((li) => li.dataset.file === added.file)) {
+      shownSettings = { ...shownSettings, slides: [...shownSettings.slides.filter((s) => s.file !== added.file), added] };
+      list.append(slideRow(added));
+      toast(t('siteEdit.slideAdded'));
+    }
   } catch (err) {
     input.value = '';
     toast(err.code === 'banner_not_wide' ? t('admin.landing.bannerNotWide') : uploadErrorText(err), { tone: 'error' });
@@ -559,7 +639,7 @@ async function saveSettings(event) {
   const button = $('#se-settings-save');
   button.setAttribute('aria-busy', 'true');
   try {
-    render(await withProof((proof) => api('/site/settings', {
+    const saved = await withProof((proof) => api('/site/settings', {
       method: 'POST',
       body: {
         ...proof,
@@ -576,9 +656,12 @@ async function saveSettings(event) {
           file: li.dataset.file,
           alt: li.querySelector('[data-slide="alt"]').value,
           link: li.querySelector('[data-slide="link"]').value.trim(),
+          ...readSlideWords(li),
         })),
       },
-    })));
+    }));
+    render(saved);
+    renderSettings(saved.settings, saved.canChangeFolder);
     toast(t('siteEdit.settingsSaved'));
   } catch (err) {
     if (err.data && err.data.fields) showErrors(form, err.data.fields, '#se-settings-error');

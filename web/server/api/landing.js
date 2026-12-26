@@ -6,7 +6,8 @@
  */
 
 const { HttpError } = require('../lib/http');
-const { inspect, sha256 } = require('../lib/uploads');
+const { sha256 } = require('../lib/uploads');
+const { checkUpload } = require('../lib/file-checks/pool');
 const { sendFile, PUBLIC_MEDIA_CACHE } = require('../lib/static');
 const { clientIp } = require('../lib/security');
 const landing = require('../lib/landing');
@@ -55,7 +56,7 @@ function register(route, { config, settings, access, siteFiles }) {
   route('POST', '/api/admin/landing/banner/:lang', async ({ req, user, body, purpose, params }) => {
     requireAdmin(user);
     const which = lang(params);
-    const type = inspect(body, purpose);
+    const type = await checkUpload(body, purpose);
     if (type.width < type.height) throw new HttpError(422, 'banner_not_wide');
     const file = `banner-${which}-${sha256(body).slice(0, 16)}.webp`;
     siteFiles.save(file, body);

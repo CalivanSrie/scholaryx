@@ -1,6 +1,7 @@
 'use strict';
 
 const { createInternships, TYPE } = require('../internships');
+const F = require('./facts');
 
 const STEPS = [
   {
@@ -23,13 +24,18 @@ function registerTypes(registry, flowFor) {
       const p = c.payload || {};
       return [
         { key: 'internshipId', label: { en: 'Internship', th: 'การฝึกงาน' }, value: String(p.internshipId || '') },
-        { label: { en: 'Term', th: 'ภาคการศึกษา' }, value: String(p.termId || '') },
+        { label: { en: 'Term', th: 'ภาคเรียน' }, value: String(p.termId || '') },
         { label: { en: 'Kind', th: 'ประเภท' }, value: String(p.kind || '') },
         { label: { en: 'From', th: 'ตั้งแต่' }, value: String(p.fromDate || '') },
       ];
     },
-    href: (c) => `/internships-office?case=${encodeURIComponent(c.id)}`,
+    facts: F.internship,
+    href: (c, user, { db } = {}) => {
+      if (user && user.id === c.subjectUserId) return `/internships?id=${encodeURIComponent(String((c.payload || {}).internshipId || ''))}`;
+      return !user || !db || x(db).rights.managesAny(user) ? `/internships-office?case=${encodeURIComponent(c.id)}` : '';
+    },
     quiet: true,
+    tells: true,
     noMail: true,
     actions: ['approve', 'reject', 'return'],
     requiredSteps: ['office'],

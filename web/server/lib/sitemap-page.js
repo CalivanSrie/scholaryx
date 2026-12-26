@@ -13,7 +13,7 @@ function labelOf(c, site, href) {
   const { t, pick, view } = c;
   const button = (key) => (view && Array.isArray(view.buttons) ? view.buttons.find((b) => b.key === key) : null);
   if (href === '/') return t('site.home');
-  if (site && href === `/${site.folder}/`) return c.instName || c.appName;
+  if (site && href === `/${site.folder}/`) return c.instName || t('sitemap.university');
   const words = {
     '/news': () => pick((button('news') || {}).title) || t('landing.newsTitle'),
     '/programs': () => pick((button('programs') || {}).title) || t('landing.programsTitle'),
@@ -36,7 +36,7 @@ function linkItem(href, label, lang = '', inner = '') {
 
 function group(id, heading, items) {
   if (!items.length) return '';
-  return `<section class="sm-group" aria-labelledby="sm-${id}">
+  return `<section class="sm-group sm-group--${id}" aria-labelledby="sm-${id}">
         <h2 class="sm-group__title" id="sm-${id}">${esc(heading)}</h2>
         <ul class="sm-list">${items.join('')}</ul>
       </section>`;

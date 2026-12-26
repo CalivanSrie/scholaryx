@@ -23,6 +23,7 @@ const MAX_FILTERS = 6;
 const MAX_FILE = 64 * 1024;
 const FILE_FORMAT = 'scholaryx.statsTemplate';
 const FILE_VERSION = 1;
+const OWN_LANG = 'user';
 const AFTER_MAX = 6;
 const LIMITS = { name: 160, agency: 160, description: 2000, header: 80 };
 const TEMPLATE_KEYS = ['code', 'name', 'agency', 'description', 'rows', 'columns', 'params', 'headerLang', 'format', 'status'];
@@ -165,8 +166,8 @@ function readTemplate(given, { settings } = {}) {
     else params = PARAMS.filter((p) => given.params.includes(p));
   }
   if (!fields.params && columns.some((c) => !termBound(c, params))) fields.params = 'always_needs_term';
-  const headerLang = given.headerLang === undefined ? languages.defaultLang(settings) : given.headerLang;
-  if (!languages.isEnabled(headerLang, settings)) fields.headerLang = 'invalid';
+  const headerLang = given.headerLang === undefined ? OWN_LANG : given.headerLang;
+  if (headerLang !== OWN_LANG && !languages.isEnabled(headerLang, settings)) fields.headerLang = 'invalid';
   const format = given.format === undefined ? 'csv' : given.format;
   if (!FORMATS.includes(format)) fields.format = 'invalid';
   const status = given.status === undefined ? 'active' : given.status;
@@ -224,7 +225,7 @@ const SEEDS = [
   },
   {
     code: 'GRADUATES', name: L('Graduates by programme', 'ผู้สำเร็จการศึกษาตามหลักสูตร'),
-    description: L('Approved graduations of the chosen term, by programme.', 'ผู้สำเร็จการศึกษาที่ได้รับอนุมัติในภาคการศึกษาที่เลือก แยกตามหลักสูตร'),
+    description: L('Approved graduations of the chosen term, by programme.', 'ผู้สำเร็จการศึกษาที่ได้รับอนุมัติในภาคเรียนที่เลือก แยกตามหลักสูตร'),
     rows: { by: 'unit', unitKind: 'program' }, params: ['term'], format: 'xlsx',
     columns: [{ key: 'graduates', header: L('Graduates', 'ผู้สำเร็จการศึกษา'), metric: 'students.graduated', filter: {}, value: 'value' }],
   },
@@ -234,5 +235,5 @@ const newId = () => `st_${crypto.randomUUID()}`;
 
 module.exports = {
   CODE, COLUMN_KEY, TEMPLATE_ID, ROW_BY, UNIT_KINDS, VALUES, PARAMS, FORMATS, STATUSES, MAX_COLUMNS, MAX_FILE, FILE_FORMAT, FILE_VERSION, LIMITS, SEEDS,
-  filtersOf, readTemplate, fileOf, readFile, newId, isPlain, alwaysHidden, alwaysLevelOf, termBound,
+  filtersOf, readTemplate, fileOf, readFile, newId, isPlain, alwaysHidden, alwaysLevelOf, termBound, OWN_LANG,
 };

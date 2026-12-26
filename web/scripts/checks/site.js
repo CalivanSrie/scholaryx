@@ -85,9 +85,8 @@ async function siteChecks({ check, call, upload, signIn, signOut, files, siteDir
     assert.equal(saved.status, 200, JSON.stringify(saved.data));
     const kept = saved.data.page;
     assert.equal(kept.body, undefined, 'the free-form HTML field is gone');
-    assert.doesNotMatch(JSON.stringify(kept.blocks), /[<>]/, '"<" and ">" are filtered out of every field');
-    assert.equal(kept.blocks[0].title.th, 'bหัว/b');
-    assert.deepEqual(kept.blocks[0].body.th, ['ย่อหน้า scriptalert(1)/script', 'สอง img src=x onerror=alert(1)']);
+    assert.equal(kept.blocks[0].title.th, '<b>หัว</b>', 'what was typed is kept; every page escapes it');
+    assert.deepEqual(kept.blocks[0].body.th, ['ย่อหน้า <script>alert(1)</script>', 'สอง <img src=x onerror=alert(1)>']);
     assert.equal(kept.blocks[0].image, '', 'a picture must be one uploaded here');
     assert.deepEqual(kept.blocks[1].groups.th, [{ title: 'ปริญญาตรี', note: '2 สาขา', items: ['ปฐมวัย', 'พลศึกษา'] }]);
     assert.equal((await call('POST', '/api/site/sanitize', { body: { html: '<p>x</p>' } })).status, 404, 'no HTML import any more');
@@ -98,7 +97,7 @@ async function siteChecks({ check, call, upload, signIn, signOut, files, siteDir
     assert.equal(shown.status, 200);
     assert.doesNotMatch(html, /<script(?![^>]*application\/ld\+json)/);
     assert.doesNotMatch(html.slice(html.indexOf('<main')), /<[^>]*onerror=|<img src="?x/, 'typed tags stay plain text');
-    assert.match(html, /<h2 class="bk__title" id="bk-1-title">bหัว\/b<\/h2>/);
+    assert.match(html, /<h2 class="bk__title" id="bk-1-title">&lt;b&gt;หัว&lt;\/b&gt;<\/h2>/);
     assert.match(html, /<ul class="bk-group__items"><li>ปฐมวัย<\/li><li>พลศึกษา<\/li><\/ul>/);
     assert.match(html, /<iframe class="bk-map__frame" src="https:\/\/www\.google\.com\/maps\?q=13\.75,100\.5&amp;z=14&amp;output=embed"[^>]+sandbox=/);
     assert.match(shown.headers.get('content-security-policy'), /frame-src https:\/\/www\.google\.com$/, 'a page with a map may show Google\'s frame');
@@ -307,7 +306,7 @@ async function siteChecks({ check, call, upload, signIn, signOut, files, siteDir
     const news = (await call('GET', '/news?lang=en')).data;
     assert.match(news, /0 2000 0000 ต่อ 1/);
     assert.match(news, /href="https:\/\/example\.org\/map" target="_blank" rel="noopener noreferrer">.*<span>Map<\/span>/);
-    assert.match(news, /บรรทัดหนึ่ง<br>scriptalert\(1\)\/script/, 'English empty: the Thai address, with < > removed');
+    assert.match(news, /บรรทัดหนึ่ง<br>&lt;script&gt;alert\(1\)&lt;\/script&gt;/, 'English empty: the Thai address, with < > shown as words');
     assert.doesNotMatch(news, /<script>alert/);
   });
 
@@ -361,7 +360,7 @@ async function siteChecks({ check, call, upload, signIn, signOut, files, siteDir
     const saved = await call('POST', '/api/site/faculties/engineering', { body: content });
     assert.equal(saved.status, 200, JSON.stringify(saved.data));
     assert.equal(saved.data.site.faculty.th, 'คณะวิศวกรรมศาสตร์', 'a faculty cannot rename itself');
-    assert.equal(saved.data.site.intro.th, 'สร้างวิศวกร script');
+    assert.equal(saved.data.site.intro.th, 'สร้างวิศวกร <script>');
     assert.equal(saved.data.site.blocks[1].image, '', 'a picture from another faculty\'s folder is not taken');
     assert.deepEqual(saved.data.site.pages.map((p) => p.id), ['1', '2'], 'pages are numbered');
     const again = await call('POST', '/api/site/faculties/engineering', { body: { ...content, pages: [saved.data.site.pages[0], { title: { en: 'Programmes', th: 'หลักสูตร' }, blocks: [] }] } });
@@ -476,7 +475,7 @@ async function siteChecks({ check, call, upload, signIn, signOut, files, siteDir
     signOut();
     const page = await call('GET', '/edu/oldstyle/?lang=th');
     assert.equal(page.status, 200);
-    assert.match(page.data, /<h1 class="fc-hero__name">กองเก่า b<\/h1>/);
+    assert.match(page.data, /<h1 class="fc-hero__name">กองเก่า &lt;b&gt;<\/h1>/);
     assert.match(page.data, /<a href="tel:1669">1669<\/a>/, 'the contact block\'s phone is a link too');
     assert.doesNotMatch(page.data, /social\.svg#facebook"\/><\/svg><span><a/, 'no Facebook row without a Facebook page');
     await signIn('admin', 'scholaryx-admin');

@@ -13,6 +13,8 @@ const ERRORS = {
   sign_in_again: 'proof.signInAgain',
 };
 const FIELD_ERRORS = { to: 'workflow.delegate.error.to', startsAt: 'workflow.delegate.error.dates', endsAt: 'workflow.delegate.error.dates' };
+const TO_ERRORS = { self: 'workflow.delegate.error.self', not_allowed: 'workflow.delegate.error.unknown', no_shared_duty: 'workflow.delegate.error.noShared' };
+const fieldError = (key, code) => t(code === 'too_long' ? 'workflow.delegate.error.tooLong' : (key === 'to' && TO_ERRORS[code]) || FIELD_ERRORS[key]);
 const errorFor = (err) => (err && ERRORS[err.code] ? t(ERRORS[err.code]) : errorText(err));
 
 const dayInput = (offset) => {
@@ -52,7 +54,9 @@ function line(d, kind, panel) {
   const end = kind === 'given' ? h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm' }, t('workflow.delegate.end')) : null;
   if (end) {
     end.addEventListener('click', async () => {
-      if (!(await confirmBox(t('workflow.delegate.endConfirm', { name: person ? person.name : '' }), { danger: true, confirmLabel: t('workflow.delegate.end') }))) return;
+      if (!(await confirmBox(t('workflow.delegate.endConfirm', { name: person ? person.name : '' }), {
+        danger: true, title: t('workflow.delegate.endTitle'), confirmLabel: t('workflow.delegate.end'), cancelLabel: t('workflow.delegate.keep'),
+      }))) return;
       end.setAttribute('aria-busy', 'true');
       try {
         await api(`/me/delegations/${encodeURIComponent(d.id)}/delete`, { method: 'POST', body: {} });
@@ -132,9 +136,11 @@ function form(panel) {
         for (const [key, code] of Object.entries(fields)) {
           const box = ids[key] ? el.querySelector(`#${ids[key]}-error`) : null;
           if (!box) continue;
-          box.textContent = code === 'too_long' ? t('workflow.delegate.error.tooLong') : t(FIELD_ERRORS[key]);
+          box.textContent = fieldError(key, code);
           box.hidden = false;
         }
+        const wrong = Object.keys(ids).find((key) => fields[key]);
+        if (wrong) el.querySelector(`#${ids[wrong]}`).focus();
       } else {
         formError.textContent = errorFor(err);
         formError.hidden = false;

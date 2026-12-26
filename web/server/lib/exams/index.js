@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const AR = require('../academics/rules');
+const languages = require('../languages');
 const { createAcademics } = require('../academics');
 const { createBase, sha, minutes, addDays, readIntSettings } = require('./common');
 const { createLive } = require('./live');
@@ -10,6 +11,7 @@ const { assignSeats } = require('./seats');
 
 const TYPE = 'exams.publish';
 const KINDS = ['midterm', 'final', 'makeup'];
+const KIND_WORDS = { midterm: { en: 'midterm exam', th: 'สอบกลางภาค' }, final: { en: 'final exam', th: 'สอบปลายภาค' }, makeup: { en: 'make-up exam', th: 'สอบชดเชย' } };
 const DEFAULTS = { maxPerDay: 2, minGapMinutes: 30, noticeDays: 1 };
 const LIMITS = { maxPerDay: [1, 10], minGapMinutes: [0, 600], noticeDays: [0, 30] };
 const SLOT_KEYS = new Set(['sectionId', 'kind', 'date', 'start', 'end', 'rooms', 'invigilatorIds', 'forUserIds', 'note', 'version']);
@@ -261,14 +263,35 @@ function createExamService({ db, settings, access, features = null, engine = () 
     return { termId, items, total, batches };
   };
 
+  svc.sectionChoices = async (user, query) => {
+    if (!svc.can(user, 'exams.manage')) throw svc.fail(403, 'forbidden');
+    const termId = svc.termOf(query) || await svc.academics.currentTermId();
+    const q = svc.get(query, 'q').normalize('NFC').trim().slice(0, 40);
+    if (!termId || q.length < 2) return { items: [] };
+    const courses = new Map((await db.listCourses({ q, limit: 200 })).map((c) => [c.code, c]));
+    const found = courses.size ? (await db.listSections({ termId, courseCodes: [...courses.keys()], limit: 500 })).filter((s) => courses.has(s.courseCode) && manages(user, s)) : [];
+    const shown = found.slice(0, 20);
+    const names = await svc.namesOf(shown.flatMap((s) => s.teacherIds || []));
+    return { items: shown.map((s) => ({ sectionId: s.id, courseCode: s.courseCode, name: courses.get(s.courseCode).name, section: s.section, teachers: (s.teacherIds || []).map((id) => (names.get(id) || {}).name).filter(Boolean) })) };
+  };
+
   svc.conflicts = async (user, query) => {
     const rights = ['exams.manage', 'exams.approve'];
     if (!rights.some((k) => svc.can(user, k))) throw svc.fail(403, 'forbidden');
     const termId = svc.termOf(query, true);
     const unitIds = svc.unitScope(user, rights, svc.get(query, 'unitId'));
     const out = await conflicts.check(termId, { unitIds });
-    return { blocking: out.blocking, warnings: out.warnings };
+    return { blocking: await withNames(out.blocking), warnings: await withNames(out.warnings) };
   };
+
+  async function withNames(list) {
+    const users = await svc.namesOf(list.map((c) => c.userId));
+    return list.map((c) => {
+      const u = c.userId ? users.get(c.userId) : null;
+      if (!u) return c;
+      return { ...c, who: c.code.startsWith('invigilator') ? u.name : [u.studentId, u.name].filter(Boolean).join(' · ') };
+    });
+  }
 
   async function seatsFor(slot, rosters = null, adjust = null) {
     if (slot.cancel || slot.status === 'cancelled') return [];
@@ -326,7 +349,7 @@ function createExamService({ db, settings, access, features = null, engine = () 
       }
       if (rows.length) throw svc.fail(409, 'exam_rows_refused', { rows });
       const found = await conflicts.check(body.termId, { focusIds: ids, batch: true });
-      if (found.blocking.length) throw svc.fail(409, 'exam_conflicts', { blocking: found.blocking });
+      if (found.blocking.length) throw svc.fail(409, 'exam_conflicts', { blocking: await withNames(found.blocking) });
       await prove();
       const batch = { id: `exb_${crypto.randomUUID()}`, termId: body.termId, unitId, slotIds: ids.sort(), status: 'pending', createdBy: user.id, createdAt: svc.nowIso() };
       const state = await batchState(batch);
@@ -415,7 +438,7 @@ function createExamService({ db, settings, access, features = null, engine = () 
     const state = await batchState(batch);
     if (state.digest !== batch.digest) throw svc.fail(409, 'exam_timetable_changed');
     const found = await conflicts.check(batch.termId, { focusIds: batch.slotIds, batch: true });
-    if (found.blocking.length) throw svc.fail(409, 'exam_conflicts', { blocking: found.blocking });
+    if (found.blocking.length) throw svc.fail(409, 'exam_conflicts', { blocking: await withNames(found.blocking) });
   };
 
   svc.eligible = async (c, user, step) => live.eligible(c, user, step, {
@@ -465,7 +488,7 @@ function createExamService({ db, settings, access, features = null, engine = () 
       for (const id of ids) {
         svc.send(people.get(id), { th: `ตารางสอบเปลี่ยนแปลง ${section ? section.courseCode : ''}`, en: `Exam timetable changed: ${section ? section.courseCode : ''}` }, {
           heading: { th: 'ตารางสอบมีการเปลี่ยนแปลง', en: 'An exam in your timetable changed' },
-          body: { th: ['ตารางสอบของรายวิชานี้เปลี่ยนแปลง โปรดตรวจสอบตารางสอบในระบบ'], en: ['The exam of this course changed. Please check your exam timetable.'] },
+          body: { th: ['ตารางสอบของรายวิชานี้เปลี่ยนแปลง กรุณาตรวจสอบตารางสอบในระบบ'], en: ['The exam of this course changed. Please check your exam timetable.'] },
           rows: [{ th: 'รายวิชา', en: 'Course', value: section ? section.courseCode : '' }, { th: 'การสอบ', en: 'Exam', value: s.kind }],
           path: '/class-timetable', button: { th: 'ดูตารางสอบ', en: 'See the exam timetable' },
         });
@@ -566,7 +589,10 @@ function createExamService({ db, settings, access, features = null, engine = () 
       const code = section ? section.courseCode : '';
       out.push({
         kind: 'exam_soon', at: Date.parse(at) > Date.now() ? new Date().toISOString() : at, href: '/class-timetable',
-        title: { en: `Exam soon: ${code} (${s.kind}) on ${s.published.date} ${s.published.start || ''}`.trim(), th: `ใกล้วันสอบ: ${code} (${s.kind}) วันที่ ${s.published.date} ${s.published.start || ''}`.trim() },
+        title: {
+          en: `Exam soon: ${code} (${KIND_WORDS[s.kind].en}) on ${languages.formatDate(`${s.published.date}T00:00:00Z`, { lang: 'en', timeZone: 'UTC' })} ${s.published.start || ''}`.trim(),
+          th: `ใกล้วันสอบ: ${code} (${KIND_WORDS[s.kind].th}) วันที่ ${languages.formatDate(`${s.published.date}T00:00:00Z`, { lang: 'th', timeZone: 'UTC' })} ${s.published.start || ''}`.trim(),
+        },
       });
     }
     return out;
@@ -585,7 +611,9 @@ function createExamService({ db, settings, access, features = null, engine = () 
   svc.pdfRows = async (user, termId, lang) => {
     const view = await svc.me(user, { get: (k) => (k === 'termId' ? termId : '') });
     const th = lang === 'th';
-    const cell = (x) => (x ? `${x.date} ${x.start}-${x.end}${x.room ? ` ${x.room}` : ''}${x.seat ? ` #${x.seat}` : ''}` : '-');
+    const day = (date) => languages.formatDate(`${date}T00:00:00Z`, { lang, timeZone: 'UTC', month: 'short' });
+    const place = (x) => (x.room ? ` · ${th ? 'ห้อง' : 'Room'} ${[x.building, x.room].filter(Boolean).join(' ')}` : '');
+    const cell = (x) => (x ? `${day(x.date)} ${x.start}-${x.end}${place(x)}${x.seat ? ` · ${th ? 'ที่นั่ง' : 'Seat'} ${x.seat}` : ''}` : '-');
     return { view, rows: view.rows.map((r) => [r.courseCode, (th ? r.name.th : r.name.en) || r.courseCode, r.section || '', cell(r.midterm), cell(r.final)]) };
   };
 

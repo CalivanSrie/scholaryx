@@ -1,6 +1,7 @@
 import { boot, start } from '../core/boot.js';
 import { api } from '../core/api.js';
 import { $, h } from '../core/dom.js';
+import { tell } from '../core/page-message.js';
 import { t, pick } from '../core/i18n.js';
 import { confirmBox } from '../components/confirm.js';
 import { enc, schError, amountText, dayText, momentText, statusBadge, eligibilityText, callFacts, facts, openApplyForm } from './scholarships-apply.js';
@@ -8,11 +9,7 @@ import { pager as pagerBar } from '../components/pager.js';
 
 const PAGE = 20;
 
-function say(text) {
-  const box = $('#sch-message');
-  box.textContent = text || '';
-  box.hidden = !text;
-}
+const say = (text) => tell($('#sch-message'), text);
 
 function pager(box, total, offset, go) {
   box.replaceChildren(pagerBar({ offset, size: PAGE, total, go, keys: { prev: 'scholarships.prev', next: 'scholarships.next', of: 'scholarships.pageOf' } }));

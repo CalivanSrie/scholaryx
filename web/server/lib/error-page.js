@@ -44,7 +44,7 @@ function describe({ status, code, dict, retryAfter, ref, signedIn, home, here })
   const actions = [{ href: homeHref, label: t('error.home'), primary: true }];
   if ((kind === 401 || kind === 403) && !signedIn) actions.push({ href: '/login', label: t('error.signIn') });
   if ([408, 429, 500, 502, 503, 504].includes(kind)) actions.push({ href: here, label: t('error.retry') });
-  const note = `${t('error.codeLabel')} ${status}${code ? ` · ${code}` : ''}${ref ? ` · ${t('error.ref')} ${ref}` : ''}`;
+  const note = `${t('error.codeLabel')} ${status}${code && code !== 'not_found' ? ` · ${code}` : ''}${ref ? ` · ${t('error.ref')} ${ref}` : ''}`;
   return { status, title: t(`error.${kind}.title`), text, actions, note, homeHref, t };
 }
 

@@ -17,10 +17,14 @@ export function setUpPasswordForm({ required = false } = {}) {
   const again = $('#pw-again');
   panel.hidden = false;
   $('#password-required').hidden = !required;
-  if (required || location.hash === '#password-panel') {
+  const openForm = () => {
+    $('#password-more').open = true;
     panel.scrollIntoView({ block: 'start' });
     current.focus();
-  }
+  };
+  const asked = () => location.hash === '#password-panel';
+  if (required || asked()) openForm();
+  addEventListener('hashchange', () => { if (asked()) openForm(); });
 
   const show = (text, input = null) => {
     error.textContent = text;

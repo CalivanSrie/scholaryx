@@ -1,6 +1,7 @@
 'use strict';
 
 const { createRegistrationService } = require('../registration');
+const F = require('./facts');
 const { TYPES, personal, describe } = require('../registration/requests');
 
 const step = (id, name, approvers, extra = {}) => ({ id, name, approvers, mode: 'any', parallel: false, slaHours: 72, escalateTo: null, requireProof: false, ...extra });
@@ -32,6 +33,7 @@ function registerTypes(registry, flowFor) {
       name,
       defaultSteps: steps,
       describe,
+      facts: F.registration,
       href,
       actions,
       forceProof,

@@ -5,7 +5,7 @@
 .ct-body { gap: clamp(2rem, 1.5rem + 1.5vw, 3rem); }
 .ct-h2 { font-size: clamp(1.375rem, 1.15rem + .7vw, 1.875rem); font-weight: 700; line-height: 1.3; color: var(--c-navy); overflow-wrap: anywhere; }
 .ct-h2::after { content: ""; display: block; width: 3.5rem; height: .1875rem; margin-top: .625rem; border-radius: 1rem; background: linear-gradient(90deg, #1FA58E, var(--c-primary)); }
-.ct-h3 { font-size: 1.0625rem; font-weight: 700; line-height: 1.4; color: #13806E; overflow-wrap: anywhere; }
+.ct-h3 { font-size: 1.0625rem; font-weight: 700; line-height: 1.4; color: #0F7462; overflow-wrap: anywhere; }
 .ct-section { display: grid; gap: 1.25rem; min-width: 0; }
 
 .ct-intro { display: grid; gap: .875rem; min-width: 0; }
@@ -62,7 +62,7 @@
 .ct-input:focus { outline: none; border-color: var(--c-primary-strong); box-shadow: 0 0 0 1px var(--c-primary-strong), 0 0 0 .3125rem rgb(31 143 229 / .18); }
 .ct-input[aria-invalid="true"] { border-color: var(--c-danger); }
 .ct-input--area { min-height: 9rem; resize: vertical; line-height: 1.7; }
-select.ct-input { padding-block: 0; cursor: pointer; text-overflow: ellipsis; }
+select.ct-input { appearance: none; padding-block: 0; padding-inline-end: 2.5rem; background-image: var(--select-arrow); background-repeat: no-repeat; background-position: right .75rem center; background-size: 1.25rem; cursor: pointer; text-overflow: ellipsis; }
 .ct-hint { font-size: .8125rem; line-height: 1.5; color: var(--c-text-3); overflow-wrap: anywhere; }
 .ct-error { font-size: .8125rem; font-weight: 600; line-height: 1.5; color: var(--c-danger); overflow-wrap: anywhere; }
 
@@ -70,6 +70,7 @@ select.ct-input { padding-block: 0; cursor: pointer; text-overflow: ellipsis; }
 .ct-hp { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Feedback type: three pills, one picked. */
+.ct-choices .ct-label { margin-bottom: .5rem; }
 .ct-choices__row { display: flex; flex-wrap: wrap; gap: .5rem; }
 .ct-choice { position: relative; display: inline-flex; min-width: 0; }
 .ct-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -198,4 +199,5 @@ select.ct-input { padding-block: 0; cursor: pointer; text-overflow: ellipsis; }
 }
 @media (pointer: coarse) {
   .ct-info a { display: inline-flex; align-items: center; max-width: 100%; min-height: 2.75rem; }
+  .ct-info__label + span:has(> a) { margin-block: -.5rem; }
 }

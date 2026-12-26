@@ -68,6 +68,7 @@ function createReminders(svc, { privateDir = '' } = {}) {
         teachers: (s.teacherIds || []).map((id) => people.get(id)).filter(Boolean).map((u) => ({ id: u.id, name: u.name })),
         students, due: w ? w.endsOn : null, overdue: Boolean(w && w.endsOn < today && st === 'open'),
         remindedAt: (store.get(`section:${s.id}`) || {}).remindedAt || null, returned: sheet && sheet.returned ? { at: sheet.returned.at, stepId: sheet.returned.stepId } : null,
+        releaseOn: st === 'approved' && sheet ? sheet.releaseOn || null : null,
       });
     }
     return { items, total: Number(page.total) || 0, counts, termId };

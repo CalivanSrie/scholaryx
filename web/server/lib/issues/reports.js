@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const R = require('./rules');
+const { holdOwnFiles } = require('../keyed-lock');
 
 const KEYS = ['category', 'campusId', 'building', 'room', 'place', 'title', 'description', 'priority', 'photoIds'];
 const EVENT_PAGE = 200;
@@ -67,7 +68,7 @@ module.exports = function reports(svc) {
     const scope = svc.scopeOf(user, ['issues.handle', 'issues.manage']);
     const all = svc.rights.managesAny(user);
     const allowed = scope === null ? null : new Set(scope);
-    const units = tree.list.filter((u) => u.active !== false && (all || !allowed || allowed.has(u.id))).map((u) => ({ id: u.id, kind: u.kind, parentId: u.parentId || null, name: u.name }));
+    const units = tree.list.filter((u) => u.active !== false && (all || !allowed || allowed.has(u.id))).map((u) => ({ id: u.id, kind: u.kind, subtype: u.subtype || '', parentId: u.parentId || null, name: u.name }));
     return { units, scope, manageScope: svc.scopeOf(user, ['issues.manage']) };
   };
 
@@ -171,4 +172,6 @@ module.exports = function reports(svc) {
     if (!file) throw svc.fail(404, 'not_found');
     return file;
   };
+
+  holdOwnFiles(svc, ['create']);
 };

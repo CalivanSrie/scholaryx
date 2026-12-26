@@ -73,7 +73,11 @@
         <section class="panel mydocs" id="mydocs-panel" aria-labelledby="mydocs-title" hidden></section>
 
         <section class="panel password" id="password-panel" aria-labelledby="password-title" hidden>
-          <h2 class="password__title" id="password-title" data-i18n="password.title"></h2>
+          <details class="password__more" id="password-more">
+          <summary class="password__summary">
+            <h2 class="password__title" id="password-title" data-i18n="password.title"></h2>
+            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"/></svg>
+          </summary>
           <p class="password__required" id="password-required" role="alert" data-i18n="password.required" hidden></p>
           <form method="post" class="password__form" id="password-form" novalidate>
             <div class="field">
@@ -92,9 +96,10 @@
             <p class="form-error" id="password-error" role="alert" hidden></p>
             <button class="btn btn--primary" type="submit" data-i18n="password.save"></button>
           </form>
+          </details>
         </section>
 
-        <section class="panel passkeys" id="passkeys" aria-labelledby="passkeys-title" hidden>
+        <section class="panel passkeys" id="passkeys" aria-labelledby="passkeys-title" data-passkey hidden>
           <div class="passkeys__head">
             <h2 class="passkeys__title" id="passkeys-title" data-i18n="passkey.title"></h2>
             <p class="passkeys__intro" data-i18n="passkey.intro"></p>
@@ -174,6 +179,13 @@
               <span data-i18n="profile.feedback"></span>
               <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"/></svg>
             </a>
+          </li>
+          <li id="app-cache-row" hidden>
+            <button class="panel__row panel__link" type="button" id="app-cache-clear">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#trash"/></svg>
+              <span data-i18n="profile.appCacheClear"></span>
+              <small id="app-cache-size"></small>
+            </button>
           </li>
           <li>
             <button class="panel__row panel__link" type="button" id="sign-out-others">

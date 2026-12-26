@@ -123,7 +123,7 @@ export function closeEditor(root) {
 }
 
 export function openEditor(root, { data, template, say, onDone }) {
-  const tpl = template || { code: '', name: { en: '', th: '' }, agency: '', description: { en: '', th: '' }, rows: { by: 'unit', unitKind: 'program' }, columns: [], params: [], headerLang: data.languages[0], format: 'xlsx', status: 'active' };
+  const tpl = template || { code: '', name: { en: '', th: '' }, agency: '', description: { en: '', th: '' }, rows: { by: 'unit', unitKind: 'program' }, columns: [], params: [], headerLang: 'user', format: 'xlsx', status: 'active' };
   const state = {
     template, catalogue: data.catalogue || [], max: data.maxColumns || 60,
     columns: tpl.columns.length ? tpl.columns.map((c) => ({ key: c.key, header: { en: c.header.en || '', th: c.header.th || '' }, metric: c.metric, filter: { ...c.filter }, value: c.value })) : [blankColumn(data.catalogue || [])],
@@ -146,7 +146,7 @@ export function openEditor(root, { data, template, say, onDone }) {
       field(langLabel(t('stats.editor.desc'), 'th'), h('textarea', { class: 'field__input field__input--area', id: 'sx-e-desc-th', maxlength: 2000, rows: 3, lang: 'th' }, tpl.description.th || '')),
       field(t('stats.editor.rows'), rowsSelect),
       kindField,
-      field(t('stats.editor.headerLang'), select('sx-e-lang', data.languages.map((l) => [l, languageName(l)]), tpl.headerLang)),
+      field(t('stats.editor.headerLang'), select('sx-e-lang', [['user', t('stats.editor.headerLangUser')], ...data.languages.map((l) => [l, languageName(l)])], tpl.headerLang)),
       field(t('stats.editor.format'), select('sx-e-format', data.formats.map((f) => [f, f.toUpperCase()]), tpl.format)),
       template ? field(t('stats.editor.status'), select('sx-e-status', [['active', t('stats.status.active')], ['retired', t('stats.status.retired')]], tpl.status)) : null),
     params,

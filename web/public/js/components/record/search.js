@@ -44,7 +44,7 @@ export function studentSearch() {
   return {
     focus: () => input.focus(),
     el: h('section', { class: 'rec-group rec-find', 'aria-labelledby': 'rec-find-title' },
-      h('h2', { class: 'rec-group__title', id: 'rec-find-title' }, t('recpage.findTitle')),
+      h('h2', { class: 'rec-group__title', id: 'rec-find-title' }, t('recpage.findPage')),
       h('div', { class: 'field' },
         h('label', { class: 'field__label', for: 'rec-find' }, t('recpage.findLabel')),
         input,

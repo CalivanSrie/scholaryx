@@ -31,7 +31,7 @@ const CODE_RESERVED = new Set(['index', 'search', 'posts', 'media', 'faculty', '
 const KINDS = ['faculty', 'institute', 'division', 'school'];
 const MEDIA_FILE = /^[0-9a-f]{20}\.(webp|webm)$/;
 const LANGS = require('./languages').codes();
-const UNSAFE_TEXT = /[\u0000-\u001f\u007f<>]/g;
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f]/g;
 const text = (v, max) => cut(asText(v).replace(UNSAFE_TEXT, '').trim(), max);
 const bilingual = (v, max) => Object.fromEntries(LANGS.map((l) => [l, text((v || {})[l], max)]));
 const link = (v) => {
@@ -98,6 +98,13 @@ function telHref(phone) {
   return `tel:${first.startsWith('+') ? '+' : ''}${digits}`;
 }
 
+const THEMES = ['maroon', 'indigo', 'gold', 'blue', 'purple', 'rose', 'orange', 'green', 'teal'];
+const PATTERNS = ['gears', 'circuit', 'molecules', 'chart', 'brush', 'speech', 'books', 'leaves', 'pulse'];
+function normalizeLook(v) {
+  const src = v && typeof v === 'object' ? v : {};
+  return THEMES.includes(src.theme) ? { theme: src.theme, pattern: PATTERNS.includes(src.pattern) ? src.pattern : '' } : null;
+}
+
 const PAGE_ID = /^[1-9]\d{0,3}$/;
 const MAX_PAGES = 12;
 
@@ -129,6 +136,7 @@ function normalizeFacultySite(raw, has = () => true) {
     .filter((p) => p.id && LANGS.some((l) => p.title[l]) && !seen.has(p.id) && seen.add(p.id));
   const homeLegacy = homeLang(src);
   const highest = pages.reduce((max, p) => Math.max(max, Number(p.id)), 0);
+  const look = normalizeLook(src.look);
   return {
     code: typeof src.code === 'string' && CODE.test(src.code) ? src.code : '',
     kind: KINDS.includes(src.kind) ? src.kind : 'faculty',
@@ -137,6 +145,8 @@ function normalizeFacultySite(raw, has = () => true) {
     intro: perLang(src.intro, homeLegacy, (v) => text(v, 300)),
     website: link(src.website),
     contact: normalizeContact(src.contact),
+    ...(look ? { look } : {}),
+    ...(src.aiPictures === true ? { aiPictures: true } : {}),
     cover: isPicture(src.cover) ? src.cover : '',
     blocks: normalizeBlocks(src.blocks, has, homeLegacy),
     pages,
@@ -174,6 +184,8 @@ function validateFacultySite(input, current, has = () => false, settings = null)
     kind: KINDS.includes(src.kind) ? src.kind : current.kind,
     // A form that does not send the contact details (an older editor) keeps the ones already saved.
     contact: src.contact && typeof src.contact === 'object' ? src.contact : current.contact,
+    look: src.look !== undefined ? src.look : current.look,
+    aiPictures: src.aiPictures !== undefined ? src.aiPictures : current.aiPictures,
     pages,
     lastPage: last,
   }, has);
@@ -268,4 +280,4 @@ function createFacultySites(siteDir) {
   };
 }
 
-module.exports = { CODE, CODE_RESERVED, KINDS, MAP, CONTACT_KEYS, normalizeContact, telHref, normalizeFacultySite, validateFacultySite, homeLang, facultyPageLang, createFacultySites };
+module.exports = { CODE, CODE_RESERVED, KINDS, THEMES, PATTERNS, MAP, CONTACT_KEYS, normalizeContact, telHref, normalizeFacultySite, validateFacultySite, homeLang, facultyPageLang, createFacultySites };

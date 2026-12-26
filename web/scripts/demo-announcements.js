@@ -9,22 +9,40 @@ const { supported } = require('../server/lib/announcements');
 const R = require('../server/lib/announcements/rules');
 const BR = require('../server/lib/bookings/rules');
 const AR = require('../server/lib/academics/rules');
+const timeline = require('./lib/demo-timeline');
+
+const WEEKS_SHOWN = 4;
 
 const SAMPLES = [
   {
     key: 'demo-announcement-0001', important: true, requireAck: true, ackIn: 7, audience: { kind: 'everyone' },
     title: { en: 'New campus safety rules', th: 'ระเบียบความปลอดภัยในมหาวิทยาลัยฉบับใหม่' },
-    body: { en: 'Please read the new safety rules for labs and workshops and acknowledge them by the date shown.', th: 'โปรดอ่านระเบียบความปลอดภัยฉบับใหม่สำหรับห้องปฏิบัติการและโรงฝึกงาน แล้วกดรับทราบภายในวันที่กำหนด' },
+    body: { en: 'Please read the new safety rules for labs and workshops and acknowledge them by the date shown.', th: 'กรุณาอ่านระเบียบความปลอดภัยฉบับใหม่สำหรับห้องปฏิบัติการและโรงฝึกงาน แล้วกดรับทราบภายในวันที่กำหนด' },
   },
   {
     key: 'demo-announcement-0002', important: false, requireAck: false, audience: { kind: 'groups', roles: ['student'], unitIds: 'first-faculty' },
-    title: { en: 'Registration week reminder', th: 'แจ้งเตือนสัปดาห์ลงทะเบียนเรียน' },
-    body: { en: 'Registration for next term opens next week. Check your study plan with your advisor first.', th: 'การลงทะเบียนเรียนภาคการศึกษาหน้าเปิดสัปดาห์หน้า โปรดตรวจแผนการเรียนกับอาจารย์ที่ปรึกษาก่อน' },
+    title: { en: 'Registration for next term is open', th: 'เปิดลงทะเบียนเรียนภาคเรียนหน้าแล้ว' },
+    body: { en: 'Check your study plan with your advisor before you send your registration.', th: 'การลงทะเบียนเรียนภาคเรียนหน้าเปิดแล้ว กรุณาตรวจแผนการเรียนกับอาจารย์ที่ปรึกษาก่อนยื่น' },
   },
   {
     key: 'demo-announcement-0003', important: true, requireAck: true, ackIn: 10, audience: { kind: 'groups', roles: ['teacher'], unitIds: 'all' },
     title: { en: 'Grade submission deadline', th: 'กำหนดส่งผลการเรียน' },
-    body: { en: 'Please submit the grades of every section you teach before the deadline and acknowledge this notice.', th: 'โปรดส่งผลการเรียนของทุกกลุ่มเรียนที่สอนก่อนวันครบกำหนด และกดรับทราบประกาศนี้' },
+    body: { en: 'Please submit the grades of every section you teach before the deadline and acknowledge this notice.', th: 'กรุณาส่งผลการเรียนของทุกกลุ่มเรียนที่สอนก่อนวันครบกำหนด และกดรับทราบประกาศนี้' },
+  },
+  {
+    key: 'demo-announcement-0004', important: false, requireAck: false, audience: { kind: 'everyone' },
+    title: { en: 'The library is open until midnight during exams', th: 'ห้องสมุดเปิดถึงเที่ยงคืนช่วงสอบ' },
+    body: { en: 'Bring your student card. The group study rooms can be booked online.', th: 'นำบัตรนักศึกษามาด้วย ห้องศึกษากลุ่มจองออนไลน์ได้' },
+  },
+  {
+    key: 'demo-announcement-0005', important: false, requireAck: false, audience: { kind: 'groups', roles: ['student'], unitIds: 'all' },
+    title: { en: 'Scholarship applications are open', th: 'เปิดรับสมัครทุนการศึกษาแล้ว' },
+    body: { en: 'See the scholarship page for the conditions and the closing date.', th: 'ดูเงื่อนไขและวันปิดรับได้ที่หน้าทุนการศึกษา' },
+  },
+  {
+    key: 'demo-announcement-0006', important: false, requireAck: false, audience: { kind: 'groups', roles: ['teacher'], unitIds: 'all' },
+    title: { en: 'Call for community research proposals', th: 'เปิดรับข้อเสนอโครงการวิจัยเพื่อชุมชน' },
+    body: { en: 'Send a short proposal to the research institute by the end of next month.', th: 'ส่งข้อเสนอโครงการฉบับย่อที่สถาบันวิจัยและพัฒนาภายในสิ้นเดือนหน้า' },
   },
 ];
 
@@ -58,7 +76,9 @@ async function main() {
   const faculty = units.find((u) => u.parentId === top.id && u.active !== false) || top;
   const today = BR.dayOf(Date.now(), AR.DEFAULT_SETTINGS.timezone);
   let added = 0;
-  for (const [i, s] of SAMPLES.entries()) {
+  const weekly = timeline.posts().filter((p) => p.categories.includes(timeline.CATEGORY)).slice(-WEEKS_SHOWN)
+    .map((p) => ({ key: p.key, at: p.at, important: false, requireAck: false, audience: { kind: 'everyone' }, title: p.title, body: p.summary }));
+  for (const [i, s] of [...SAMPLES, ...weekly].entries()) {
     if ((await db.listSentAnnouncements({ idemKey: s.key, limit: 1 })).length) continue;
     const unitIds = s.audience.unitIds === 'all' ? subtree(units, top.id) : s.audience.unitIds === 'first-faculty' ? subtree(units, faculty.id) : [];
     const audience = R.readAudienceLoose({ ...s.audience, unitIds });
@@ -68,7 +88,7 @@ async function main() {
     added += 1;
     if (dry) continue;
     const row = await db.saveAnnouncement({
-      id: `ann_${crypto.randomUUID()}`, title: s.title, body: s.body, important: s.important, publishedAt: new Date(Date.now() - (SAMPLES.length - i) * 3600e3).toISOString(),
+      id: `ann_${crypto.randomUUID()}`, title: s.title, body: s.body, important: s.important, publishedAt: new Date(s.at || Date.now() - (SAMPLES.length - i) * 3600e3).toISOString(),
       unitId: audience.kind === 'everyone' || s.audience.unitIds === 'all' ? top.id : faculty.id, audience, requireAck: s.requireAck,
       ackBy: s.requireAck ? R.addDays(today, s.ackIn) : null, expiresOn: R.addDays(today, 60), status: 'published', fanout: fanned ? 'pending' : 'none', fanoutAfter: '',
       audienceCount: count, createdBy: 'demo', editedAt: null, withdrawnBy: null, withdrawnAt: null, idemKey: s.key, idemHash: s.key,

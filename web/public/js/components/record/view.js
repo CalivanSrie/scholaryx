@@ -2,6 +2,8 @@ import { h } from '../../core/dom.js';
 import { t, pick, formatDate } from '../../core/i18n.js';
 import { valueText, otherLanguageText, groupTitle, showsRow, pendingFields, lookupsOf } from './format.js';
 
+const BLANK_FROM = 3;
+
 const tag = (text, cls) => h('span', { class: `status-tag rec-tag${cls ? ` rec-tag--${cls}` : ''}` }, text);
 
 export function staticRow(f, text, alt, { waiting = false } = {}) {
@@ -26,19 +28,22 @@ export async function groupSection(group, data, { own, waiting, fold = false, op
   const shown = group.fields.filter((f) => showsRow(f, data, own));
   if (!shown.length) return null;
   const rows = [];
+  const blank = [];
   for (const f of shown) {
     const { text, alt } = await rowOf(f, data);
-    rows.push(staticRow(f, text, alt, { waiting: waiting.has(f.key) }));
+    (fold && !text && !waiting.has(f.key) ? blank : rows).push(staticRow(f, text, alt, { waiting: waiting.has(f.key) }));
   }
+  if (blank.length < BLANK_FROM) rows.push(...blank.splice(0));
   const id = `rec-group-${group.id}`;
   const title = h('h2', { class: 'rec-group__title', id }, groupTitle(group.id));
   const note = group.id === 'results' && data.resultsAsOf ? h('p', { class: 'rec-group__note' }, t('recpage.resultsAsOf', { date: formatDate(`${data.resultsAsOf}`.length === 10 ? `${data.resultsAsOf}T12:00:00` : data.resultsAsOf) })) : null;
-  const list = h('dl', { class: 'rec-rows' }, rows);
+  const list = rows.length ? h('dl', { class: 'rec-rows' }, rows) : null;
   if (fold) {
+    const rest = blank.length ? h('details', { class: 'rec-blank' }, h('summary', {}, t('recpage.blankFields', { n: blank.length })), h('dl', { class: 'rec-rows' }, blank)) : null;
     const hasWaiting = shown.some((f) => waiting.has(f.key));
     return h('details', { class: 'rec-group rec-group--fold rv-sec', open: open || hasWaiting },
       h('summary', {}, title),
-      h('div', { class: 'rv-sec__body rec-group__body' }, note, list));
+      h('div', { class: 'rv-sec__body rec-group__body' }, note, list, rest));
   }
   return h('section', { class: 'rec-group', 'aria-labelledby': id }, title, note, list);
 }

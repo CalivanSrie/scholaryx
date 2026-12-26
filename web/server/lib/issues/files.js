@@ -3,9 +3,12 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { inspect, cleanName, sha256 } = require('../uploads');
+const { cleanName, sha256 } = require('../uploads');
+const { checkUpload } = require('../file-checks/pool');
 const { sealData, sealJson, openData, readJson } = require('../sealed-files');
+const { createKeyedLock } = require('../keyed-lock');
 
+const onePerOwner = createKeyedLock();
 const OWNER = /^[A-Za-z0-9_-]{3,80}$/;
 const ID = /^ip_([a-f0-9]{32})$/;
 const FILE = /^([a-f0-9]{32})\.webp$/;
@@ -62,22 +65,27 @@ function createFileArea(dir) {
     return (await fsp.readdir(root, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && OWNER.test(d.name)).map((d) => d.name);
   }
 
-  async function save(owner, buffer, rawName) {
-    const type = inspect(buffer, 'issuePhoto');
-    const id = `ip_${crypto.randomBytes(16).toString('hex')}`;
-    const p = pathsOf(owner, id);
-    const info = { name: cleanName(rawName, type.ext), size: buffer.length, sha256: sha256(buffer), at: new Date().toISOString() };
-    const sealed = { file: sealData(buffer), meta: sealJson(info) };
-    await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
-    try {
-      await fsp.writeFile(p.file, sealed.file, { mode: 0o600, flag: 'wx' });
-      await fsp.writeFile(p.meta, sealed.meta, { mode: 0o600, flag: 'wx' });
-    } catch (err) {
-      await fsp.rm(p.file, { force: true }).catch(() => {});
-      await fsp.rm(p.meta, { force: true }).catch(() => {});
-      throw err;
-    }
-    return { id, name: info.name, size: info.size, type: 'webp' };
+  const hold = (owner, fn) => onePerOwner(folderOf(owner), fn);
+
+  async function save(owner, buffer, rawName, { room = async () => {} } = {}) {
+    const type = await checkUpload(buffer, 'issuePhoto');
+    return hold(owner, async () => {
+      await room();
+      const id = `ip_${crypto.randomBytes(16).toString('hex')}`;
+      const p = pathsOf(owner, id);
+      const info = { name: cleanName(rawName, type.ext), size: buffer.length, sha256: sha256(buffer), at: new Date().toISOString() };
+      const sealed = { file: sealData(buffer), meta: sealJson(info) };
+      await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
+      try {
+        await fsp.writeFile(p.file, sealed.file, { mode: 0o600, flag: 'wx' });
+        await fsp.writeFile(p.meta, sealed.meta, { mode: 0o600, flag: 'wx' });
+      } catch (err) {
+        await fsp.rm(p.file, { force: true }).catch(() => {});
+        await fsp.rm(p.meta, { force: true }).catch(() => {});
+        throw err;
+      }
+      return { id, name: info.name, size: info.size, type: 'webp' };
+    });
   }
 
   async function read(owner, id) {
@@ -89,17 +97,20 @@ function createFileArea(dir) {
     return { buffer, mime: 'image/webp', name: info.name };
   }
 
-  async function remove(owner, id) {
+  async function remove(owner, id, isUsed = async () => false) {
     const info = await meta(owner, id);
     if (!info) return false;
     const p = pathsOf(owner, id);
-    await fsp.rm(p.file, { force: true }).catch(() => {});
-    await fsp.rm(p.meta, { force: true }).catch(() => {});
-    if (!(await fsp.readdir(p.folder).catch(() => [])).length) await fsp.rmdir(p.folder).catch(() => {});
-    return true;
+    return hold(owner, async () => {
+      if (await isUsed()) return false;
+      await fsp.rm(p.file, { force: true }).catch(() => {});
+      await fsp.rm(p.meta, { force: true }).catch(() => {});
+      if (!(await fsp.readdir(p.folder).catch(() => [])).length) await fsp.rmdir(p.folder).catch(() => {});
+      return true;
+    });
   }
 
-  return { save, read, meta, list, owners, remove, ID };
+  return { save, read, meta, list, owners, remove, hold, ID };
 }
 
 module.exports = { createFileArea, ID };

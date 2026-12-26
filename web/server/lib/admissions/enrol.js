@@ -5,6 +5,7 @@ const { HttpError } = require('../http');
 const { createBase, sha, isPlain } = require('../exams/common');
 const { createApprover } = require('../graduation/approver');
 const AR = require('../academics/rules');
+const languages = require('../languages');
 const F = require('../records/fields');
 const { customLists } = require('../records/lists');
 const { createStore } = require('../records/store');
@@ -280,7 +281,7 @@ function createEnrol(ctx, { log = console } = {}) {
       const made = await e.start({
         id: caseId, type: TYPE, subjectUserId: user.id, createdBy: user.id, unitId: round.unitId || svc.rootId(),
         title: { en: `Enrol ${n} applicants of round ${round.code}`, th: `ขึ้นทะเบียนผู้สมัคร ${n} คน รอบ ${round.code}` },
-        payload: { code: round.code, count: n, idemHash, sealed: x().sealJson({ roundId: round.id, applicationIds: given.applicationIds }) },
+        payload: { code: round.code, count: n, askedOn: AR.today(svc.zone()), idemHash, sealed: x().sealJson({ roundId: round.id, applicationIds: given.applicationIds }) },
       });
       svc.audit({ action: 'admissions_enrol_requested', name: `${round.code} ${made.reference} count=${n}` }, user);
       await svc.admAudit({ action: 'enrol.requested', roundId: round.id, by: user.id, detail: { count: n, caseId: made.id } }).catch(() => {});
@@ -312,9 +313,9 @@ function createEnrol(ctx, { log = console } = {}) {
     });
   }
 
-  function yearsOf() {
+  function yearsOf(round) {
     const day = AR.today(svc.zone());
-    const ce = Number(day.slice(0, 4));
+    const ce = (round && round.academicYear) || Number(day.slice(0, 4));
     return { day, ce, shown: svc.era() === 'BE' ? ce + F.BE_OFFSET : ce };
   }
 
@@ -399,7 +400,7 @@ function createEnrol(ctx, { log = console } = {}) {
     const curriculum = programme && programme.curriculumId ? await db.getCurriculum(programme.curriculumId) : null;
     const tree = access.tree();
     const unitId = curriculum && curriculum.unitId && tree.byId.has(curriculum.unitId) ? curriculum.unitId : round.unitId && tree.byId.has(round.unitId) ? round.unitId : tree.rootId;
-    const years = yearsOf();
+    const years = yearsOf(round);
     let claim = await db.getAdmissionEnrolment(app.id);
     if (!claim) {
       const other = await db.findUserByLogin(email);
@@ -508,16 +509,21 @@ function forCtx(ctx) {
   return byCtx.get(ctx);
 }
 
+function askedOn(c, lang) {
+  const day = (c.payload || {}).askedOn;
+  return languages.formatDate(day || c.createdAt, { lang, timeZone: day ? 'UTC' : AR.settingsOf().timezone });
+}
+
 function registerTypes(registry, flowFor) {
   const x = (db) => flowFor(db).admissionsEnrol;
   registry.registerType(TYPE, {
     feature: FEATURE,
     name: { en: 'Enrolment of admitted applicants', th: 'การขึ้นทะเบียนผู้ผ่านการคัดเลือก' },
     defaultSteps: STEPS,
-    describe: (c) => [
+    describe: (c, lang) => [
       { label: { en: 'Round', th: 'รอบรับสมัคร' }, value: String((c.payload || {}).code || '') },
       { label: { en: 'Applicants to enrol', th: 'จำนวนผู้สมัครที่จะขึ้นทะเบียน' }, value: String(Number.isInteger((c.payload || {}).count) ? c.payload.count : 0) },
-      { label: { en: 'Asked on', th: 'ขอเมื่อ' }, value: String(c.createdAt || '').slice(0, 10) },
+      { label: { en: 'Asked on', th: 'ขอเมื่อ' }, value: askedOn(c, lang) },
     ],
     href: () => '/admissions-office#enrol',
     actions: ['approve', 'reject'],

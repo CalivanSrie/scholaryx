@@ -8,6 +8,7 @@ import { withProof } from '../components/proof-dialog.js';
 import { startKeys } from './integrations-keys.js';
 import { startWebhooks } from './integrations-webhooks.js';
 import { setUpTabs } from './office-tabs.js';
+import { cardTable } from '../components/table-cards.js';
 
 const ROUTES = [
   ['/api/v1/org/units', 'org.read', 'units'],
@@ -69,10 +70,10 @@ async function copySecret() {
 }
 
 function docTable(caption, heads, rows) {
-  return h('div', { class: 'ig-table-wrap', tabindex: '0', role: 'region', 'aria-label': caption }, h('table', { class: 'data-table ig-table' },
+  return h('div', { class: 'ig-table-wrap', tabindex: '0', role: 'region', 'aria-label': caption }, cardTable(h('table', { class: 'data-table ig-table' },
     h('caption', { class: 'visually-hidden' }, caption),
     h('thead', {}, h('tr', {}, ...heads.map((x) => h('th', { scope: 'col' }, x)))),
-    h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell, i) => (i === 0 ? h('th', { scope: 'row' }, cell) : h('td', {}, cell))))))));
+    h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell, i) => (i === 0 ? h('th', { scope: 'row' }, cell) : h('td', {}, cell)))))))));
 }
 
 function renderDocs() {

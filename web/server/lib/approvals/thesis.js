@@ -1,6 +1,7 @@
 'use strict';
 
 const { createThesis, TYPES } = require('../thesis');
+const F = require('./facts');
 const live = require('../transfer/live');
 const { personal } = require('../exams/live');
 const { subjectUnit } = require('../workflow/types');
@@ -36,6 +37,7 @@ function registerTypes(registry, flowFor) {
       name,
       defaultSteps: steps,
       describe,
+      facts: F.thesis,
       href: (c) => `/thesis?case=${encodeURIComponent(c.id)}`,
       actions,
       forceProof,

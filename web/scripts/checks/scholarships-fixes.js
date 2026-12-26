@@ -119,6 +119,7 @@ async function scholarshipFixChecks({ check, root }) {
       },
       status: async (c, key) => credits.get(key) || null,
     });
+    const announce = async (c) => x.callAction(await user('mgr'), c.id, 'announce', { version: (await db.getScholarshipCall(c.id)).version });
     const tuitionAward = async (who) => {
       const c = await open({ kind: 'tuition', termId: '2569-2', minReviews: 1, committeeIds: [ids.rev1] });
       const a = await submitted(who, c);
@@ -126,7 +127,8 @@ async function scholarshipFixChecks({ check, root }) {
       await score('rev1', a.id, 70);
       await decide('rev1', k.id);
       await decide('fin', k.id);
-      return { c, a, k, award: (await db.listScholarshipAwards({ applicationId: a.id, limit: 1 }))[0] };
+      await announce(c);
+      return { c, a, k, award:(await db.listScholarshipAwards({ applicationId: a.id, limit: 1 }))[0] };
     };
 
     await check('scholarship fixes 2a: with fees off an award that holds a fee credit cannot be ended, so the credit never stays behind', async () => {
@@ -162,6 +164,7 @@ async function scholarshipFixChecks({ check, root }) {
           await x.withdrawAward(await user('fin'), made.id, { version: made.version, reason: 'error' }, { prove: w.prove });
         };
         await decide('fin', k.id);
+        await announce(c);
         const award = (await db.listScholarshipAwards({ applicationId: a.id, limit: 1 }))[0];
         assert.equal(award.status, 'withdrawn');
         assert.equal(credits.get(`sch|${award.id}`).status, 'withdrawn');

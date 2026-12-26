@@ -2,9 +2,14 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { randomInt } = require('node:crypto');
 const { HttpError } = require('./http');
 const { UploadRejected } = require('./uploads');
 const { encode } = require('./text');
+const { createRateLimiter } = require('./rate-limit');
+const { RateLimited } = require('./rate-limits');
+const { limitKeyOf } = require('./network');
+const { sampleBody, sampleUpload } = require('./demo-text');
 
 const ANY = null;
 const LOCKED_ROUTES = [
@@ -58,13 +63,12 @@ const LOCKED_ROUTES = [
   [ANY, /^\/api\/retention\/rules(\/|$)/],
   [ANY, /^\/api\/admissions\/settings$/],
   [ANY, /^\/api\/(academics|access-log|announcements|dashboard)\/settings$/],
-  [ANY, /^\/api\/imports\/[^/]+\/(preview|commit|export|template)$/],
+  [ANY, /^\/api\/imports\/[^/]+\/(preview|commit)$/],
   ['POST', /^\/api\/calendar\/feeds(\/|$)/],
   ['POST', /^\/api\/me\/delegations(\/|$)/],
   ['POST', /^\/api\/data-export(\/|$)/],
   ['POST', /^\/api\/privacy\/office\/requests\/[^/]+\/prepare-export$/],
   [ANY, /^\/api\/stats\/templates\/import$/],
-  ['POST', /^\/api\/stats\/templates\/[^/]+\/export$/],
   [ANY, /^\/api\/auth\/sso(\/|$)/],
   [ANY, /^\/api\/admissions\/rounds\/[^/]+\/enrol$/],
 ];
@@ -87,6 +91,7 @@ const OWN_ACCOUNT_ROUTES = [
   ['POST', /^\/api\/records\/photos\/[^/]+\/withdraw$/],
   ['POST', /^\/api\/me\/sessions(\/|$)/],
 ];
+const PASSKEY_ROUTES = OWN_ACCOUNT_ROUTES.filter(([, re]) => re.source.includes('passkeys'));
 const TARGET_ROUTES = [
   ['POST', /^\/api\/admin\/users\/([^/]+)(\/(password|2fa\/reset|roles|invite|sessions\/end))?$/],
 ];
@@ -97,6 +102,8 @@ const ROLE_LIST_ROUTES = [
   ['POST', /^\/api\/admin\/users\/[^/]+\/roles$/],
 ];
 const QUOTA_CACHE_MS = 30 * 1000;
+const WRITES = { perAddress: 600, windowMinutes: 10, total: 5000 };
+const UNCOUNTED_WRITES = [/^\/api\/auth(\/|$)/, /^\/api\/site-mode$/];
 
 const matches = (rules, method, pathname) => rules.find(([m, re]) => (m === ANY || m === method) && re.test(pathname));
 
@@ -145,7 +152,10 @@ function locked() {
   return new HttpError(403, 'demo_locked');
 }
 
-function createDemoGuard({ access, protectedIds = [], quickTry = [], uploadBytes, quotaBytes, dirs = [] }) {
+function createDemoGuard({ access, protectedIds = [], quickTry = [], uploadBytes, quotaBytes, dirs = [], writes = WRITES }) {
+  const perAddress = createRateLimiter({ max: writes.perAddress, windowMinutes: writes.windowMinutes });
+  let written = 0;
+  const people = new Map();
   const protectedSet = new Set(protectedIds);
   const guardedKeys = new Set(protectedIds.map(segmentKey));
   let used = { at: 0, bytes: 0 };
@@ -175,6 +185,8 @@ function createDemoGuard({ access, protectedIds = [], quickTry = [], uploadBytes
   const lockedFor = (method, key) => Boolean(matches(LOCKED_ROUTES, lockMethodOf(method), key)) || (isWrite(method) && WRITE_LOCKED.some((re) => re.test(key)));
   const adminReadOnly = (user) => Boolean(user) && access.holdsAdminRights(user);
 
+  const canTryPasskeys = (user) => isProtected(user) && user.role === 'student' && !adminReadOnly(user);
+
   function lockedRoute(method, pathname) {
     if (lockedFor(method, routeKey(pathname))) throw locked();
   }
@@ -186,13 +198,23 @@ function createDemoGuard({ access, protectedIds = [], quickTry = [], uploadBytes
     if (lockedFor(method, key)) throw locked();
     if (isWrite(method) && adminReadOnly(user) && !matches(ADMIN_WRITES, method, key)) throw locked();
     if (upload && !DESK_UPLOADS.has(upload)) throw locked();
-    if (isProtected(user) && matches(OWN_ACCOUNT_ROUTES, lockMethodOf(method), key)) throw locked();
+    if (isProtected(user) && matches(OWN_ACCOUNT_ROUTES, lockMethodOf(method), key) && !(canTryPasskeys(user) && matches(PASSKEY_ROUTES, method, key))) throw locked();
     const target = matches(TARGET_ROUTES, lockMethodOf(method), key);
     if (target && guardedKeys.has(target[1].exec(key)[1])) throw locked();
     if (upload) {
       const size = uploadSize(req);
       if (size > uploadBytes) throw new UploadRejected(413, 'file_too_large');
       if (usedBytes() + reserved + size > quotaBytes) throw new HttpError(413, 'demo_quota_full');
+    }
+  }
+
+  function refuses(user, method, pathname) {
+    try {
+      before({ method, pathname, user });
+      return false;
+    } catch (err) {
+      if (err.code !== 'demo_locked') throw err;
+      return true;
     }
   }
 
@@ -205,20 +227,41 @@ function createDemoGuard({ access, protectedIds = [], quickTry = [], uploadBytes
     }
   }
 
+  function takeWrite(method, pathname, address) {
+    if (!isWrite(method) || UNCOUNTED_WRITES.some((re) => re.test(routeKey(pathname)))) return;
+    const wait = perAddress.take(limitKeyOf(address) || 'unknown');
+    if (wait) throw new RateLimited('too_many_requests', wait);
+    if (written >= writes.total) throw new HttpError(429, 'demo_writes_full');
+    written += 1;
+  }
+
   return {
     lockedRoute,
     isLockedRoute,
     before,
+    refuses,
     reserve,
     body,
+    takeWrite,
+    sample: (pathname, input) => sampleBody(routeKey(pathname), input),
+    sampleUpload,
     isProtected,
     adminReadOnly,
+    canTryPasskeys,
     uploadLimit: () => uploadBytes,
     quickTryRoles: () => [...quickTry],
+    addQuickTryPerson(position, id) {
+      people.set(position, [...(people.get(position) || []), id]);
+    },
+    quickTryPerson(who) {
+      const positions = who === 'any' ? [...people.keys()] : [who];
+      const ids = people.get(positions.length ? positions[randomInt(positions.length)] : '') || [];
+      return ids.length ? ids[randomInt(ids.length)] : '';
+    },
     quickTryAllowed: (user) => isProtected(user) && user.active !== false,
   };
 }
 
 const lockedRouteRules = () => LOCKED_ROUTES.map(([m, re]) => [m, re.source]);
 
-module.exports = { createDemoGuard, lockedRouteRules, LOCKED_ROUTES, OWN_ACCOUNT_ROUTES, TARGET_ROUTES, ADMIN_WRITES, DESK_UPLOADS, WRITE_LOCKED, dirBytes };
+module.exports = { createDemoGuard, lockedRouteRules, LOCKED_ROUTES, OWN_ACCOUNT_ROUTES, TARGET_ROUTES, ADMIN_WRITES, DESK_UPLOADS, WRITE_LOCKED, WRITES, dirBytes };

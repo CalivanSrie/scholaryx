@@ -2,10 +2,13 @@
 
 const { HttpError, str } = require('../lib/http');
 const { publicFile } = require('./files');
+const { studentsOnly } = require('./documents');
 const { describe, contentVersion, askAgainWhereChanged } = require('../lib/signing');
 const { checkAnswers, latestAnswers } = require('../lib/form-fields');
 const { checkContact, sealContact } = require('../lib/request-contact');
 const approvals = require('../lib/approvals');
+const { localizeSigners } = require('../lib/timetable');
+const { negotiate } = require('../lib/languages');
 
 const STATUSES = new Set(['submitted', 'processing', 'approved', 'attention', 'cancelled', 'rejected']);
 // A student may cancel while staff have not started, or while the request waits for the student.
@@ -14,8 +17,14 @@ const MESSAGE_MAX = 2000;
 const MESSAGES_PER_REQUEST = 200;
 
 /** History as shown on screens: form answers are summarised in `form`, so they are not repeated here. */
-function publicHistory(history) {
-  return (history || []).map((e) => (e && e.type === 'form' ? { type: 'form', status: e.status, at: e.at } : e));
+const nextStep = (list, i) => list.slice(i + 1).find((e) => e && !e.type && e.status);
+const realSteps = (history, { staff = false } = {}) => (history || []).filter((e, i, list) => {
+  const next = e && e.lock === true ? nextStep(list, i) : null;
+  return !next || (staff && next.by === e.by);
+});
+
+function publicHistory(history, options) {
+  return realSteps(history, options).map((e) => (e && e.type === 'form' ? { type: 'form', status: e.status, at: e.at } : e));
 }
 
 /** The person who handles the request now (the latest "assign" entry), or null. */
@@ -27,7 +36,7 @@ function assigneeOf(history) {
   return null;
 }
 
-function publicRequest(r, files = []) {
+function publicRequest(r, files = [], { staff = false } = {}) {
   const own = files.filter((f) => f.requestId === r.id);
   const form = latestAnswers(r.history);
   const kept = r.status === 'cancelled' ? own.filter((f) => f.kind !== 'student') : own;
@@ -36,13 +45,13 @@ function publicRequest(r, files = []) {
     reference: r.reference,
     status: r.status,
     note: r.note || '',
-    history: publicHistory(r.history),
+    history: publicHistory(r.history, { staff }),
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     item: r.item,
     files: kept.map(publicFile),
     // Teachers asked to sign, with whether each answer still holds (seal intact, files and answers unchanged).
-    signers: describe(r.id, r.signers, own, form),
+    signers: describe(r.id, r.signers, own, form, { staff }),
     version: contentVersion(own, form),
     // The answers of an online form, with the questions as they were asked.
     form: form ? { fields: form.fields || [], answers: form.answers || {}, at: form.at } : null,
@@ -53,9 +62,9 @@ function publicRequest(r, files = []) {
 }
 
 /** Adds each request's files in one database call. */
-async function withFiles(db, list) {
+async function withFiles(db, list, options = {}) {
   const files = list.length ? await db.listFiles(list.map((r) => r.id)) : [];
-  return list.map((r) => publicRequest(r, files));
+  return list.map((r) => publicRequest(r, files, options));
 }
 
 /** A message on a request: from the student or from staff. Kept in the history; the status stays. */
@@ -120,25 +129,28 @@ function register(route, ctx) {
     }
   }
 
-  route('GET', '/api/requests', async ({ user, query }) => {
+  const shown = async (req, user, list) => localizeSigners(db, await withFiles(db, list), negotiate(req, ctx.settings, user), ctx.settings, ctx.access.tree());
+
+  route('GET', '/api/requests', async ({ req, user, query }) => {
     const status = str(query.get('status'), 20);
     const list = await db.listRequests(user.id, {
       q: str(query.get('q'), 100),
       status: STATUSES.has(status) ? status : '',
     });
-    return { requests: await withFiles(db, list) };
+    return { requests: await shown(req, user, list) };
   }, { feature: 'requests' });
 
-  route('GET', '/api/requests/:id', async ({ user, params }) => {
+  route('GET', '/api/requests/:id', async ({ req, user, params }) => {
     const r = await db.getRequest(user.id, params.id);
     if (!r) throw new HttpError(404, 'not_found');
-    return { request: (await withFiles(db, [r]))[0] };
+    return { request: (await shown(req, user, [r]))[0] };
   }, { feature: 'requests' });
 
   route('POST', '/api/requests', async ({ user, body, res }) => {
     const itemId = str(body.itemId, 64);
     const item = itemId ? await db.getItem(itemId) : null;
     if (!item) throw new HttpError(400, 'unknown_item');
+    if (studentsOnly(item) && !ctx.access.is.student(user)) throw new HttpError(403, 'students_only');
     const contact = checkContact(body.contact);
     // An online form: the answers are checked before anything is created.
     const fields = Array.isArray(item.fields) && item.fields.length ? item.fields : null;
@@ -223,4 +235,4 @@ function register(route, ctx) {
   }, { feature: 'requests' });
 }
 
-module.exports = { register, publicRequest, withFiles, messageEntry, messageText, threadRoom, changeRequest, assigneeOf, STATUSES };
+module.exports = { register, realSteps, publicRequest, withFiles, messageEntry, messageText, threadRoom, changeRequest, assigneeOf, STATUSES };

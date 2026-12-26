@@ -36,6 +36,15 @@ const CHECKS = [
   ['networkLock', 'security'],
 ];
 
+function showTwoStepMissing() {
+  for (const [selector, value, type] of [['#user-search', '', 'input'], ['#user-role', '', 'change'], ['#user-state', 'two_factor', 'change']]) {
+    const field = $(selector);
+    if (!field || field.value === value) continue;
+    field.value = value;
+    field.dispatchEvent(new Event(type));
+  }
+}
+
 export async function renderOverview() {
   const box = $('#overview');
   let o;
@@ -69,7 +78,8 @@ export async function renderOverview() {
         tile(t('signins.ov.failedToday'), o.signIns.failedToday, { tone: o.signIns.failedToday ? 'warn' : '' }),
       ] : [])),
     o.users.mustTwoFactorButOff
-      ? h('p', { class: 'ov-alert', role: 'note' }, icon('alert'), h('span', {}, t('admin.ov.twoFactorMissing', { count: o.users.mustTwoFactorButOff })))
+      ? h('p', { class: 'ov-alert', role: 'note' }, icon('alert'), h('span', {}, t('admin.ov.twoFactorMissing', { count: o.users.mustTwoFactorButOff }), ' ',
+        h('a', { class: 'link', href: '#users', onclick: showTwoStepMissing }, t('admin.ov.twoFactorShow'))))
       : null,
     o.auditKeyInPrivateFolder
       ? h('p', { class: 'ov-alert', role: 'note' }, icon('info'), h('span', {}, t('admin.ov.auditKeyInPrivateFolder')))

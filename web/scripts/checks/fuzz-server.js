@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { startError } = require('../lib/ports');
+const { waitForServer } = require('../lib/ports');
 
 const HANG_MS = 5000;
 // Reused connections: tens of thousands of fresh ones would run out of local ports on Windows.
@@ -61,20 +61,12 @@ async function startServer({ root, port, siteFrom = '', env = {} }) {
     child.stdout.on('data', (d) => (state.log += d));
     child.stderr.on('data', (d) => (state.log += d));
     child.on('exit', (code, signal) => (state.exited = { code, signal }));
-    for (let i = 0; i < 100; i++) {
-      if (state.exited) break;
-      try {
-        await new Promise((resolve, reject) => {
-          const r = http.get({ host: '127.0.0.1', port, path: '/api/branding', timeout: 1000 }, (res) => { res.resume(); resolve(); });
-          r.on('error', reject);
-          r.on('timeout', () => r.destroy(new Error('timeout')));
-        });
-        break;
-      } catch {
-        await new Promise((r) => setTimeout(r, 100));
-      }
+    try {
+      await waitForServer(child, port, () => state.log.slice(from));
+    } catch (err) {
+      child.kill();
+      throw err;
     }
-    if (state.exited) throw startError(port, state.log.slice(from));
   }
   await launch();
 

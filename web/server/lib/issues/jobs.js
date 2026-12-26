@@ -21,7 +21,8 @@ async function cleanup(svc) {
     for (let i = 0; i < old.length; i += BATCH) {
       const part = old.slice(i, i + BATCH);
       const used = new Set(await svc.db.issuePhotoUse({ ids: part.map((f) => f.id) }));
-      for (const f of part) if (!used.has(f.id) && await svc.files.remove(owner, f.id)) removed += 1;
+      const isUsed = async (id) => (await svc.db.issuePhotoUse({ ids: [id] })).length > 0;
+      for (const f of part) if (!used.has(f.id) && await svc.files.remove(owner, f.id, () => isUsed(f.id))) removed += 1;
     }
   }
   return { removed };

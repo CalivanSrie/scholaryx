@@ -4,8 +4,11 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const vault = require('../vault');
-const { inspect, sha256 } = require('../uploads');
+const { sha256 } = require('../uploads');
+const { checkUpload } = require('../file-checks/pool');
+const { createKeyedLock } = require('../keyed-lock');
 
+const onePerOwner = createKeyedLock();
 const OWNER = /^[A-Za-z0-9_-]{3,80}$/;
 const ID = /^sf_([a-f0-9]{32})$/;
 const FILE = /^([a-f0-9]{32})\.(pdf|webp)$/;
@@ -44,7 +47,9 @@ function createFileArea(dir) {
     try {
       const m = JSON.parse(await fsp.readFile(p.meta, 'utf8'));
       if (!MIME[m.ext]) return null;
-      return { id: String(id), ext: m.ext, size: Number(m.size) || 0, sha256: String(m.sha256 || ''), at: String(m.at || ''), file: path.join(p.folder, `${p.hex}.${m.ext}`) };
+      const file = path.join(p.folder, `${p.hex}.${m.ext}`);
+      await fsp.access(file);
+      return { id: String(id), ext: m.ext, size: Number(m.size) || 0, sha256: String(m.sha256 || ''), at: String(m.at || ''), file };
     } catch {
       return null;
     }
@@ -71,24 +76,29 @@ function createFileArea(dir) {
     return (await fsp.readdir(root, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && OWNER.test(d.name)).map((d) => d.name);
   }
 
-  async function save(owner, buffer, used = new Set()) {
-    const type = inspect(buffer, 'student');
+  const hold = (owner, fn) => onePerOwner(path.join(root, String(owner)), fn);
+
+  async function save(owner, buffer, usedFiles = async () => new Set()) {
+    const type = await checkUpload(buffer, 'student');
     if (!vault.hasKey('records')) throw fail('records_key_missing');
-    if ((await list(owner)).filter((f) => !used.has(f.id)).length >= MAX_UNUSED) throw fail('too_many_files');
-    const id = `sf_${crypto.randomBytes(16).toString('hex')}`;
-    const p = pathsOf(owner, id);
-    const file = path.join(p.folder, `${p.hex}.${type.ext}`);
-    await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
-    const info = { ext: type.ext, size: buffer.length, sha256: sha256(buffer), at: new Date().toISOString() };
-    try {
-      await fsp.writeFile(file, vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
-      await fsp.writeFile(p.meta, JSON.stringify(info), { mode: 0o600, flag: 'wx' });
-    } catch (err) {
-      await fsp.rm(file, { force: true }).catch(() => {});
-      await fsp.rm(p.meta, { force: true }).catch(() => {});
-      throw err;
-    }
-    return { id, name: `document.${type.ext}`, size: info.size, type: type.ext };
+    return hold(owner, async () => {
+      const used = await usedFiles();
+      if ((await list(owner)).filter((f) => !used.has(f.id)).length >= MAX_UNUSED) throw fail('too_many_files');
+      const id = `sf_${crypto.randomBytes(16).toString('hex')}`;
+      const p = pathsOf(owner, id);
+      const file = path.join(p.folder, `${p.hex}.${type.ext}`);
+      await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
+      const info = { ext: type.ext, size: buffer.length, sha256: sha256(buffer), at: new Date().toISOString() };
+      try {
+        await fsp.writeFile(file, vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
+        await fsp.writeFile(p.meta, JSON.stringify(info), { mode: 0o600, flag: 'wx' });
+      } catch (err) {
+        await fsp.rm(file, { force: true }).catch(() => {});
+        await fsp.rm(p.meta, { force: true }).catch(() => {});
+        throw err;
+      }
+      return { id, name: `document.${type.ext}`, size: info.size, type: type.ext };
+    });
   }
 
   async function read(owner, id, name = 'document') {
@@ -106,17 +116,19 @@ function createFileArea(dir) {
     return { buffer, mime: MIME[info.ext], name: `${name}.${info.ext}` };
   }
 
-  async function remove(owner, id) {
-    const info = await meta(owner, id);
-    if (!info) return false;
-    const p = pathsOf(owner, id);
-    await fsp.rm(info.file, { force: true }).catch(() => {});
-    await fsp.rm(p.meta, { force: true }).catch(() => {});
-    if (!(await fsp.readdir(p.folder).catch(() => [])).length) await fsp.rmdir(p.folder).catch(() => {});
-    return true;
+  async function remove(owner, id, usedFiles = async () => new Set()) {
+    return hold(owner, async () => {
+      const info = await meta(owner, id);
+      if (!info || (await usedFiles()).has(id)) return false;
+      const p = pathsOf(owner, id);
+      await fsp.rm(info.file, { force: true }).catch(() => {});
+      await fsp.rm(p.meta, { force: true }).catch(() => {});
+      if (!(await fsp.readdir(p.folder).catch(() => [])).length) await fsp.rmdir(p.folder).catch(() => {});
+      return true;
+    });
   }
 
-  return { save, read, meta, list, owners, remove, ID, MAX_UNUSED };
+  return { save, read, meta, list, owners, remove, hold, ID, MAX_UNUSED };
 }
 
 module.exports = { createFileArea, ID, MAX_UNUSED };

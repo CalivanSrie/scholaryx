@@ -5,7 +5,8 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const vault = require('../vault');
-const { inspect, sha256 } = require('../uploads');
+const { sha256 } = require('../uploads');
+const { checkUpload } = require('../file-checks/pool');
 
 const OWNER = /^[A-Za-z0-9_-]{3,80}$/;
 const ID = /^ef_([a-f0-9]{32})$/;
@@ -36,7 +37,7 @@ function createFileArea(dir, area) {
   }
 
   async function save(owner, buffer) {
-    const type = inspect(buffer, 'student');
+    const type = await checkUpload(buffer, 'student');
     if (!vault.hasKey('records')) {
       const err = new Error('records_key_missing');
       err.code = 'records_key_missing';

@@ -64,12 +64,20 @@ function cookieOf(header) {
   }
 }
 
-function choose({ query = null, cookie = '', user = null } = {}, settings) {
+function deviceCodes(header) {
+  return String(header || '').split(',').map((part) => {
+    const [tag, ...params] = part.trim().toLowerCase().split(';');
+    const q = params.map((p) => /^\s*q=([\d.]+)\s*$/.exec(p)).find(Boolean);
+    return { code: tag.split('-')[0], q: q ? Number(q[1]) : 1 };
+  }).filter((x) => known(x.code) && x.q > 0).sort((a, b) => b.q - a.q).map((x) => x.code);
+}
+
+function choose({ query = null, cookie = '', user = null, device = '' } = {}, settings) {
   const { enabled: on, default: def } = stateOf(settings);
   if (on.includes(query)) return { lang: query, fromQuery: true };
   if (on.includes(cookie)) return { lang: cookie, fromQuery: false };
   if (user && on.includes(user.lang)) return { lang: user.lang, fromQuery: false };
-  return { lang: def, fromQuery: false };
+  return { lang: deviceCodes(device).find((code) => on.includes(code)) || def, fromQuery: false };
 }
 
 function negotiate(req, settings, user = null) {
@@ -98,14 +106,16 @@ function pick(value, lang, settings) {
   return any ? value[any] : '';
 }
 
-function formatDate(value, { lang = FRESH_DEFAULT, withTime = false, timeZone } = {}) {
+function formatDate(value, { lang = FRESH_DEFAULT, withTime = false, timeZone, month = 'long' } = {}) {
   const d = value instanceof Date ? value : new Date(value);
   if (value == null || value === '' || Number.isNaN(d.getTime())) return '';
   const l = byCode(lang) || byCode(FRESH_DEFAULT);
   const calendar = l.era === 'BE' ? 'buddhist' : 'gregory';
-  const options = { day: 'numeric', month: 'long', year: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}), ...(timeZone ? { timeZone } : {}) };
+  const options = { day: 'numeric', month, year: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}), ...(timeZone ? { timeZone } : {}) };
   return new Intl.DateTimeFormat(`${l.locale}-u-ca-${calendar}`, options).format(d);
 }
+
+const printedTime = (value, lang, timeZone) => `${formatDate(value, { lang, timeZone, withTime: true })}${lang === 'th' ? ' น.' : ''}`;
 
 function yearOf(year, lang) {
   const l = byCode(lang);
@@ -198,5 +208,5 @@ function adminState(settings) {
 
 module.exports = {
   LANGUAGES, CODES, list, codes, byCode, known, normalize, enabled, defaultLang, askedOr, isEnabled, choose, negotiate, cookieOf, forUser, pick,
-  formatDate, yearOf, requiredLang, textMissing, nameMissing, plan, save, start, publicState, adminState, LanguageError,
+  formatDate, printedTime, yearOf, requiredLang, textMissing, nameMissing, plan, save, start, publicState, adminState, LanguageError,
 };

@@ -472,7 +472,7 @@ async function serverChecks({ check, root }) {
       assert.equal(owner.status, 200);
       const brand = await call('GET', '/api/branding', { cookie: '' });
       assert.equal(brand.data.siteMode, 'demo');
-      assert.deepEqual(brand.data.demoTry, ['student', 'teacher', 'staff', 'admin']);
+      assert.deepEqual(brand.data.demoTry, ['student', 'teacher', 'staff', 'approver', 'admin']);
       assert.equal(brand.data.auth.passwordReset, false);
       assert.equal(brand.data.auth.sso, false);
       assert.equal((await call('POST', '/api/auth/demo/admin', { body: {}, cookie: '' })).status, 200, 'the read-only admin button');

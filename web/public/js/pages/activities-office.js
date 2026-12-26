@@ -5,7 +5,7 @@ import { t, pick } from '../core/i18n.js';
 import { toast } from '../core/toast.js';
 import { confirmBox } from '../components/confirm.js';
 import { setUpTabs, table, say as sayIn } from './office-tabs.js';
-import { enc, acError, sessionText, categoryName, statusBadge, pager, field, btn, selectOf, unitName } from './activities-common.js';
+import { enc, acError, dayText, sessionText, sessionCounts, categoryName, statusBadge, pager, field, btn, selectOf, unitName } from './activities-common.js';
 import { editorView } from './activities-editor.js';
 import { scanView } from './activities-scan.js';
 import { claimsView, reportView, settingsView, hoursPanel } from './activities-office-setup.js';
@@ -62,14 +62,14 @@ async function signUps(box, a, f, correctBox, reload) {
   const data = await api(`/activities/office/${enc(a.id)}/sign-ups?${qs}`);
   const status = selectOf(['', 'signed_up', 'waitlisted', 'cancelled', 'attended'].map((v) => ({ value: v, label: v ? t(`activities.signUps.${v}`) : t('activities.signUps.active') })), f.status);
   const q = h('input', { type: 'search', maxlength: '60', value: f.q });
-  const bar = h('form', { class: 'ac-bar' }, field(t('activities.signUps.status'), status), field(t('activities.search'), q), h('button', { type: 'submit', class: 'btn btn--primary' }, t('activities.searchButton')));
+  const bar = h('form', { class: 'ac-bar' }, field(t('activities.signUps.status'), status), field(t('activities.search'), q), h('button', { type: 'submit', class: 'btn btn--outline' }, t('activities.searchButton')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     signUps(box, a, { status: status.value, q: q.value.trim(), offset: 0 }, correctBox, reload).catch((err) => say(acError(err)));
   });
   const counts = h('p', { class: 'ac-hint' }, t('activities.signUps.counts', { signed: data.counts.signed_up, wait: data.counts.waitlisted, cancelled: data.counts.cancelled }),
-    ' ', data.sessions.map((s) => `${s.sessionId}: ${s.count}`).join(' · '));
-  const heads = [t('activities.col.studentId'), t('activities.col.name'), t('activities.signUps.status'), t('activities.col.checkins')];
+    ' ', sessionCounts(a.sessions, data.sessions));
+  const heads = [t('activities.col.studentId'), t('activities.col.name'), t('activities.statusLabel'),t('activities.col.checkins')];
   if (state.rights.office) heads.push('');
   box.replaceChildren(h('h3', { class: 'ac-subtitle' }, t('activities.signUps.title')), bar, counts,
     data.items.length ? table('aco', heads, data.items.map((p) => signUpRow(a, p, (person) => correction(a, person, correctBox, reload)))) : h('p', { class: 'ac-hint' }, t('activities.signUps.none')),
@@ -80,7 +80,7 @@ function factsOf(a, data) {
   const rows = [
     [t('activities.ref'), a.ref], [t('activities.category'), categoryName(data.categories, a.category)], [t('activities.sessions'), a.sessions.map(sessionText).join('\n')], [t('activities.place'), a.place || '-'],
     [t('activities.audience'), t(`activities.audience.${a.audience}`)], [t('activities.places'), a.capacity ? t('activities.seats', { taken: a.taken || 0, capacity: a.capacity }) : t('activities.noLimit')],
-    [t('activities.signUpWindow'), a.signUpFrom && a.signUpTo ? `${a.signUpFrom} – ${a.signUpTo}` : '-'], [t('activities.mode'), t(`activities.signUp.${a.signUp}`)],
+    [t('activities.signUpWindow'), a.signUpFrom && a.signUpTo ? `${dayText(a.signUpFrom)} – ${dayText(a.signUpTo)}` : '-'], [t('activities.mode'), t(`activities.signUp.${a.signUp}`)],
   ];
   return h('dl', { class: 'ac-facts' }, ...rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
 }
@@ -144,7 +144,7 @@ async function activitiesView(box) {
   const reload = () => activitiesView(box);
   const status = selectOf(STATUSES.map((v) => ({ value: v, label: t(`activities.status.${v}`) })), f.status, { empty: t('activities.allStatuses') });
   const q = h('input', { type: 'search', maxlength: '60', value: f.q });
-  const bar = h('form', { class: 'ac-bar' }, staffOnly ? '' : field(t('activities.statusLabel'), status), field(t('activities.search'), q), h('button', { type: 'submit', class: 'btn btn--primary' }, t('activities.searchButton')));
+  const bar = h('form', { class: 'ac-bar' }, staffOnly ? '' : field(t('activities.statusLabel'), status), field(t('activities.search'), q), h('button', { type: 'submit', class: 'btn btn--outline' }, t('activities.searchButton')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     state.filters = { status: status.value, q: q.value.trim(), offset: 0 };

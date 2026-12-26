@@ -317,11 +317,8 @@ function createAnnouncements({ db, settings, access, features = null, log = cons
     return { id: a.id, ...(state ? { state } : {}), ...(q ? { q } : {}) };
   }
 
-  const unitCode = (id) => {
-    const u = id ? access.tree().byId.get(id) : null;
-    return u ? u.code : '';
-  };
-  const personRow = (p) => ({ userId: p.userId, name: p.name, studentId: p.studentId, unit: unitCode(p.unitId), unitId: p.unitId, recipient: p.recipient, readAt: p.readAt, ackAt: p.ackAt });
+  const unitAt = (id) => (id ? access.tree().byId.get(id) : null) || { code: '', name: null };
+  const personRow = (p) => ({ userId: p.userId, name: p.name, studentId: p.studentId, unit: unitAt(p.unitId).code, unitName: unitAt(p.unitId).name, unitId: p.unitId, recipient: p.recipient, readAt: p.readAt, ackAt: p.ackAt });
 
   svc.people = async (user, id, query) => {
     const a = await peopleOf(user, id);

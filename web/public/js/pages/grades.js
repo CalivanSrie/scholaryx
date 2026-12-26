@@ -4,6 +4,7 @@ import { appHeaders } from '../core/app-shell.js';
 import { $, h } from '../core/dom.js';
 import { t, pick, formatDate, getLang, enabledLanguages } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { featureOn } from '../core/features.js';
 import { toast } from '../core/toast.js';
 import { withProof } from '../components/proof-dialog.js';
@@ -12,6 +13,7 @@ import { renderTerms, decimalsOf, sumValue, sumLabel, SUM_KEYS } from './grades-
 import { renderTrend } from './grades-trend.js';
 import { setUpWhatIf } from './grades-whatif.js';
 import { setUpTarget } from './grades-target.js';
+import { printHead } from './print-head.js';
 
 const ERRORS = {
   no_grades: 'gradepage.error.noGrades',
@@ -26,11 +28,7 @@ const VIEW_KEYS = { transcript: 'gradepage.views.transcript', graduation: 'grade
 
 const messageOf = (err) => (err && ERRORS[err.code] ? t(ERRORS[err.code]) : errorText(err));
 
-function say(text) {
-  const box = $('#gp-message');
-  box.textContent = text;
-  box.hidden = !text;
-}
+const say = (text) => tell($('#gp-message'), text);
 
 const allRows = (data) => (data.terms || []).flatMap((term) => term.rows || []);
 const anyLocked = (data) => allRows(data).some((r) => r.locked);
@@ -242,9 +240,14 @@ async function load() {
     return;
   }
   const plan = await planned;
+  printHead(me, { title: t('gradepage.pageTitle') });
+  const overall = data.overall || {};
+  const counted = Boolean(allRows(data).length || Number(overall.register) || Number(overall.earn));
   say(allRows(data).length ? '' : t('gradepage.empty'));
+  $('#gp-message').classList.toggle('empty', !counted);
   drawLock(data);
   drawOverview(data);
+  $('#gp-overview').hidden = !counted;
   renderTrend($('#gp-trend'), data);
   const terms = $('#gp-terms');
   renderTerms($('#gp-terms-list'), data, { onAppeal: appeal });

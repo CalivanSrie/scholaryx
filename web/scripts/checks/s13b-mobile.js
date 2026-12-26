@@ -155,8 +155,8 @@ async function s13bMobileChecks({ check, root }) {
 
   await check('s13b mobile: the phone bottom bar holds at most four destinations of the role\'s own menu plus "More", most used first, each with a short one-line label', async () => {
     const want = {
-      student: ['/home', '/hub', '/status', '/grades'],
-      teacher: ['/teacher', '/sign', '/teacher#teaching', '/grade-entry'],
+      student: ['/home', '/class-timetable', '/hub', '/status'],
+      teacher: ['/teacher', '/teacher#teaching', '/sign', '/grade-entry'],
       staff: ['/staff', '/staff#news', '/staff#items', '/status'],
       admin: ['/console', '/console#users', '/dashboard'],
     };
@@ -172,7 +172,7 @@ async function s13bMobileChecks({ check, root }) {
         assert.ok(label, `${role}: every tab has its own label`);
         assert.ok(tab.kids.some((k) => k.attrs && k.attrs.class === 'app-nav__pill'), `${role}: every tab has the active-state pill behind its icon`);
       }
-      if (role === 'student') assert.equal(textOf(links[2]), 'nav.bar.status', 'a long menu name has a short bar label');
+      if (role === 'student') assert.deepEqual([textOf(links[1]), textOf(links[3])], ['nav.bar.timetable', 'nav.bar.status'], 'a long menu name has a short bar label');
     }
   });
 
@@ -203,8 +203,8 @@ async function s13bMobileChecks({ check, root }) {
     assert.equal(sheet.attrs['aria-labelledby'], 'menu-sheet-title');
     const nodes = walk(sheet);
     const hrefs = nodes.filter((n) => n.attrs && n.attrs.href).map((n) => n.attrs.href);
-    for (const href of ['/home', '/hub', '/status', '/grades']) assert.ok(!hrefs.includes(href), `${href} is on the bar, not repeated in the sheet`);
-    for (const href of ['/announcements', '/academics', '/profile']) assert.ok(hrefs.includes(href), `${href} in the sheet`);
+    for (const href of ['/home', '/class-timetable', '/hub', '/status']) assert.ok(!hrefs.includes(href), `${href} is on the bar, not repeated in the sheet`);
+    for (const href of ['/announcements', '/academics', '/grades', '/profile']) assert.ok(hrefs.includes(href), `${href} in the sheet`);
     assert.ok(hrefs.includes('/privacy-notice') && hrefs.includes('/cookies') && !hrefs.includes('/terms'), 'only the published legal pages');
     assert.ok(nodes.some((n) => n.tag === 'langs'), 'the language switch');
     const text = textOf(sheet);

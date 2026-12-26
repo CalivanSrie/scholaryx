@@ -7,6 +7,7 @@ const F = require('../records/fields');
 const { customLists } = require('../records/lists');
 const { buildDocx } = require('./docx');
 const languages = require('../languages');
+const AR = require('../academics/rules');
 
 const DB_METHODS = ['listClassList', 'addClassListView', 'addRecordViews', 'getStudentRecord'];
 const PAGE_MAX = 200;
@@ -17,7 +18,9 @@ const CODE = /^[A-Za-z0-9._-]{1,80}$/;
 const YEAR = /^\d{4}$/;
 const SORTS = new Set(['studentId', 'name']);
 const SHOWN_YEARS = 12;
+const OFFICE_SUBTYPES = new Set(['division', 'institute']);
 
+const statusText = (code, name) => (!code ? '' : !name ? code : /^\d/.test(code) ? `${code} ${name}` : name);
 const fail = (status, code) => new HttpError(status, code);
 const invalid = (fields) => {
   const err = new HttpError(400, 'invalid_fields');
@@ -120,13 +123,23 @@ function createClassLists({ db, settings, access, features = null, log = console
       const tree = access.tree();
       const scope = scopeUnits(user);
       const inScope = (u) => scope === null || scope.includes(u.id) || [...tree.descendants(u.id)].some((id) => scope.includes(id));
-      const units = (kind) => tree.list.filter((u) => u.kind === kind && u.active !== false && inScope(u)).map((u) => ({ id: u.id, code: u.code, name: u.name }));
+      const units = (kind) => tree.list.filter((u) => u.kind === kind && u.active !== false && inScope(u));
+      const option = (u) => ({ id: u.id, code: u.code, name: u.name });
+      const hasStudents = async (u) => {
+        const below = tree.descendants(u.id);
+        const unitIds = scope === null ? [...below] : scope.filter((id) => below.has(id));
+        return (await db.listClassList({ unitIds, limit: 1 })).total > 0;
+      };
+      const faculties = [];
+      for (const u of units('faculty')) {
+        if (!OFFICE_SUBTYPES.has(u.subtype) || await hasStudents(u)) faculties.push(option(u));
+      }
       const curricula = typeof db.listCurricula === 'function' ? await db.listCurricula({}) : [];
       const year = new Date().getUTCFullYear();
       return {
         role: 'staff',
-        campuses: units('campus'),
-        faculties: units('faculty'),
+        campuses: units('campus').map(option),
+        faculties,
         levels: F.listOf('level', lists()),
         programTypes: F.listOf('programType', lists()),
         statuses: F.listOf('studentStatus', lists()),
@@ -176,7 +189,7 @@ function createClassLists({ db, settings, access, features = null, log = console
     const lang = languages.askedOr(get(query, 'lang'), settings);
     const statuses = new Map(F.listOf('studentStatus', lists()).map((s) => [s.key, s.name[lang] || s.name.en]));
     const head = lang === 'en' ? ['No.', 'Student ID', 'Name', 'Status', 'Group'] : ['ลำดับ', 'รหัสนักศึกษา', 'ชื่อ-นามสกุล', 'สถานภาพ', 'กลุ่ม'];
-    const rows = out.items.map((r, i) => [String(i + 1), r.studentId, r.name[lang] || r.name.en, r.status ? `${r.status} ${statuses.get(r.status) || ''}`.trim() : '', r.cohortGroup || '']);
+    const rows = out.items.map((r, i) => [String(i + 1), r.studentId, r.name[lang] || r.name.en, statusText(r.status, statuses.get(r.status)), r.cohortGroup || '']);
     return { head, rows, lang, count: rows.length };
   }
 
@@ -188,7 +201,8 @@ function createClassLists({ db, settings, access, features = null, log = console
   async function exportDocx(user, query) {
     const t = await exportRows(user, query, 'export_docx');
     const title = t.lang === 'en' ? 'Class list' : 'ทะเบียนรายชื่อ';
-    const printed = `${t.lang === 'en' ? 'Printed at' : 'พิมพ์เมื่อ'} ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC · ${t.count}`;
+    const when = languages.printedTime(new Date(), t.lang, AR.settingsOf(settings).timezone);
+    const printed = t.lang === 'en' ? `Printed at ${when} · ${t.count} ${t.count === 1 ? 'student' : 'students'}` : `พิมพ์เมื่อ ${when} · ${t.count} คน`;
     return { buffer: buildDocx({ title, lines: [printed], head: t.head, rows: t.rows }), name: 'class-list.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
   }
 

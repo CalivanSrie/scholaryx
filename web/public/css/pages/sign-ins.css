@@ -16,4 +16,5 @@
 }
 @media (max-width: 959.98px) {
   .signins__table th, .signins__table td { white-space: nowrap; }
+  .signins__table td[data-ok] { white-space: normal; }
 }

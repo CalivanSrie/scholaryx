@@ -1,6 +1,9 @@
 'use strict';
 
 const { createFees, TYPES } = require('../fees');
+const F = require('./facts');
+
+const FACTS = { [TYPES.payment]: F.payment, [TYPES.batch]: F.bankFile, [TYPES.reversal]: F.correction, [TYPES.installment]: F.instalments };
 
 const STEPS = [{
   id: 'finance', name: { en: 'Finance (a second person confirms)', th: 'การเงิน (ผู้ยืนยันคนที่สอง)' }, approvers: [{ kind: 'permission', permission: 'fees.confirm' }],
@@ -19,7 +22,7 @@ const DEFS = [
       { label: { en: 'Channel', th: 'ช่องทาง' }, value: value((c.payload || {}).channel) },
       { label: { en: 'Paid on', th: 'วันที่ชำระ' }, value: value((c.payload || {}).paidOn) },
     ],
-    guard: 'paymentGuard', eligible: 'paymentEligible', decided: 'paymentDecided',
+    guard: 'paymentGuard', eligible: 'paymentEligible', decided: 'paymentDecided', ownNotice: true,
   },
   {
     type: TYPES.batch,
@@ -50,7 +53,7 @@ const DEFS = [
       { label: { en: 'Invoice', th: 'ใบแจ้งหนี้' }, value: value((c.payload || {}).number) },
       { label: { en: 'Parts', th: 'จำนวนงวด' }, value: value((c.payload || {}).parts) },
     ],
-    guard: 'planGuard', eligible: 'planEligible', decided: 'planDecided',
+    guard: 'planGuard', eligible: 'planEligible', decided: 'planDecided', ownNotice: true,
     href: (c) => `/fees-office?invoice=${encodeURIComponent(value((c.payload || {}).number))}`,
   },
 ];
@@ -63,6 +66,7 @@ function registerTypes(registry, flowFor) {
       name: d.name,
       defaultSteps: STEPS,
       describe: d.describe,
+      facts: FACTS[d.type],
       href: d.href || ((c) => `/fees-office?case=${encodeURIComponent(c.id)}`),
       actions: ['approve', 'reject'],
       requiredSteps: ['finance'],
@@ -71,6 +75,7 @@ function registerTypes(registry, flowFor) {
       personal: () => true,
       cancellable: (c, user) => Boolean(user) && user.id === c.createdBy && c.status === 'pending',
       hiddenFrom: (c, user, { db }) => x(db).live.hiddenFrom(c, user),
+      ownNotice: d.ownNotice ? (c, user) => user.id === c.subjectUserId : null,
       onDecided: (c, { db }) => x(db)[d.decided](c),
     });
   }

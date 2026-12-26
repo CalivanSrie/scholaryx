@@ -8,18 +8,19 @@ const { refuseWhileRunning } = require('../server/lib/running-server');
 const { supported } = require('../server/lib/feedback');
 const R = require('../server/lib/feedback/rules');
 const AR = require('../server/lib/academics/rules');
+const { sampleStudents } = require('./lib/demo-cast');
 
 const SAMPLES = [
-  { topic: 'teaching', unit: 'faculty', subject: 'Slides are posted too late', text: 'Several courses post the lecture slides after the exam week. Please ask teachers to post them before the class.', age: 3, flow: [] },
-  { topic: 'facilities', unit: 'root', subject: 'More power sockets in the library', text: 'The reading area on the second floor has very few sockets, so many students cannot charge their laptops.', age: 6, flow: ['review'] },
-  { topic: 'services', unit: 'root', subject: 'ขอให้เปิดห้องสมุดวันเสาร์', text: 'ช่วงสอบกลางภาคนักศึกษาอยากอ่านหนังสือที่ห้องสมุดวันเสาร์ ขอให้พิจารณาเปิดบริการเพิ่ม', age: 9, flow: ['reply'] },
-  { topic: 'it', unit: 'root', subject: 'Wi-Fi sign in is needed every day', text: 'The campus Wi-Fi asks us to sign in again every day. A longer session would help.', age: 20, flow: ['reply', 'close_done'] },
-  { topic: 'website', unit: 'root', subject: 'Duplicate of the Wi-Fi request', text: 'Please fix the Wi-Fi sign in.', age: 18, flow: ['close_duplicate'] },
+  { topic: 'teaching', unit: 'faculty', subject: 'อยากให้ลงสไลด์ก่อนเรียน', text: 'บางรายวิชาลงสไลด์หลังสอบ อยากให้อัปโหลดก่อนเรียนอย่างน้อยหนึ่งวัน', age: 3, flow: [] },
+  { topic: 'facilities', unit: 'root', subject: 'ขอปลั๊กไฟเพิ่มในห้องสมุด', text: 'โซนอ่านหนังสือชั้น 2 มีปลั๊กน้อย หลายคนชาร์จโน้ตบุ๊กไม่ได้', age: 6, flow: ['review'] },
+  { topic: 'services', unit: 'root', subject: 'ขอขยายเวลาห้องสมุดวันเสาร์', text: 'วันเสาร์ห้องสมุดปิดห้าโมงเย็น นักศึกษาที่ทำงานพิเศษช่วงบ่ายมาไม่ทัน อยากให้เปิดถึงสองทุ่มในสัปดาห์ก่อนสอบ', age: 9, flow: ['reply'] },
+  { topic: 'it', unit: 'root', subject: 'Wi-Fi ให้เข้าสู่ระบบใหม่ทุกวัน', text: 'ต้องเข้าสู่ระบบ Wi-Fi ใหม่ทุกวัน อยากให้จำการเข้าสู่ระบบได้นานขึ้น', age: 20, flow: ['reply', 'close_done'] },
+  { topic: 'website', unit: 'root', subject: 'เรื่อง Wi-Fi (ส่งซ้ำ)', text: 'ช่วยแก้เรื่องเข้าสู่ระบบ Wi-Fi ด้วย', age: 18, flow: ['close_duplicate'] },
   { topic: 'other', unit: 'campus', subject: 'ที่จอดรถจักรยานยนต์ไม่เพียงพอ', text: 'ช่วงเช้าที่จอดรถจักรยานยนต์หน้าอาคารเรียนเต็มเร็วมาก อยากให้เพิ่มที่จอด', age: 5, flow: ['move'] },
-  { anonymous: true, code: 'DEM0-0000-0000-0001', topic: 'teaching', unit: 'faculty', subject: 'Unclear grading in one course', text: 'The grading rules were changed after the midterm and nobody explained why. Please ask the department to publish the rules at the start of term.', age: 4, flow: [] },
-  { anonymous: true, code: 'DEM0-0000-0000-0002', topic: 'services', unit: 'root', subject: 'Long queue at the registrar counter', text: 'The queue at the registrar counter takes more than an hour in the first week. An online request would be better.', age: 11, flow: ['reply'] },
+  { anonymous: true, code: 'DEM0-0000-0000-0001', topic: 'teaching', unit: 'faculty', subject: 'เกณฑ์ให้คะแนนบางวิชาไม่ชัดเจน', text: 'เกณฑ์คะแนนเปลี่ยนหลังสอบกลางภาคโดยไม่ได้อธิบาย อยากให้แจ้งเกณฑ์ตั้งแต่ต้นภาคเรียน', age: 4, flow: [] },
+  { anonymous: true, code: 'DEM0-0000-0000-0002', topic: 'services', unit: 'root', subject: 'คิวเคาน์เตอร์ทะเบียนยาว', text: 'สัปดาห์แรกของภาคเรียนต้องรอเกินหนึ่งชั่วโมง อยากให้ยื่นคำร้องออนไลน์ได้ครบทุกเรื่อง', age: 11, flow: ['reply'] },
   { anonymous: true, code: 'DEM0-0000-0000-0003', topic: 'facilities', unit: 'root', subject: 'ห้องน้ำชั้น 3 ชำรุด', text: 'ห้องน้ำชั้น 3 อาคารเรียนรวมน้ำไม่ไหลมาหลายวันแล้ว ขอให้ช่วยดูแล', age: 15, flow: ['reply', 'close_done'] },
-  { anonymous: true, code: 'DEM0-0000-0000-0004', topic: 'other', unit: 'root', subject: 'Test message with no question', text: 'This is a test message that does not need an answer.', age: 8, flow: ['close_spam'] },
+  { anonymous: true, code: 'DEM0-0000-0000-0004', topic: 'other', unit: 'root', subject: 'ขอตู้กดน้ำเพิ่มที่ชั้น 3', text: 'อาคารเรียนรวมชั้น 3 ไม่มีตู้กดน้ำ ต้องลงไปชั้นล่างระหว่างคาบ', age: 8, flow: [] },
 ];
 
 async function main() {
@@ -34,7 +35,7 @@ async function main() {
   if (!top) throw new Error('No organisation: start the server once first.');
   const unitOf = (kind) => (kind === 'root' ? top : units.find((u) => u.kind === kind && u.active !== false) || top);
   const another = (id) => units.find((u) => u.id !== id && ['faculty', 'campus'].includes(u.kind) && u.active !== false) || top;
-  const students = (await db.listUsers({ role: 'student', active: true, limit: 4 })).filter((u) => u.id);
+  const students = await sampleStudents(db, 4);
   const staff = (await db.listUsers({ role: 'staff', active: true, limit: 2 })).filter((u) => u.id);
   if (!students.length) throw new Error('No student accounts to send as. Run the sample data script first.');
   const by = staff.length ? staff[0].id : students[0].id;
@@ -58,7 +59,7 @@ async function main() {
       if (flow === 'review') item.status = 'in_review';
       else if (flow === 'reply') {
         item.status = 'answered';
-        item.replies.push({ id: `fbr_${crypto.randomUUID()}`, text: 'Thank you. We have passed this on to the people in charge and will update you.', byId: by, on: dayAt(age), at: isoAt(age) });
+        item.replies.push({ id: `fbr_${crypto.randomUUID()}`, text: 'ขอบคุณสำหรับข้อเสนอแนะ ส่งเรื่องให้หน่วยงานที่รับผิดชอบแล้ว จะแจ้งความคืบหน้าให้ทราบ', byId: by, on: dayAt(age), at: isoAt(age) });
       } else if (flow.startsWith('close_')) {
         item.status = 'closed';
         item.closedReason = flow.slice(6);

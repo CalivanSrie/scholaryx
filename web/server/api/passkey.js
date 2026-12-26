@@ -12,6 +12,7 @@
 const crypto = require('node:crypto');
 const { HttpError, str } = require('../lib/http');
 const { publicUser } = require('../lib/auth');
+const { originsOf } = require('../lib/android-app');
 const { createRateLimiter, windowMinutesOf } = require('../lib/rate-limit');
 const { RateLimited } = require('../lib/rate-limits');
 const { limitKeyOf } = require('../lib/network');
@@ -20,6 +21,7 @@ const { clientIp } = require('../lib/security');
 const { createProof, confirmWith } = require('../lib/proof');
 const wa = require('../lib/webauthn');
 const { decodeCbor } = require('../lib/cbor');
+const { createKeyedLock } = require('../lib/keyed-lock');
 
 const PASSKEY_METHODS = ['listPasskeys', 'findPasskey', 'addPasskey', 'updatePasskeyUse', 'deletePasskey'];
 const MAX_PER_USER = 10;
@@ -76,6 +78,7 @@ function register(route, ctx) {
       passkey: (s.auth || {}).passkey || {},
       server: { ...(config.app.server || {}), allowedOrigins: (s.server || {}).allowedOrigins || [] },
       publicUrl: (s.site || {}).publicUrl || '',
+      appOrigins: originsOf(config.app.androidApp),
     };
   };
   const appName = config.branding.appName || 'Scholaryx';
@@ -88,20 +91,22 @@ function register(route, ctx) {
   const audit = (user, req, entry) => store.audit({ ...entry, by: user.id, byName: user.name, ip: clientIp(req, trustProxy) });
 
   const proof = createProof({ db, auth, mail, audit });
-  const proveItIsYou = proof.prove;
+  const isTrial = (user) => Boolean(demoGuard) && demoGuard.canTryPasskeys(user);
+  const proveItIsYou = async (req, user, body) => (isTrial(user) ? undefined : proof.prove(req, user, body));
 
-  const registering = createPendingStarts({ ttlMs: CHALLENGE_MS });
-  const signingIn = createPendingStarts({ ttlMs: CHALLENGE_MS });
+  const registering = createPendingStarts({ ttlMs: CHALLENGE_MS, db, kind: 'passkey-add' });
+  const signingIn = createPendingStarts({ ttlMs: CHALLENGE_MS, db, kind: 'passkey-sign-in' });
+  const onePerPerson = createKeyedLock();
 
-  function newChallenge(starts, userId, place) {
+  async function newChallenge(starts, userId, place) {
     const challenge = wa.b64url(crypto.randomBytes(32));
-    const wait = starts.add(challenge, { userId }, place);
+    const wait = await starts.add(challenge, { userId }, place);
     if (wait) throw new RateLimited('too_many_attempts', wait);
     return challenge;
   }
 
-  function takeChallenge(starts, challenge) {
-    const entry = starts.take(challenge);
+  async function takeChallenge(starts, challenge) {
+    const entry = await starts.take(challenge);
     if (!entry) throw new HttpError(400, 'passkey_expired');
     return entry;
   }
@@ -114,7 +119,7 @@ function register(route, ctx) {
 
   route('GET', '/api/passkeys', async ({ user }) => {
     requireReady();
-    return { passkeys: (await db.listPasskeys(user.id)).map(publicPasskey), confirmWith: confirmWith(user) };
+    return { passkeys: (await db.listPasskeys(user.id)).map(publicPasskey), confirmWith: isTrial(user) ? 'signin' : confirmWith(user) };
   }, { feature: 'passkey' });
 
   // Body: { password } or { code } (see confirmWith).
@@ -122,11 +127,11 @@ function register(route, ctx) {
     requireReady();
     const { rpId } = wa.siteFor(req, siteSettings());
     const existing = await db.listPasskeys(user.id);
-    if (existing.length >= MAX_PER_USER) throw new HttpError(409, 'too_many_passkeys');
+    if (existing.length >= MAX_PER_USER && !isTrial(user)) throw new HttpError(409, 'too_many_passkeys');
     await proveItIsYou(req, user, body);
     return {
       publicKey: {
-        challenge: newChallenge(registering, user.id, { slot: user.id, max: REGISTER_STARTS_PER_USER, replaceOldest: true }),
+        challenge: await newChallenge(registering, user.id, { slot: user.id, max: REGISTER_STARTS_PER_USER, replaceOldest: true }),
         rp: { name: appName, id: rpId },
         user: { id: wa.b64url(Buffer.from(user.id, 'utf8')), name: user.email || user.studentId, displayName: user.name },
         pubKeyCredParams: wa.ALGORITHMS.map((alg) => ({ type: 'public-key', alg })),
@@ -144,7 +149,7 @@ function register(route, ctx) {
     const { rpId, origins } = wa.siteFor(req, siteSettings());
     const clientDataBuf = wa.fromB64url(body.clientDataJSON);
     const clientData = wa.readClientData(clientDataBuf, { type: 'webauthn.create', origins });
-    const entry = takeChallenge(registering, clientData.challenge);
+    const entry = await takeChallenge(registering, clientData.challenge);
     if (entry.userId !== user.id) throw new HttpError(400, 'passkey_expired');
 
     const attestation = decodeCbor(wa.fromB64url(body.attestationObject)).value;
@@ -157,7 +162,6 @@ function register(route, ctx) {
     const { alg, jwk } = wa.coseToJwk(authData.cose);
     const id = wa.b64url(authData.credentialId);
     if (body.id && body.id !== id) throw new HttpError(400, 'bad_passkey_data');
-    if ((await db.listPasskeys(user.id)).length >= MAX_PER_USER) throw new HttpError(409, 'too_many_passkeys');
 
     const record = {
       id,
@@ -172,13 +176,21 @@ function register(route, ctx) {
       lastUsedAt: null,
     };
     try {
-      await db.addPasskey(record);
+      await onePerPerson(user.id, async () => {
+        const kept = await db.listPasskeys(user.id);
+        if (kept.length >= MAX_PER_USER) {
+          if (!isTrial(user)) throw new HttpError(409, 'too_many_passkeys');
+          const oldest = kept.toSorted((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))[0];
+          await db.deletePasskey(user.id, oldest.id);
+        }
+        await db.addPasskey(record);
+      });
     } catch (err) {
       if (err.code === 'SCX_CONFLICT') throw new HttpError(409, 'passkey_exists');
       throw err;
     }
     audit(user, req, { action: 'passkey_added', name: `${user.studentId}: ${record.label}` });
-    if (mail && typeof mail.passkeyAdded === 'function') mail.passkeyAdded(user, record);
+    if (mail && typeof mail.passkeyAdded === 'function' && !isTrial(user)) mail.passkeyAdded(user, record);
     res.statusCode = 201;
     return { passkey: publicPasskey(record) };
   }, { feature: 'passkey' });
@@ -201,7 +213,7 @@ function register(route, ctx) {
     if (failures.isBlocked(ip)) throw new HttpError(429, 'too_many_attempts');
     return {
       publicKey: {
-        challenge: newChallenge(signingIn, null, addressSlot(ip, network)),
+        challenge: await newChallenge(signingIn, null, addressSlot(ip, network)),
         rpId,
         timeout: 120000,
         userVerification: 'required',
@@ -219,7 +231,7 @@ function register(route, ctx) {
       const { rpId, origins } = wa.siteFor(req, siteSettings());
       const clientDataBuf = wa.fromB64url(body.clientDataJSON);
       const clientData = wa.readClientData(clientDataBuf, { type: 'webauthn.get', origins });
-      takeChallenge(signingIn, clientData.challenge);
+      await takeChallenge(signingIn, clientData.challenge);
 
       const credential = await db.findPasskey(str(body.id, 1400));
       if (!credential) throw new HttpError(401, 'passkey_unknown');
@@ -246,7 +258,7 @@ function register(route, ctx) {
       if (user.active === false) throw new HttpError(403, 'account_disabled');
       const sampleLimit = demoGuard && ctx.siteHost ? ctx.siteHost.demoSignInLimit : null;
       const sampleWait = sampleLimit ? sampleLimit.take(limitKeyOf(ip)) : 0;
-      if (sampleWait) throw new RateLimited('too_many_attempts', sampleWait);
+      if (sampleWait) throw new RateLimited('sample_busy', sampleWait);
       await db.updatePasskeyUse(credential.id, authData.signCount);
       await auth.startSession(res, user, req);
       note(req, user, { ok: true });
@@ -254,7 +266,7 @@ function register(route, ctx) {
     } catch (err) {
       if (err instanceof HttpError && err.status !== 501) {
         if (!(err instanceof RateLimited)) failures.hit(ip);
-        note(req, owner, { ok: false, reason: String(err.message || 'failed') });
+        note(req, owner, { ok: false, reason: err.message === 'sample_busy' ? 'too_many_attempts' : String(err.message || 'failed') });
       }
       throw err;
     }

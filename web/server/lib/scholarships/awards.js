@@ -6,6 +6,9 @@ const feeCredits = require('../fee-credits');
 const { createLive } = require('../exams/live');
 const { addDays } = require('../exams/common');
 
+const PAY_PAGE = 200;
+const PAY_RUN = 2000;
+
 module.exports = function awards(svc) {
   const { db, access } = svc;
   const live = createLive({ db, access });
@@ -30,6 +33,8 @@ module.exports = function awards(svc) {
       || (s.status === 'waiting' && Boolean(s.onlyIf) && !(c.context && Array.isArray(c.context[s.onlyIf]) && c.context[s.onlyIf].length));
     return done && (c.steps || []).every((s) => s.stepId === step.stepId || passed(s));
   };
+  const creditable = (x) => x.kind === 'tuition' && Boolean(x.termId) && svc.featureOn('fees') && x.currency === svc.currency();
+  const creditDue = (w) => w.status === 'active' && w.payout === 'outside' && Boolean(w.creditKey);
   const committeeScores = (a, call) => a.reviews.filter((r) => call.committeeIds.includes(r.by)).length;
 
   svc.guard = async (c, { action, step, user, onBehalfOf = null }) => {
@@ -51,12 +56,12 @@ module.exports = function awards(svc) {
         made = await db.createScholarshipAward({
           award: {
             id, callId: call.id, applicationId: a.id, studentId: a.studentId, amountSatang: call.amountSatang, currency: call.currency, termId: call.termId, kind: call.kind,
-            payout: 'outside', creditKey: null, creditStatus: null, by: user && R.USER_ID.test(String(user.id)) ? user.id : 'system', at: svc.nowIso(),
+            payout: 'outside', creditKey: creditable(call) ? `sch|${id}` : null, creditStatus: null, by: user && R.USER_ID.test(String(user.id)) ? user.id : 'system', at: svc.nowIso(),
           },
           max: call.awards,
         });
       } catch (err) {
-        if (svc.conflict(err) && err.field === 'awards_full') throw svc.fail(409, 'awards_full');
+        if (svc.conflict(err) && ['awards_full', 'call_cancelled'].includes(err.field)) throw svc.fail(409, err.field);
         if (svc.conflict(err)) throw svc.fail(409, 'application_changed');
         throw err;
       }
@@ -137,7 +142,7 @@ module.exports = function awards(svc) {
   };
 
   const payOut = async (award, by) => {
-    if (award.status !== 'active' || award.payout === 'fee_credit' || award.kind !== 'tuition' || !award.termId || !svc.featureOn('fees') || award.currency !== svc.currency()) return award;
+    if (award.status !== 'active' || award.payout === 'fee_credit' || !creditable(award)) return award;
     const key = `sch|${award.id}`;
     const r = await feeCredits.grantCredit(svc.creditCtx(), {
       idemKey: key, studentId: award.studentId, termId: award.termId, amountSatang: award.amountSatang, source: 'scholarship', sourceRef: award.id, by,
@@ -155,7 +160,47 @@ module.exports = function awards(svc) {
     }
   };
 
-  const creditStuck = (award) => Boolean(award.creditKey) && award.creditStatus !== 'withdrawn' && !svc.featureOn('fees');
+  const markDue = async (award) => {
+    let cur = award;
+    for (let i = 0; i < 4; i += 1) {
+      if (!cur || cur.status !== 'active' || cur.payout !== 'outside' || cur.creditKey || !creditable(cur)) return cur;
+      try {
+        return await db.saveScholarshipAward({ id: cur.id, creditKey: `sch|${cur.id}` }, { expectedVersion: cur.version });
+      } catch (err) {
+        if (!svc.conflict(err)) throw err;
+        cur = await db.getScholarshipAward(award.id);
+      }
+    }
+    throw svc.fail(409, 'award_changed');
+  };
+
+  svc.payAnnounced = async ({ callId = null, budget = PAY_RUN } = {}) => {
+    if (!svc.featureOn('fees')) return { paid: 0 };
+    let paid = 0;
+    let skipped = 0;
+    for (let seen = 0; seen < budget;) {
+      const list = await db.listScholarshipAwards({ ...(callId ? { callId } : {}), status: 'active', payout: 'outside', creditOpen: true, limit: PAY_PAGE, offset: skipped });
+      const calls = await svc.callsOf(list.map((w) => w.callId));
+      for (const w of list) {
+        let done = null;
+        if (svc.announced(calls.get(w.callId))) {
+          try {
+            const now = await db.getScholarshipAward(w.id);
+            done = now ? await payOut(now, now.by || 'system') : null;
+          } catch (err) {
+            svc.log.warn(`[scholarships] could not deduct the award ${w.id} from the fees yet: ${err.code || err.message}`);
+          }
+        }
+        if (done && done.payout === 'fee_credit') paid += 1;
+        else if (!done || creditDue(done)) skipped += 1;
+      }
+      seen += list.length;
+      if (list.length < PAY_PAGE) break;
+    }
+    return { paid };
+  };
+
+  const creditStuck = (award) => award.payout === 'fee_credit' && Boolean(award.creditKey) && award.creditStatus !== 'withdrawn' && !svc.featureOn('fees');
 
   const endAward = async (award, status, reason, by) => {
     if (creditStuck(award)) throw svc.fail(409, 'check_unavailable');
@@ -186,7 +231,7 @@ module.exports = function awards(svc) {
       const next = now ? make(now) : null;
       if (!next) return now;
       try {
-        return await db.saveScholarshipApplication(next, { expectedVersion: now.version });
+        return await db.saveScholarshipApplication({ ...next, reviews: undefined }, { expectedVersion: now.version });
       } catch (err) {
         if (!svc.conflict(err)) throw err;
       }
@@ -205,17 +250,19 @@ module.exports = function awards(svc) {
     const when = svc.nowIso();
     if (c.status === 'approved') {
       let award = await awardOfApp(a.id);
-      if (!award && a.status === 'submitted') {
+      if (!award && a.status === 'submitted' && call.status !== 'cancelled') {
+        const id = `saw_${crypto.randomUUID()}`;
         award = await db.createScholarshipAward({
           award: {
-            id: `saw_${crypto.randomUUID()}`, callId: call.id, applicationId: a.id, studentId: a.studentId, amountSatang: call.amountSatang, currency: call.currency, termId: call.termId,
-            kind: call.kind, payout: 'outside', creditKey: null, creditStatus: null, by: lastBy(c, 'finance'), at: when,
+            id, callId: call.id, applicationId: a.id, studentId: a.studentId, amountSatang: call.amountSatang, currency: call.currency, termId: call.termId,
+            kind: call.kind, payout: 'outside', creditKey: creditable(call) ? `sch|${id}` : null, creditStatus: null, by: lastBy(c, 'finance'), at: when,
           },
           max: call.awards,
         });
         if (!award.existing) svc.audit({ action: 'scholarship_awarded', name: `${award.id} ${call.code}` });
       }
-      if (award) await payOut(award, lastBy(c, 'finance'));
+      const due = award ? await markDue(award) : null;
+      if (due && creditDue(due) && svc.announced(await db.getScholarshipCall(call.id))) await payOut(due, lastBy(c, 'finance'));
       return;
     }
     const next = c.status === 'rejected' ? 'not_awarded' : c.status === 'returned' ? 'returned' : c.status === 'cancelled' ? 'withdrawn' : null;
@@ -231,10 +278,12 @@ module.exports = function awards(svc) {
       ? { ...now, status: next, awardId: null, decidedAt: when } : null));
   };
 
+  svc.shownPayout = (w) => (creditDue(w) ? { payout: 'fee_credit', creditStatus: 'due' } : { payout: w.payout, creditStatus: w.creditStatus });
+
   const pubAward = (w, call, names) => ({
     id: w.id, callId: w.callId, call: call ? { code: call.code, name: call.name } : null, applicationId: w.applicationId,
     student: names ? { userId: w.studentId, studentId: (names.get(w.studentId) || {}).studentId || '', name: (names.get(w.studentId) || {}).name || '' } : undefined,
-    amountSatang: w.amountSatang, currency: w.currency, termId: w.termId, kind: w.kind, payout: w.payout, creditStatus: w.creditStatus, status: w.status, reason: w.reason,
+    amountSatang: w.amountSatang, currency: w.currency, termId: w.termId, kind: w.kind, ...svc.shownPayout(w), status: w.status, reason: w.reason,
     at: w.at, endedAt: w.endedAt, version: w.version,
   });
 

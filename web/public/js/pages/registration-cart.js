@@ -1,4 +1,4 @@
-import { h, icon, debounce } from '../core/dom.js';
+import { h, icon, debounce, redraw } from '../core/dom.js';
 import { t, pick, hasText } from '../core/i18n.js';
 import { api } from '../core/api.js';
 import { errorText } from '../core/errors.js';
@@ -12,6 +12,10 @@ export const checkText = (code) => {
   return hasText(`registration.check.${base}`) ? t(`registration.check.${base}`) : base;
 };
 
+const REVIEWED = new Set(['over_credit_limit', 'under_credit_minimum', 'probation_limit', 'missing_prerequisite', 'time_clash', 'exam_clash']);
+const names = (list) => list.map((n) => pick(n)).filter(Boolean).join(' · ');
+
+const creditsPart = (x) => (Number(x.credits) > 0 ? `${t('registration.col.credits')} ${x.credits}` : '');
 export const statusChip = (status) => h('span', { class: `status-tag rg-chip rg-chip--${status}` }, t(`registration.status.${status}`));
 
 export const actionText = (action) => t(`registration.action.${action}`);
@@ -24,14 +28,14 @@ function windowLine(name, w) {
 }
 
 export function setUpRegister({ state, reload }) {
-  let checks = [];
-
   async function saveCart(items) {
     const cart = state.data.cart;
     try {
       const out = await api('/registration/me/cart', { method: 'PUT', body: { termId: state.termId, version: cart ? cart.version : 0, items: items.map((x) => ({ action: x.action, sectionId: x.sectionId })) } });
+      const more = items.length > cartItems().length;
       state.data.cart = out.cart;
-      checks = out.checks;
+      state.data.checks = out.checks;
+      toast(t(more ? 'registration.cart.added' : 'registration.cart.removed'));
     } catch (err) {
       toast(errorText(err), { tone: 'error' });
       await reload();
@@ -56,7 +60,10 @@ export function setUpRegister({ state, reload }) {
     await reload();
   }
 
+  let kept = null;
+
   function searchBox() {
+    if (kept && kept.termId === state.termId) return kept.el;
     const results = h('ul', { class: 'rg-list', 'aria-live': 'polite' });
     const input = h('input', { type: 'search', class: 'field__input', id: 'rg-search', maxlength: '40', autocomplete: 'off', placeholder: t('registration.search.placeholder') });
     const run = debounce(async () => {
@@ -73,25 +80,28 @@ export function setUpRegister({ state, reload }) {
       }
     }, 300);
     input.addEventListener('input', run);
-    return h('section', { class: 'rg-card' },
+    const el = h('section', { class: 'rg-card' },
       h('h2', { class: 'section-title' }, t('registration.search.title')),
       h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'rg-search' }, t('registration.search.label')), input),
       results);
+    kept = { termId: state.termId, el };
+    return el;
   }
 
   function sectionRow(s) {
     const full = s.seats !== null && s.taken >= s.seats;
     const seats = s.seats === null ? t('registration.seats.open') : t('registration.seats.count', { taken: s.taken, seats: s.seats });
+    const named = (label) => `${label} ${s.courseCode} ${t('registration.col.section')} ${s.section}`;
     const buttons = full
-      ? [h('button', { type: 'button', class: 'btn btn--soft btn--sm', onclick: () => waitlist(s.sectionId, true) }, t('registration.waitlist.join'))]
+      ? [h('button', { type: 'button', class: 'btn btn--soft btn--sm', 'aria-label': named(t('registration.waitlist.join')), onclick: () => waitlist(s.sectionId, true) }, t('registration.waitlist.join'))]
       : [
-        h('button', { type: 'button', class: 'btn btn--primary btn--sm', onclick: () => addItem('add', s.sectionId) }, icon('check'), h('span', {}, t('registration.action.add'))),
-        h('button', { type: 'button', class: 'btn btn--outline btn--sm', onclick: () => addItem('audit', s.sectionId) }, t('registration.action.audit')),
+        h('button', { type: 'button', class: 'btn btn--primary btn--sm', 'aria-label': named(t('registration.action.add')), onclick: () => addItem('add', s.sectionId) }, icon('check'), h('span', {}, t('registration.action.add'))),
+        h('button', { type: 'button', class: 'btn btn--outline btn--sm', 'aria-label': named(t('registration.action.audit')), onclick: () => addItem('audit', s.sectionId) }, t('registration.action.audit')),
       ];
     return h('li', { class: 'rg-row' },
       h('div', { class: 'rg-row__main' },
         h('strong', {}, `${s.courseCode} · ${pick(s.name)}`),
-        h('span', { class: 'rg-row__meta' }, `${t('registration.col.section')} ${s.section} · ${t('registration.col.credits')} ${s.credits} · ${seats}${s.waitlisted ? ` · ${t('registration.seats.waiting', { n: s.waitlisted })}` : ''}`),
+        h('span', { class: 'rg-row__meta' }, [`${t('registration.col.section')} ${s.section}`, creditsPart(s), seats, s.waitlisted ? t('registration.seats.waiting', { n: s.waitlisted }) : ''].filter(Boolean).join(' · ')),
         s.schedule.length ? h('span', { class: 'rg-row__meta' }, scheduleText(s.schedule)) : null,
         s.teachers.length ? h('span', { class: 'rg-row__meta' }, s.teachers.join(', ')) : null),
       h('div', { class: 'rg-row__actions' }, buttons));
@@ -99,24 +109,24 @@ export function setUpRegister({ state, reload }) {
 
   function cartBox() {
     const items = cartItems();
+    const checks = state.data.checks || [];
     const list = items.map((x) => {
       const mine = checks.filter((c) => c.itemId === x.itemId);
       return h('li', { class: 'rg-row' },
         h('div', { class: 'rg-row__main' },
           h('strong', {}, `${actionText(x.action)} · ${x.courseCode || x.sectionId}`),
-          h('span', { class: 'rg-row__meta' }, `${t('registration.col.credits')} ${x.credits}`),
+          creditsPart(x) ? h('span', { class: 'rg-row__meta' }, creditsPart(x)) : null,
           mine.length ? h('ul', { class: 'rg-checks' }, mine.map((c) => h('li', {}, icon('alert', 'icon--sm'), h('span', {}, checkText(c.code))))) : null),
-        h('div', { class: 'rg-row__actions' }, h('button', { type: 'button', class: 'btn btn--outline btn--sm', onclick: () => saveCart(items.filter((y) => y !== x)) }, icon('x'), h('span', {}, t('registration.cart.remove')))));
+        h('div', { class: 'rg-row__actions' }, h('button', { type: 'button', class: 'btn btn--outline btn--sm', 'data-focus': `remove:${x.sectionId}`, 'aria-label': `${t('registration.cart.remove')} ${actionText(x.action)} ${x.courseCode || x.sectionId}`, onclick: () => saveCart(items.filter((y) => y !== x)) }, icon('x'), h('span', {}, t('registration.cart.remove')))));
     });
     const general = checks.filter((c) => !c.itemId);
-    const submit = h('button', { type: 'button', class: 'btn btn--primary', disabled: !items.length }, icon('send'), h('span', {}, t('registration.cart.submit')));
+    const submit = h('button', { type: 'button', class: 'btn btn--primary' }, icon('send'), h('span', {}, t('registration.cart.submit')));
     submit.addEventListener('click', async () => {
       const cart = state.data.cart;
       submit.setAttribute('aria-busy', 'true');
       try {
         const out = await api('/registration/me/cart/submit', { method: 'POST', body: { termId: state.termId, version: cart.version, digest: cart.digest } });
         toast(out.full.length ? t('registration.cart.sentFull', { n: out.full.length }) : t('registration.cart.sent'));
-        checks = [];
       } catch (err) {
         toast(errorText(err), { tone: 'error' });
       } finally {
@@ -125,11 +135,12 @@ export function setUpRegister({ state, reload }) {
       await reload();
     });
     return h('section', { class: 'rg-card' },
-      h('h2', { class: 'section-title' }, t('registration.cart.title')),
+      h('h2', { class: 'section-title', id: 'rg-cart-title', tabindex: '-1' }, t('registration.cart.title')),
       items.length ? h('ul', { class: 'rg-list' }, list) : h('p', { class: 'rg-note' }, t('registration.cart.empty')),
       general.length ? h('ul', { class: 'rg-checks' }, general.map((c) => h('li', {}, icon('alert', 'icon--sm'), h('span', {}, checkText(c.code))))) : null,
-      h('p', { class: 'rg-note' }, t('registration.cart.hint')),
-      h('div', { class: 'rg-actions' }, submit));
+      items.length && (state.data.reviewers || []).length && checks.some((c) => REVIEWED.has(String(c.code).split(':')[0])) ? h('p', { class: 'rg-note' }, t('registration.cart.reviewedBy', { who: names(state.data.reviewers) })) : null,
+      items.length ? h('p', { class: 'rg-note' }, t('registration.cart.hint')) : null,
+      items.length ? h('div', { class: 'rg-actions' }, submit) : null);
   }
 
   function enrolledBox() {
@@ -142,10 +153,10 @@ export function setUpRegister({ state, reload }) {
           h('strong', {}, `${r.courseCode} · ${pick(r.courseName)}`),
           h('span', { class: 'rg-row__meta' }, `${t(`registration.enrolment.${r.status}`)}${r.waitlistPosition ? ` · ${t('registration.waitlist.position', { n: r.waitlistPosition })}` : ''}`)),
         h('div', { class: 'rg-row__actions' }, r.status === 'waitlisted'
-          ? [h('button', { type: 'button', class: 'btn btn--outline btn--sm', onclick: () => waitlist(r.sectionId, false) }, t('registration.waitlist.leave'))]
+          ? [h('button', { type: 'button', class: 'btn btn--outline btn--sm', 'data-focus': `leave:${r.sectionId}`, 'aria-label': `${t('registration.waitlist.leave')} ${r.courseCode}`, onclick: () => waitlist(r.sectionId, false) }, t('registration.waitlist.leave'))]
           : [
-            h('button', { type: 'button', class: 'btn btn--outline btn--sm', onclick: () => addItem('drop', r.sectionId) }, t('registration.action.drop')),
-            h('button', { type: 'button', class: 'btn btn--outline btn--sm', onclick: () => addItem('withdraw', r.sectionId) }, t('registration.action.withdraw')),
+            h('button', { type: 'button', class: 'btn btn--outline btn--sm', 'data-focus': `drop:${r.sectionId}`, 'aria-label': `${t('registration.action.drop')} ${r.courseCode}`, onclick: () => addItem('drop', r.sectionId) }, t('registration.action.drop')),
+            h('button', { type: 'button', class: 'btn btn--outline btn--sm', 'data-focus': `withdraw:${r.sectionId}`, 'aria-label': `${t('registration.action.withdraw')} ${r.courseCode}`, onclick: () => addItem('withdraw', r.sectionId) }, t('registration.action.withdraw')),
           ])))));
   }
 
@@ -159,6 +170,12 @@ export function setUpRegister({ state, reload }) {
     await reload();
   }
 
+  async function revise(id) {
+    await act(`/registration/requests/${encodeURIComponent(id)}/revise`, t('registration.requests.revised'));
+    const title = currentBox.querySelector('#rg-cart-title');
+    if (title) title.focus();
+  }
+
   function requestsBox() {
     const list = state.data.requests;
     if (!list.length) return null;
@@ -170,12 +187,14 @@ export function setUpRegister({ state, reload }) {
         const buttons = [];
         if (offer) buttons.push(h('button', { type: 'button', class: 'btn btn--primary btn--sm', onclick: () => act(`/registration/requests/${encodeURIComponent(r.id)}/confirm`, t('registration.requests.confirmed')) }, t('registration.requests.confirm')));
         if (r.status === 'pending') buttons.push(h('button', { type: 'button', class: 'btn btn--outline btn--sm', onclick: () => act(`/registration/requests/${encodeURIComponent(r.id)}/withdraw`, t('registration.requests.withdrawn')) }, t('registration.requests.withdraw')));
+        if (r.status === 'returned' && r.source !== 'import') buttons.push(h('button', { type: 'button', class: 'btn btn--primary btn--sm', 'data-focus': `revise:${r.id}`, onclick: () => revise(r.id) }, t('registration.requests.revise')));
         return h('li', { class: `rg-row${focus && focus === r.caseId ? ' rg-row--focus' : ''}` },
           h('div', { class: 'rg-row__main' },
             h('span', {}, statusChip(r.status), ' ', formatDateTime(r.createdAt)),
             offer && r.expiresAt ? h('span', { class: 'rg-row__meta' }, t('registration.requests.offerUntil', { at: formatDateTime(r.expiresAt) })) : null,
+            r.note ? h('span', { class: 'rg-row__meta' }, `${t('registration.requests.reason')}: ${r.note}`) : null,
             h('ul', { class: 'rg-items' }, r.items.map((x) => h('li', {}, `${actionText(x.action)} ${x.courseCode}${x.result && x.result !== 'pending' ? ` · ${t(`registration.result.${x.result}`)}` : ''}${x.code ? ` (${checkText(x.code)})` : ''}`))),
-            r.exceptions.length ? h('span', { class: 'rg-row__meta' }, `${t('registration.requests.exceptions')}: ${r.exceptions.map(checkText).join(', ')}`) : null),
+            r.exceptions.length ? h('span', { class: 'rg-row__meta' }, `${r.reviewers ? t('registration.requests.exceptionsBy', { who: names(r.reviewers) }) : t('registration.requests.exceptions')}: ${r.exceptions.map(checkText).join(', ')}`) : null),
           h('div', { class: 'rg-row__actions' }, buttons));
       })));
   }
@@ -190,18 +209,20 @@ export function setUpRegister({ state, reload }) {
   function render(box) {
     currentBox = box;
     const w = state.data.windows;
-    box.replaceChildren(...[
+    const parts = [
       h('ul', { class: 'rg-windows' }, windowLine('add', w.add), windowLine('drop', w.drop), windowLine('withdraw', w.withdraw)),
       blocksBox(),
       requestsBox(),
       cartBox(),
       searchBox(),
       enrolledBox(),
-    ].filter(Boolean));
+    ].filter(Boolean);
+    const held = document.activeElement;
+    redraw(box, () => box.replaceChildren(...parts), '#rg-cart-title');
+    if (held && kept && kept.el.contains(held)) held.focus({ preventScroll: true });
   }
 
   return async (box) => {
-    checks = [];
     render(box);
   };
 }

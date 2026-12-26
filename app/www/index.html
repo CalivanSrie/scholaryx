@@ -5,14 +5,42 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Scholaryx</title>
   <link rel="stylesheet" href="offline.css">
+  <link rel="stylesheet" href="welcome.css">
 </head>
 <body>
-  <!-- Shown only if capacitor.config.json has no server.url. Normally the app opens the web pages directly. -->
-  <main class="box">
+  <main class="box" id="unset">
     <img src="logo.svg" alt="" width="96" height="96">
     <h1>Scholaryx</h1>
     <p>This app has not been pointed at your institution's Scholaryx server yet.</p>
     <p lang="th">ยังไม่ได้ตั้งค่าที่อยู่ของระบบ กรุณาติดต่อผู้ดูแลระบบของสถาบัน</p>
   </main>
+  <main class="welcome" id="welcome" hidden>
+    <div class="welcome__lang" id="lang" role="group" aria-label="Language · ภาษา">
+      <button type="button" data-lang="en" lang="en" aria-label="EN English">EN</button>
+      <button type="button" data-lang="th" lang="th" aria-label="TH ไทย">TH</button>
+    </div>
+    <header class="welcome__head">
+      <img src="logo.svg" alt="" width="88" height="88">
+      <h1>Scholaryx</h1>
+      <p data-text="intro"></p>
+    </header>
+    <ul class="welcome__points">
+      <li data-text="point1"></li>
+      <li data-text="point2"></li>
+      <li data-text="point3"></li>
+    </ul>
+    <form class="welcome__form" id="server-form" novalidate>
+      <label for="address" data-text="label"></label>
+      <input id="address" name="address" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="docs.university.ac.th" aria-describedby="hint problem">
+      <p class="welcome__hint" id="hint" data-text="hint"></p>
+      <p class="welcome__problem" id="problem" role="alert" hidden></p>
+      <button class="btn" type="submit" id="connect" data-text="connect"></button>
+    </form>
+    <div class="welcome__demo" id="demo-box" hidden>
+      <p data-text="demoHint"></p>
+      <button class="btn btn--quiet" type="button" id="demo" data-text="demo"></button>
+    </div>
+  </main>
+  <script src="welcome.js"></script>
 </body>
 </html>

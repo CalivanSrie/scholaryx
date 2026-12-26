@@ -4,6 +4,7 @@ import { t, pick } from '../core/i18n.js';
 import { skeletons, emptyState, errorState } from '../components/states.js';
 import { distributionBars } from './grade-staff-chart.js';
 import { gradeError, filterBar, queryOf, field, notice, fixed } from './grade-staff-common.js';
+import { cardTable } from '../components/table-cards.js';
 
 const SHOWN = 30;
 const USUAL = ['A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'F', 'S', 'U', 'I', 'W', 'AU'];
@@ -11,6 +12,8 @@ const USUAL = ['A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'F', 'S', 'U', 'I', 'W', 'A
 const orderOf = (counts) => [...USUAL.filter((l) => l in counts), ...Object.keys(counts).filter((l) => !USUAL.includes(l)).sort()];
 
 const entriesOf = (counts) => Object.fromEntries(Object.entries(counts || {}).map(([k, v]) => [k, Number(v) || 0]));
+
+const termLabel = (x) => (pick(x.name) ? `${pick(x.name)} (${x.id})` : x.id);
 
 export function setUpReports(root, { scope }) {
   const code = h('input', { class: 'field__input', id: 'go-rep-code', maxlength: 20, autocomplete: 'off' });
@@ -31,12 +34,14 @@ export function setUpReports(root, { scope }) {
   function draw(data) {
     const all = entriesOf(data.overall && data.overall.counts ? data.overall.counts : data.overall);
     const overall = data.overall || {};
+    const term = data.termId ? termLabel({ id: data.termId, name: data.termName }) : '';
     if (!data.sections.length) {
-      out.replaceChildren(h('ul', { class: 'staff-list' }, emptyState(t('gradestaff.reports.empty'))));
+      out.replaceChildren(h('ul', { class: 'staff-list' }, emptyState(term ? t('gradestaff.reports.emptyTerm', { term }) : t('gradestaff.reports.empty'))), otherTerms(data.otherTerms || []));
       return;
     }
     const list = h('ul', { class: 'go-report__list' }, data.sections.slice(0, shown).map(drawSection));
     const parts = [
+      term ? h('p', { class: 'job__who' }, t('gradestaff.reports.term', { term })) : null,
       h('section', { class: 'ge-distribution' },
         h('h3', { class: 'case-decide__title' }, t('gradestaff.reports.overall')),
         distributionBars(all, orderOf(all), t('gradestaff.reports.overall')),
@@ -51,7 +56,19 @@ export function setUpReports(root, { scope }) {
       });
       parts.push(h('div', { class: 'inbox-more' }, more));
     }
-    out.replaceChildren(...parts);
+    out.replaceChildren(...parts.filter(Boolean));
+  }
+
+  function otherTerms(list) {
+    if (!list.length) return '';
+    return h('div', { class: 'job__actions' }, h('span', { class: 'job__who' }, t('gradestaff.reports.otherTerms')), list.map((x) => {
+      const go = h('button', { type: 'button', class: 'btn btn--soft btn--sm' }, termLabel(x));
+      go.addEventListener('click', () => {
+        filters.setTerm(x.id);
+        load();
+      });
+      return go;
+    }));
   }
 
   async function load() {
@@ -74,7 +91,7 @@ function termBlock(term, decimals) {
     h('td', { colspan: 2 }, t('gradestaff.student.summary', { register: s.register, earn: s.earn, ca: s.ca, gp: fixed(s.gp, decimals), gpa: fixed(s.gpa, decimals) })));
   return h('section', { class: 'go-term' },
     h('h3', { class: 'case-decide__title' }, pick(term.name) || term.termId),
-    h('div', { class: 'table-scroll gs-scroll' }, h('table', { class: 'data-table data-table--compact gs-table' },
+    h('div', { class: 'table-scroll gs-scroll' }, cardTable(h('table', { class: 'data-table data-table--compact gs-table' },
       h('thead', {}, h('tr', {},
         h('th', { scope: 'col' }, t('gradestaff.student.course')),
         h('th', { scope: 'col' }, t('gradestaff.student.name')),
@@ -87,7 +104,7 @@ function termBlock(term, decimals) {
           h('td', { class: 'gs-cell-num' }, String(r.credits)),
           h('td', { class: 'gs-letter' }, r.letter || '—', r.status === 'incomplete' ? h('small', {}, ` ${t('gradestaff.student.incomplete')}`) : null))),
         sum(t('gradestaff.student.thisTerm'), term.term),
-        sum(t('gradestaff.student.cumulative'), term.cumulative)))));
+        sum(t('gradestaff.student.cumulative'), term.cumulative))))));
 }
 
 export function setUpStudent(root, { first }) {

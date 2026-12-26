@@ -98,18 +98,22 @@ module.exports = function scholarshipsJson({ data, persist, copy, ConflictError 
   };
   const bySubmitted = (a, b) => desc(a.submittedAt || '', b.submittedAt || '') || desc(a.createdAt, b.createdAt) || desc(a.id, b.id);
 
-  const awardMatches = ({ callId, callIds, studentId, unitIds, status, ids, applicationId, creditOpen, excludeStudentId } = {}) => {
+  const awardMatches = ({ callId, callIds, studentId, unitIds, status, ids, applicationId, creditOpen, payout, excludeStudentId } = {}) => {
     const units = Array.isArray(unitIds) ? new Set(unitIds) : null;
     const callSet = Array.isArray(callIds) ? new Set(callIds) : null;
     const statuses = asList(status);
     const only = Array.isArray(ids) ? new Set(ids) : null;
     return (a) => (!callId || a.callId === callId) && (!callSet || callSet.has(a.callId)) && (!studentId || a.studentId === studentId)
       && (!units || (calls.has(a.callId) && units.has(calls.get(a.callId).unitId))) && (!statuses || statuses.includes(a.status)) && (!only || only.has(a.id))
-      && (!applicationId || a.applicationId === applicationId) && (!creditOpen || (Boolean(a.creditKey) && a.creditStatus !== 'withdrawn')) && (!excludeStudentId || a.studentId !== excludeStudentId);
+      && (!applicationId || a.applicationId === applicationId) && (!payout || a.payout === payout) && (!creditOpen || (Boolean(a.creditKey) && a.creditStatus !== 'withdrawn')) && (!excludeStudentId || a.studentId !== excludeStudentId);
   };
   const byAwarded = (a, b) => desc(a.at, b.at) || desc(a.id, b.id);
 
   const takenBy = (row) => data.scholarshipApplications.some((x) => x.id !== row.id && x.callId === row.callId && x.studentId === row.studentId && x.status !== 'withdrawn' && row.status !== 'withdrawn');
+  const mustBeOpen = (callId, today) => {
+    const c = calls.get(callId);
+    if (!c || c.status !== 'open' || c.opensOn > today || c.closesOn < today) throw new ConflictError('call_closed');
+  };
 
   return {
     async getScholarshipCall(id) {
@@ -129,6 +133,7 @@ module.exports = function scholarshipsJson({ data, persist, copy, ConflictError 
       const cur = c.id ? calls.get(c.id) || null : null;
       if ((cur ? cur.version : 0) !== (Number(expectedVersion) || 0)) throw new ConflictError('version');
       const row = callRow(c, cur);
+      if (cur && row.status === 'cancelled' && data.scholarshipAwards.some((x) => x.callId === row.id && x.status === 'active')) throw new ConflictError('has_awards');
       if (data.scholarshipCalls.some((x) => x.id !== row.id && low(x.code) === low(row.code))) throw new ConflictError('code');
       if (row.idemKey && data.scholarshipCalls.some((x) => x.id !== row.id && x.idemKey === row.idemKey)) throw new ConflictError('idem');
       if (cur) data.scholarshipCalls[data.scholarshipCalls.indexOf(cur)] = row;
@@ -159,9 +164,10 @@ module.exports = function scholarshipsJson({ data, persist, copy, ConflictError 
       return data.scholarshipApplications.filter(appMatches(filter)).length;
     },
 
-    async saveScholarshipApplication(a, { expectedVersion = 0 } = {}) {
+    async saveScholarshipApplication(a, { expectedVersion = 0, today = null } = {}) {
       const cur = a.id ? apps.get(a.id) || null : null;
       if ((cur ? cur.version : 0) !== (Number(expectedVersion) || 0)) throw new ConflictError('version');
+      if (!cur && today) mustBeOpen(a.callId, today);
       const row = appRow(a, cur);
       if (!cur && row.idemKey && data.scholarshipApplications.some((x) => x.idemKey === row.idemKey)) throw new ConflictError('idem');
       if (takenBy(row)) throw new ConflictError('applied');
@@ -172,9 +178,10 @@ module.exports = function scholarshipsJson({ data, persist, copy, ConflictError 
       return copy(row);
     },
 
-    async submitScholarshipApplication({ id, expectedVersion, maxOpen, at, unitId, caseId }) {
+    async submitScholarshipApplication({ id, expectedVersion, maxOpen, at, unitId, caseId, today = null }) {
       const cur = apps.get(id);
       if (!cur || cur.version !== (Number(expectedVersion) || 0)) throw new ConflictError('version');
+      if (today) mustBeOpen(cur.callId, today);
       const open = data.scholarshipApplications.filter((x) => x.id !== cur.id && x.studentId === cur.studentId && x.status === 'submitted' && (calls.get(x.callId) || {}).status !== 'cancelled').length;
       if (open >= maxOpen) throw new ConflictError('too_many');
       const row = { ...cur, status: 'submitted', submittedAt: at, decidedAt: null, unitId: unitId === undefined ? cur.unitId : unitId, caseId: caseId === undefined ? cur.caseId : caseId, version: cur.version + 1, updatedAt: nowIso() };
@@ -200,6 +207,7 @@ module.exports = function scholarshipsJson({ data, persist, copy, ConflictError 
     async createScholarshipAward({ award, max }) {
       const found = data.scholarshipAwards.find((x) => x.applicationId === award.applicationId && x.status === 'active');
       if (found) return { ...copy(found), existing: true };
+      if ((calls.get(award.callId) || {}).status === 'cancelled') throw new ConflictError('call_cancelled');
       const app = apps.get(award.applicationId);
       if (!app || app.status !== 'submitted' || app.callId !== award.callId) throw new ConflictError('version');
       if (data.scholarshipAwards.filter((x) => x.callId === award.callId && x.status === 'active').length >= max) throw new ConflictError('awards_full');

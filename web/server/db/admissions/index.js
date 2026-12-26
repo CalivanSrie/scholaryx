@@ -8,7 +8,7 @@ const ADAPTERS = {
 };
 
 const REQUIRED_METHODS = [
-  'getRound', 'getRoundByCode', 'listRounds', 'countRounds', 'saveRound',
+  'getRound', 'getRoundByCode', 'listRounds', 'countRounds', 'saveRound', 'deleteRound',
   'listProgrammes', 'saveProgramme', 'listRoundDocuments', 'saveRoundDocuments',
   'getApplicant', 'getApplicantByEmailHash', 'saveApplicant',
   'getApplication', 'getApplicationByNumber', 'listApplications', 'countApplications', 'saveApplication', 'nextApplicationNumber',

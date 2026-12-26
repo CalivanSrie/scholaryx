@@ -8,7 +8,7 @@
 
 const { HttpError } = require('../lib/http');
 const { hashPassword, verifyPassword, passwordProblem } = require('../lib/password');
-const { createRateLimiter } = require('../lib/rate-limit');
+const { createGuessLimiter } = require('../lib/attempts');
 const { publicUser } = require('../lib/auth');
 const { forgetResetLinks } = require('./reset');
 const { createProof } = require('../lib/proof');
@@ -19,17 +19,17 @@ function register(route, { db, auth, settings, mail = null, demoGuard = null }) 
     return demoGuard && demoGuard.isProtected(user) ? list.filter((s) => s.current) : list;
   };
   const proveItIsYou = createProof({ db, auth, mail, audit: (user, req, entry) => settings.audit({ ...entry, by: user.id, byName: user.name }) }).prove;
-  const wrongTries = createRateLimiter({ max: 5, windowMinutes: 15 });
+  const wrongTries = createGuessLimiter(db, 'password-change', { max: 5, windowMinutes: 15 });
 
   route('POST', '/api/me/password', async ({ req, res, user, body }) => {
     if (typeof db.updateUser !== 'function') throw new HttpError(404, 'not_available');
     if (!user.passwordHash) throw new HttpError(409, 'no_password'); // signs in with the university account only
-    if (wrongTries.take(user.id)) throw new HttpError(429, 'too_many_attempts');
+    if (await wrongTries.take(user.id)) throw new HttpError(429, 'too_many_attempts');
 
     const current = typeof body.current === 'string' ? body.current.slice(0, 256) : '';
     const next = typeof body.next === 'string' ? body.next : '';
     if (!(await verifyPassword(current, user.passwordHash))) throw new HttpError(400, 'wrong_password');
-    wrongTries.reset(user.id);
+    await wrongTries.reset(user.id);
     const problem = passwordProblem(next, user) || (next === current ? 'same_as_before' : null);
     if (problem) {
       const err = new HttpError(400, 'weak_password');
@@ -38,7 +38,7 @@ function register(route, { db, auth, settings, mail = null, demoGuard = null }) 
     }
     const updated = await db.updateUser(user.id, { passwordHash: await hashPassword(next), mustChangePassword: false });
     await auth.endAllSessions(user.id);
-    forgetResetLinks(settings, user.id);
+    await forgetResetLinks(settings, user.id);
     await auth.startSession(res, updated, req);
     settings.audit({ action: 'password_changed', name: user.studentId, by: user.id, byName: user.name });
     return { user: publicUser(updated) };

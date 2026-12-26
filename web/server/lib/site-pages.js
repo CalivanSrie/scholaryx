@@ -38,7 +38,7 @@ const RESERVED = new Set(['api', 'admin', 'login', 'signup', 'home', 'hub', 'req
 const PAGE_RESERVED = new Set(['index', 'search', 'posts']);
 const POST_NUMBER = /^[1-9]\d{0,8}$/;
 const LANGS = require('./languages').codes();
-const UNSAFE_TEXT = /[\u0000-\u001f\u007f<>]/g;
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f]/g;
 // cut(): never leaves half an emoji (a half character breaks links and pages: server/lib/text.js).
 const text = (v, max) => cut(asText(v).replace(UNSAFE_TEXT, '').trim(), max);
 const bilingual = (v, max) => Object.fromEntries(LANGS.map((l) => [l, text((v || {})[l], max)]));
@@ -56,13 +56,15 @@ const mediaUrl = (file) => (file && MEDIA_FILE.test(file) ? `/media/${file}` : '
 const MAX_MENU = 8; // main menu items, besides "Home"
 const MAX_SUBMENU = 10; // items under one main item
 const MAX_SLIDES = 10;
+const SLIDE_TITLE = 120;
+const SLIDE_TEXT = 240;
 const MAX_FOOTER_LINKS = 8;
 const MAX_EMAILS = 3;
 // Plain addresses only: no "?" or "&", which would let a mailto: link carry extra headers (cc, body).
 const EMAIL = /^[a-z0-9._%+-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+$/i;
 
 /** Text that may keep line breaks (an address): up to four lines. */
-const lines = (v, max) => cut(asText(v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f<>]/g, '').split('\n')
+const lines = (v, max) => cut(asText(v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').split('\n')
   .map((l) => l.trim()).filter(Boolean).slice(0, 4).join('\n'), max);
 /** One or more e-mail addresses, from a list or from text separated by commas or spaces. */
 const emailList = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,;]+/) : [])
@@ -80,6 +82,11 @@ function normalizeFooter(raw) {
     email: emailList(src.email).filter((e) => e.length <= 254 && EMAIL.test(e)).slice(0, MAX_EMAILS),
     links: linkList(src.links, MAX_FOOTER_LINKS),
   };
+}
+
+function slideWords(slide) {
+  const words = { title: bilingual(slide.title, SLIDE_TITLE), text: bilingual(slide.text, SLIDE_TEXT) };
+  return Object.fromEntries(Object.entries(words).filter(([, v]) => LANGS.some((l) => v[l])));
 }
 
 /** The site settings, complete and safe to use. */
@@ -105,6 +112,7 @@ function normalizeSettings(raw) {
         height: Number.isInteger(s.height) && s.height > 0 ? s.height : 600,
         alt: text(s.alt, 200),
         link: link(s.link),
+        ...slideWords(s),
       })),
   };
 }
@@ -158,7 +166,10 @@ function validateSettings(input, current) {
     cta: src.cta,
     footer,
     contact: sentContact ? src.contact : current.contact,
-    slides: slides.filter((s) => known.has((s || {}).file)).map((s) => ({ ...known.get(s.file), alt: s.alt, link: s.link })),
+    slides: slides.filter((s) => known.has((s || {}).file)).map((s) => {
+      const kept = known.get(s.file);
+      return { ...kept, alt: s.alt, link: s.link, title: s.title === undefined ? kept.title : s.title, text: s.text === undefined ? kept.text : s.text };
+    }),
   });
   return { value, errors };
 }
@@ -206,6 +217,7 @@ function normalizePage(raw, has = () => true) {
     cover: isFile(src.cover) && src.cover.endsWith('.webp') ? src.cover : '',
     published: src.published !== false,
     pinned: src.pinned === true,
+    ...(src.aiPictures === true ? { aiPictures: true } : {}),
     createdAt: typeof src.createdAt === 'string' ? src.createdAt : new Date().toISOString(),
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : new Date().toISOString(),
     author: text(src.author, 80),

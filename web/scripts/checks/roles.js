@@ -140,7 +140,7 @@ async function roleChecks({ check, call, upload, signIn, files, currentCookie })
 
   await check('own requests: staff see their own request but cannot handle it', async () => {
     await asStaffAll();
-    const items = (await call('GET', '/api/items?kind=issued')).data.items;
+    const items = (await call('GET', '/api/items?kind=form')).data.items;
     let own;
     for (const item of items) {
       const r = await call('POST', '/api/requests', { body: { contact: { phone: '0812345678', email: 'student@example.edu' }, itemId: item.id } });

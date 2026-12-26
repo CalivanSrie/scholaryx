@@ -18,6 +18,7 @@
 const { HttpError, str } = require('../lib/http');
 const { publicUser } = require('../lib/auth');
 const { createRateLimiter } = require('../lib/rate-limit');
+const { createGuessLimiter } = require('../lib/attempts');
 const { clientIp } = require('../lib/security');
 const totp = require('../lib/totp');
 const vault = require('../lib/vault');
@@ -31,13 +32,13 @@ const selfGrant = require('../lib/records/self-grant');
 const { RateLimited } = require('../lib/rate-limits');
 const { limitKeyOf } = require('../lib/network');
 
-const DEMO_PASSES = { max: 30, windowMinutes: 10 };
+const DEMO_PASSES = { max: 60, windowMinutes: 10 };
 
 function register(route, ctx) {
   const { db, auth, settings, config, access, secondStep, mail = null, signIns = null } = ctx;
   const note = (req, user, outcome) => signIns && signIns.record(req, user, { method: 'two_step', ...outcome });
   const trustProxy = Boolean(config.app.server.trustProxy);
-  const failures = createRateLimiter({ max: 10, windowMinutes: 15 });
+  const failures = createGuessLimiter(db, 'two-step', { max: 10, windowMinutes: 15 });
   const demoPasses = createRateLimiter({ max: DEMO_PASSES.max, windowMinutes: DEMO_PASSES.windowMinutes });
   const issuer = (config.branding && config.branding.appName) || 'Scholaryx';
   const audit = (user, req, entry) => settings.audit({ ...entry, by: user.id, byName: user.name, ip: clientIp(req, trustProxy) });
@@ -56,7 +57,7 @@ function register(route, ctx) {
     if (r.lockedFor) audit(user, req, { action: 'two_factor_locked', name: `${user.studentId}: ${Math.ceil(r.lockedFor / 60)} min` });
     if (r.firstWait && mail) mail.twoStepLocked(user, Math.ceil(r.lockedFor / 60));
     if (r.wait) {
-      failures.undo(user.id);
+      await failures.undo(user.id);
       const err = new HttpError(429, 'two_factor_locked');
       err.retryAfter = r.wait;
       throw err;
@@ -67,25 +68,25 @@ function register(route, ctx) {
   // ---------- Second step of signing in ----------
 
   route('POST', '/api/auth/2fa', async ({ req, res, body }) => {
-    const userId = secondStep.peek(req);
+    const userId = await secondStep.peek(req);
     const user = userId ? await db.findUserById(userId) : null;
-    if (!user || user.active === false) throw new HttpError(401, 'two_factor_expired');
+    if (!user || user.active === false) throw new HttpError(401, !userId && demoPassOn(ctx) && (await secondStep.wrongDemo(req)) === 'wrong' ? 'wrong_code' : 'two_factor_expired');
     let used;
     try {
-      if (failures.take(user.id)) throw new HttpError(429, 'too_many_attempts');
+      if (await failures.take(user.id)) throw new HttpError(429, 'too_many_attempts');
       used = await useCode(user, req, str(body.code, 20));
     } catch (err) {
-      secondStep.fail(req, { counts: false });
+      await secondStep.fail(req, { counts: false });
       throw err;
     }
     if (!used) {
-      const over = secondStep.fail(req); // after 5 wrong codes, start again from the password
+      const over = await secondStep.fail(req); // after 5 wrong codes, start again from the password
       audit(user, req, { action: 'two_factor_failed', name: user.studentId });
       note(req, user, { ok: false, reason: 'wrong_code' });
       throw new HttpError(401, over ? 'two_factor_expired' : 'wrong_code');
     }
-    if (secondStep.finish(req, res) === false) throw new HttpError(401, 'two_factor_expired');
-    failures.reset(user.id);
+    if ((await secondStep.finish(req, res)) === false) throw new HttpError(401, 'two_factor_expired');
+    await failures.reset(user.id);
     await auth.startSession(res, user, req);
     note(req, user, { ok: true });
     if (used === 'backup') audit(user, req, { action: 'two_factor_backup_used', name: `${user.studentId}: ${(user.twoFactor.backup || []).length - 1} left` });
@@ -96,7 +97,7 @@ function register(route, ctx) {
     if (!demoPassOn(ctx)) throw new HttpError(404, 'not_found');
     const wait = demoPasses.take(limitKeyOf(clientIp(req, trustProxy)) || 'unknown');
     if (wait) throw new RateLimited('too_many_attempts', wait);
-    const userId = secondStep.takeDemo(req, res);
+    const userId = await secondStep.takeDemo(req, res);
     const user = userId ? await db.findUserById(userId) : null;
     if (!needsDemoPass(ctx, user)) throw new HttpError(401, 'two_factor_expired');
     await auth.startSession(res, user, req);
@@ -115,10 +116,12 @@ function register(route, ctx) {
   // Step 1: a new secret for the authenticator app (shown as a QR code and as text).
   route('POST', '/api/me/2fa/setup', async ({ req, user, body }) => {
     need();
-    if (user.twoFactor && user.twoFactor.enabled) throw new HttpError(409, 'already_on');
+    const before = user.twoFactor || null;
+    if (before && before.enabled) throw new HttpError(409, 'already_on');
     await proveItIsYou(req, user, body);
     const secret = totp.newSecret();
-    await db.updateUser(user.id, { twoFactor: { enabled: false, pending: vault.sealText('twoFactor', secret) } });
+    const saved = await db.updateUser(user.id, { twoFactor: { enabled: false, pending: vault.sealText('twoFactor', secret) } }, { expect: { twoFactor: before } });
+    if (saved === null) throw new HttpError(409, 'setup_first');
     return { secret, otpauth: totp.otpauthUrl({ secret, account: user.studentId, issuer }) };
   }, { feature: 'twoFactor' });
 
@@ -128,17 +131,16 @@ function register(route, ctx) {
     const tf = user.twoFactor || {};
     if (tf.enabled) throw new HttpError(409, 'already_on');
     if (!tf.pending) throw new HttpError(409, 'setup_first');
-    if (failures.isBlocked(user.id)) throw new HttpError(429, 'too_many_attempts');
     const secret = vault.openText('twoFactor', tf.pending);
+    if (await failures.take(user.id)) throw new HttpError(429, 'too_many_attempts');
     const step = totp.verify(secret, str(body.code, 10));
-    if (step === null) {
-      failures.hit(user.id);
-      throw new HttpError(400, 'wrong_code');
-    }
+    if (step === null) throw new HttpError(400, 'wrong_code');
+    await failures.undo(user.id);
     const { codes, hashes } = await totp.newBackupCodes();
-    await db.updateUser(user.id, {
+    const saved = await db.updateUser(user.id, {
       twoFactor: { enabled: true, secret: vault.sealText('twoFactor', secret), lastStep: step, backup: hashes, enabledAt: new Date().toISOString() },
-    });
+    }, { expect: { twoFactor: tf } });
+    if (saved === null) throw new HttpError(409, 'setup_first');
     // Other devices signed in before this must sign in again, now with the code.
     await auth.endAllSessions(user.id);
     await auth.startSession(res, user, req);
@@ -149,17 +151,18 @@ function register(route, ctx) {
 
   route('POST', '/api/me/2fa/backup-codes', async ({ req, user, body }) => {
     need();
-    if (failures.take(user.id)) throw new HttpError(429, 'too_many_attempts');
+    if (await failures.take(user.id)) throw new HttpError(429, 'too_many_attempts');
     let codes = [];
     const used = await useCode(user, req, str(body.code, 20), async (fresh) => {
       const made = await totp.newBackupCodes();
       const latest = await db.findUserById(user.id);
       if (!latest || !latest.twoFactor || latest.twoFactor.secret !== fresh.twoFactor.secret) throw new HttpError(403, 'sign_in_again');
-      await db.updateUser(user.id, { twoFactor: { ...latest.twoFactor, backup: made.hashes } });
+      const saved = await db.updateUser(user.id, { twoFactor: { ...latest.twoFactor, backup: made.hashes } }, { expect: { twoFactor: latest.twoFactor } });
+      if (saved === null) throw new HttpError(403, 'sign_in_again');
       codes = made.codes;
     });
     if (!used) throw new HttpError(400, 'wrong_code');
-    failures.undo(user.id);
+    await failures.undo(user.id);
     audit(user, req, { action: 'two_factor_new_backup', name: user.studentId });
     return { backupCodes: codes };
   }, { feature: 'twoFactor' });
@@ -167,9 +170,9 @@ function register(route, ctx) {
   route('POST', '/api/me/2fa/disable', async ({ req, user, body }) => {
     need();
     if (access.twoFactorRequired(user)) throw new HttpError(403, 'two_factor_required');
-    if (failures.take(user.id)) throw new HttpError(429, 'too_many_attempts');
+    if (await failures.take(user.id)) throw new HttpError(429, 'too_many_attempts');
     if (!(await useCode(user, req, str(body.code, 20), () => db.updateUser(user.id, { twoFactor: null })))) throw new HttpError(400, 'wrong_code');
-    failures.undo(user.id);
+    await failures.undo(user.id);
     audit(user, req, { action: 'two_factor_off', name: user.studentId });
     return { ok: true };
   }, { feature: 'twoFactor' });

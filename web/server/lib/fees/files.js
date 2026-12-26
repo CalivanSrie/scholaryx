@@ -5,8 +5,11 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const vault = require('../vault');
-const { inspect, sha256 } = require('../uploads');
+const { sha256 } = require('../uploads');
+const { checkUpload } = require('../file-checks/pool');
+const { createKeyedLock } = require('../keyed-lock');
 
+const onePerOwner = createKeyedLock();
 const OWNER = /^[A-Za-z0-9_-]{3,80}$/;
 const ID = /^fs_([a-f0-9]{32})$/;
 const EXTS = ['pdf', 'webp'];
@@ -42,14 +45,19 @@ function createSlipArea(dir) {
     return (await fsp.readdir(base).catch(() => [])).filter((n) => OWNER.test(n));
   }
 
-  async function save(owner, buffer, used = new Set()) {
-    const type = inspect(buffer, 'student');
+  const hold = (owner, fn) => onePerOwner(folderOf(owner), fn);
+
+  async function save(owner, buffer, usedSlips = async () => new Set()) {
+    const type = await checkUpload(buffer, 'student');
     if (!vault.hasKey('records')) throw Object.assign(new Error('records_key_missing'), { code: 'records_key_missing' });
-    if ((await list(owner)).filter((f) => !used.has(f.id)).length >= MAX_UNUSED) throw Object.assign(new Error('too_many_files'), { code: 'too_many_files' });
-    const id = `fs_${crypto.randomBytes(16).toString('hex')}`;
-    await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
-    await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
-    return { id, ext: type.ext, size: buffer.length, sha256: sha256(buffer) };
+    return hold(owner, async () => {
+      const used = await usedSlips();
+      if ((await list(owner)).filter((f) => !used.has(f.id)).length >= MAX_UNUSED) throw Object.assign(new Error('too_many_files'), { code: 'too_many_files' });
+      const id = `fs_${crypto.randomBytes(16).toString('hex')}`;
+      await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
+      await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
+      return { id, ext: type.ext, size: buffer.length, sha256: sha256(buffer) };
+    });
   }
 
   function find(owner, id) {
@@ -72,14 +80,16 @@ function createSlipArea(dir) {
     }
   }
 
-  async function remove(owner, id) {
-    const ref = find(owner, id);
-    if (!ref) return false;
-    await fsp.unlink(fileOf(owner, ref.id, ref.ext)).catch(() => {});
-    return true;
+  async function remove(owner, id, isUsed = async () => false) {
+    return hold(owner, async () => {
+      const ref = find(owner, id);
+      if (!ref || (await isUsed())) return false;
+      await fsp.unlink(fileOf(owner, ref.id, ref.ext)).catch(() => {});
+      return true;
+    });
   }
 
-  return { save, find, read, list, owners, remove, ID };
+  return { save, find, read, list, owners, remove, hold, ID };
 }
 
 module.exports = { createSlipArea, ID };

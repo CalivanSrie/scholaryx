@@ -17,7 +17,7 @@ const { recordsSealed } = require('./vault');
 const sm = require('./site-mode');
 const { ROOT } = require('./config');
 const { installNote, isLive, identityOfThisProcess } = require('./running-server');
-const { prepareDemo, restoreDemo, assertDemoDatabase, manifestFits, halfRestored } = require('./demo-reset');
+const { prepareDemo, renewDemo, weekPassed, putLastWeekBack, restoreDemo, assertDemoDatabase, manifestFits, halfRestored } = require('./demo-reset');
 
 const DRAIN_MS = 10000;
 const WATCH_MS = 2000;
@@ -89,7 +89,7 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
   const switchRetry = createRetry({ firstMs: retryMs, soonMs: watchMs });
   const resetRetry = createRetry({ firstMs: retryMs, soonMs: watchMs });
   const addressLimit = createRateLimiter({ max: 5, windowMinutes: 30 });
-  const quickTryLimit = createRateLimiter({ max: 10, windowMinutes: 10 });
+  const quickTryLimit = createRateLimiter({ max: 60, windowMinutes: 10 });
   const demoSignInLimit = createRateLimiter({ max: DEMO_SIGN_INS.max, windowMinutes: DEMO_SIGN_INS.windowMinutes });
   const fails = createPrivateStore(path.join(sm.privateRoot(), 'site-mode-locks.json'), { saveDelayMs: 200 });
   fails.prune((value, key) => key === 'locks' || key === 'devices');
@@ -292,6 +292,8 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
     if (typeof db.close === 'function') await db.close();
   }
 
+  const tryDemo = async () => closeSet(await openSet('demo', null));
+
   async function makeReady(mode, stepAside, resetFirst = false) {
     let fresh = false;
     if (mode === 'demo') {
@@ -303,6 +305,7 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
         const recordsFree = Boolean(process.env.SCX_RECORDS_KEY) || !(await withReal(({ db }) => recordsSealed({ db, settings: real })).catch(() => true));
         sm.ensureRealKeys(real, { recordsFree });
       }
+      await putLastWeekBack(config);
       const prepared = await prepareDemo(config, {
         log,
         makePool,
@@ -328,6 +331,11 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
         fresh = true;
       }
       if (resetFirst) {
+        if (!fresh && weekPassed()) {
+          await stepAside();
+          fresh = (await renewDemo(config, { log, makePool, signal: stopper.signal, warmUp: tryDemo })).renewed;
+          if (fresh) auditReal({ action: 'demo_reset', name: 'week', by: 'system', byName: 'week' });
+        }
         if (!fresh) await resetAtStart();
         resetOwed = false;
         fresh = true;
@@ -446,7 +454,8 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
           await closeSite();
         }
         assertNoLateJobs('demo');
-        await restoreDemo(config, { log, makePool, signal: stopper.signal });
+        const renewed = by === 'nightly' && weekPassed() && (await renewDemo(config, { log, makePool, signal: stopper.signal, warmUp: tryDemo })).renewed;
+        if (!renewed) await restoreDemo(config, { log, makePool, signal: stopper.signal });
         done = true;
         resetDone(asked);
       } catch (err) {

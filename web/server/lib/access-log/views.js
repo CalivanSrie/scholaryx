@@ -160,7 +160,8 @@ module.exports = function views(svc) {
     const { filter } = await svc.officeFilter(user, query);
     const { limit, offset } = svc.pageOf(query);
     const [list, total] = await Promise.all([db.listDataAccess({ ...filter, limit, offset }), db.countDataAccess(filter)]);
-    return { items: await svc.officeRows(list), total, limit, offset };
+    const items = (await svc.officeRows(list)).map((r) => (r.ref === r.subject.id ? { ...r, ref: '' } : r));
+    return { items, total, limit, offset };
   };
 
   svc.officeExport = async (user, query) => {

@@ -11,6 +11,18 @@
     else location.reload();
   }
 
+  window.scxReason = function (text, now, choose) {
+    var line = document.getElementById('reason');
+    line.textContent = text;
+    line.hidden = !text;
+    if (/^https?:\/\//i.test(now || '')) server = now;
+    if (choose) document.getElementById('change').hidden = false;
+  };
+
+  document.getElementById('change').addEventListener('click', function () {
+    window.Capacitor.nativePromise('ScxServer', 'change', {});
+  });
+
   document.getElementById('retry').addEventListener('click', retry);
   // Back on the network: try at once.
   window.addEventListener('online', retry);
@@ -18,9 +30,9 @@
   // Ask the server quietly every 15 seconds and open it once it answers, so nobody has to keep pressing the
   // button. Opening it blindly would flash this page again on every failure. (An https app page may not ask
   // an http test server; there only the button and "back online" try again.)
-  if (server && typeof fetch === 'function') {
+  if (typeof fetch === 'function') {
     setInterval(function () {
-      if (navigator.onLine === false) return;
+      if (!server || navigator.onLine === false) return;
       fetch(server, { mode: 'no-cors', cache: 'no-store' }).then(retry, function () {});
     }, 15000);
   }

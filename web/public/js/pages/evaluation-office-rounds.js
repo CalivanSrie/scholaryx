@@ -5,17 +5,19 @@ import { formatDate } from '../core/format.js';
 import { withProof } from '../components/proof-dialog.js';
 import { table, field, say, caseLink } from './office-tabs.js';
 import { enc, evalError, btn } from './evaluation-results.js';
+import { unitLabeller } from './unit-label.js';
 
 const P = 'evo';
 const PAGE = 50;
 const addDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const unitText = (units, id) => {
   const u = units.find((x) => x.id === id);
-  return u ? `${u.code} ${pick(u.name) || ''}`.trim() : id;
+  return u ? unitLabeller(units)(u) : id;
 };
 
 function draftForm(box, data, round, reload) {
-  const unit = h('select', {}, ...data.units.map((u) => h('option', { value: u.id, selected: round ? round.unitId === u.id : false }, `${u.code} ${pick(u.name) || ''}`.trim())));
+  const label = unitLabeller(data.units);
+  const unit = h('select', {}, ...data.units.map((u) => h('option', { value: u.id, selected: round ? round.unitId === u.id : false }, label(u))));
   const term = h('select', { required: true }, ...data.terms.map((x) => h('option', { value: x.id, selected: round ? round.termId === x.id : false }, pick(x.name) || x.id)));
   const form = h('select', {}, ...data.forms.filter((f) => f.active).map((f) => h('option', { value: f.key, selected: round ? round.form && round.form.key === f.key : f.key === 'standard' }, pick(f.name) || f.key)));
   const opens = h('input', { type: 'date', value: round ? round.opensOn : '', required: true });
@@ -91,7 +93,7 @@ export async function roundsView(box, state = { offset: 0 }) {
   const ctx = { units: data.units, terms: data.terms, forms: forms.items };
   const rows = data.items.map((r) => [
     r.termId, unitText(data.units, r.unitId), `${formatDate(r.opensOn)} – ${formatDate(r.closesOn)}`,
-    `${t(`evaluation.status.${r.status}`)}${r.state ? ` · ${t(`evaluation.state.${r.state}`)}` : ''}${r.note ? ` · ${t(`evaluation.error.${r.note}`)}` : ''}`,
+    [...new Set([t(`evaluation.status.${r.status}`), r.state ? t(`evaluation.state.${r.state}`) : '', r.note ? t(`evaluation.error.${r.note}`) : ''])].filter(Boolean).join(' · '),
     String(r.sectionCount || 0), caseLink(r.caseId), actionsFor(box, r, ctx, reload),
   ]);
   box.replaceChildren(
@@ -116,7 +118,9 @@ export async function progressView(box, roundId = '', offset = 0) {
   if (roundId) {
     const p = await api(`/evaluation/rounds/${enc(roundId)}/progress?limit=${PAGE}&offset=${offset}`);
     const rate = (i) => (i.eligible ? `${Math.trunc((i.done * 1000) / i.eligible) / 10}%` : '-');
-    const rows = p.items.map((i) => [p.by === 'unit' ? `${i.unitCode} ${pick(i.unitName) || ''}`.trim() : `${i.courseCode} · ${t('evaluation.sectionShort', { n: i.section })}`, String(i.done), String(i.eligible), rate(i)]);
+    const asUnit = (i) => ({ name: i.unitName, code: i.unitCode });
+    const label = unitLabeller(p.by === 'unit' ? p.items.map(asUnit) : []);
+    const rows = p.items.map((i) => [p.by === 'unit' ? label(asUnit(i)) : `${i.courseCode} · ${t('evaluation.sectionShort', { n: i.section })}`, String(i.done), String(i.eligible), rate(i)]);
     parts.push(table(P, [p.by === 'unit' ? t('evaluation.unit') : t('evaluation.col.course'), t('evaluation.col.done'), t('evaluation.col.eligible'), t('evaluation.col.rate')], rows));
     parts.push(h('div', { class: 'evo-actions' },
       offset > 0 ? btn(P, t('evaluation.prev'), () => progressView(box, roundId, Math.max(0, offset - PAGE))) : '',

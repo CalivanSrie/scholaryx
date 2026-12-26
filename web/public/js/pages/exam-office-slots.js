@@ -6,7 +6,9 @@ import { errorText } from '../core/errors.js';
 import { confirmBox } from '../components/confirm.js';
 import { selectAllBox } from '../components/select-all.js';
 import { table, field, say, failed } from './office-tabs.js';
-import { loadTerms, termPicker } from './academics-ui.js';
+import { loadTerms, termPicker, termsNote } from './academics-ui.js';
+import { showRefusal, refused } from '../core/field-errors.js';
+import { pickSearch, sectionChoice } from './pick-search.js';
 
 const P = 'xo';
 const SECTION = /^[A-Za-z0-9|_.:-]{1,80}$/;
@@ -17,13 +19,23 @@ function roomRow(r = {}) {
   const capacity = h('input', { type: 'number', min: '1', max: '2000', step: '1', value: r.capacity ? String(r.capacity) : '', required: true });
   const assist = h('input', { type: 'checkbox', checked: r.assist === true });
   const row = h('div', { class: 'xo-room' }, field(t('exams.room'), room), field(t('exams.building'), building), field(t('exams.capacity'), capacity),
-    h('label', {}, assist, ` ${t('exams.assistRoom')}`));
+    h('label', { class: 'xo-room__assist' }, assist, h('span', {}, t('exams.assistRoom'))));
   row.read = () => ({ room: room.value.trim(), building: building.value.trim(), campusId: r.campusId || '', capacity: Number(capacity.value), assist: assist.checked });
   return row;
 }
 
-function slotForm(slot, onSaved) {
-  const sectionId = h('input', { type: 'text', maxlength: '80', value: slot ? slot.sectionId : '', required: true, disabled: Boolean(slot) });
+export function slotForm(slot, onSaved, termId = '') {
+  const sectionId = h('input', { type: 'text', maxlength: '80', value: slot ? slot.sectionId : '', required: true, disabled: Boolean(slot), placeholder: termId ? `${termId}|CS101|01` : '' });
+  const finder = slot ? '' : pickSearch({
+    id: 'xo-find-section',
+    label: t('pick.findSection'),
+    search: async (q) => (await api(`/exams/sections?termId=${encodeURIComponent(termId)}&q=${encodeURIComponent(q)}`)).items,
+    text: sectionChoice,
+    onPick: (s) => {
+      sectionId.value = s.sectionId;
+      sectionId.dispatchEvent(new Event('input'));
+    },
+  });
   const kind = h('select', { disabled: Boolean(slot) }, ...['midterm', 'final', 'makeup'].map((k) => h('option', { value: k, selected: slot && slot.kind === k }, t(`exams.kind.${k}`))));
   const date = h('input', { type: 'date', value: slot && slot.date ? slot.date : '' });
   const start = h('input', { type: 'time', value: slot && slot.start ? slot.start : '' });
@@ -35,10 +47,10 @@ function slotForm(slot, onSaved) {
   more.addEventListener('click', () => { if (rooms.children.length < 10) rooms.append(roomRow()); });
   const error = h('p', { class: 'xo-message', role: 'alert', hidden: true });
   const form = h('form', { class: 'xo-form' },
-    field(t('exams.col.sectionId'), sectionId), field(t('exams.col.kind'), kind), field(t('exams.date'), date), field(t('exams.start'), start), field(t('exams.end'), end),
+    finder, field(t('exams.col.sectionId'), sectionId), field(t('exams.col.kind'), kind), field(t('exams.date'), date), h('div', { class: 'xo-pair' }, field(t('exams.start'), start), field(t('exams.end'), end)),
     h('fieldset', {}, h('legend', {}, t('exams.rooms')), rooms, more),
     field(t('exams.noteEn'), noteEn), field(t('exams.noteTh'), noteTh), error,
-    h('div', { class: 'xo-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, t('exams.save'))));
+    h('div', { class: 'sheet__actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, t('exams.save'))));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     error.hidden = true;
@@ -46,24 +58,26 @@ function slotForm(slot, onSaved) {
       date: date.value || null, start: start.value || null, end: end.value || null, rooms: [...rooms.children].map((r) => r.read()).filter((r) => r.room),
       note: { en: noteEn.value.trim(), th: noteTh.value.trim() },
     };
+    const inputs = { sectionId, kind, date, start, end };
     try {
       if (slot) await api(`/exams/slots/${encodeURIComponent(slot.id)}`, { method: 'PUT', body: { ...body, version: slot.version } });
       else {
-        if (!SECTION.test(sectionId.value.trim())) throw Object.assign(new Error('invalid'), { code: 'invalid_fields' });
+        if (!SECTION.test(sectionId.value.trim())) throw refused({ sectionId: sectionId.value.trim() ? 'invalid' : 'required' });
         await api('/exams/slots', { method: 'POST', body: { ...body, sectionId: sectionId.value.trim(), kind: kind.value } });
       }
       onSaved();
     } catch (err) {
-      error.textContent = errorText(err);
-      error.hidden = false;
+      showRefusal({ inputs, err, box: error });
     }
   });
   return form;
 }
 
 function openDialog(title, content) {
-  const close = h('button', { type: 'button', class: 'btn btn--outline' }, t('common.close'));
-  const dialog = h('dialog', { class: 'sheet', 'aria-label': title }, h('div', { class: 'sheet__body' }, h('h2', { class: 'sheet__title' }, title), content, h('div', { class: 'sheet__actions' }, close)));
+  const own = content.querySelector('.sheet__actions');
+  const close = h('button', { type: 'button', class: 'btn btn--outline' }, t(own ? 'common.cancel' : 'common.close'));
+  if (own) own.prepend(close);
+  const dialog = h('dialog', { class: 'sheet', 'aria-label': title }, h('div', { class: 'sheet__body' }, h('h2', { class: 'sheet__title' }, title), content, own ? '' : h('div', { class: 'sheet__actions' }, close)));
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => dialog.remove());
   document.body.append(dialog);
@@ -88,13 +102,13 @@ export function setUpSlots(state) {
     const data = await api(`/exams/office${termId ? `?termId=${encodeURIComponent(termId)}` : ''}`);
     state.termId = data.termId;
     state.items = data.items;
-    const { terms } = await loadTerms();
+    const { terms, failed: noTerms } = await loadTerms();
     const term = termPicker('xo-term', terms, data.termId || '');
     const go = h('button', { type: 'button', class: 'btn btn--outline' }, t('exams.show'));
     go.addEventListener('click', () => { state.termId = term.value.trim(); load(box); });
     const add = h('button', { type: 'button', class: 'btn btn--primary' }, t('exams.newSlot'));
     add.addEventListener('click', () => {
-      const d = openDialog(t('exams.newSlot'), slotForm(null, () => { d.close(); load(box); }));
+      const d = openDialog(t('exams.newSlot'), slotForm(null, () => { d.close(); load(box); }, data.termId || ''));
     });
     const boxes = [];
     const rows = data.items.map((s) => {
@@ -128,6 +142,7 @@ export function setUpSlots(state) {
     });
     box.replaceChildren(
       h('div', { class: 'xo-bar' }, field(t('classtime.term'), term), go, add),
+      termsNote(noTerms) || '',
       rows.length ? table(P, [selectAllBox(() => boxes), t('exams.col.code'), t('gradestaff.student.name'), t('exams.col.kind'), t('exams.date'), t('exams.time'), t('exams.rooms'), t('exams.col.status'), ''], rows) : h('p', { class: 'empty' }, t('exams.noSlots')),
     );
     say(P, data.total > data.items.length ? t('exams.more', { n: data.total }) : '');

@@ -33,6 +33,11 @@ function register(route, ctx) {
     });
   }
 
+  (ctx.noticeSources = ctx.noticeSources || []).push(async (user, since) => {
+    const i = approvals.attach(ctx).integrity;
+    return i.on() ? i.noticesFor(user, since) : [];
+  });
+
   route('POST', '/api/integrity/files', async ({ user, body }) => {
     const i = integrity();
     take(writes, user, 'too_many_changes');

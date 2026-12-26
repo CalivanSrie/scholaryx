@@ -1,6 +1,6 @@
 import { boot, start } from '../core/boot.js';
 import { api } from '../core/api.js';
-import { $, h } from '../core/dom.js';
+import { $, h, icon } from '../core/dom.js';
 import { t, pick, getLang, formatDate, hasText } from '../core/i18n.js';
 import { renderLangSwitch } from '../components/lang-switch.js';
 import { mountBotCheck } from '../core/bot-check.js';
@@ -68,6 +68,7 @@ function signInBox(me, { lead = 'apply.signInLead' } = {}) {
   const email = h('input', { type: 'email', id: 'ap-email', class: 'field__input', autocomplete: 'email', maxlength: '254', required: true, inputmode: 'email' });
   const trap = h('input', { type: 'text', name: 'website', tabindex: '-1', autocomplete: 'off', class: 'ap-trap', 'aria-hidden': 'true' });
   const bot = h('div', { class: 'ap-bot', hidden: true });
+  const codeBot = h('div', { class: 'ap-bot', hidden: true });
   const ask = h('button', { type: 'submit', class: 'btn btn--primary' }, t('apply.sendCode'));
   const code = h('input', { type: 'text', id: 'ap-code', class: 'field__input', autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: '6', pattern: '[0-9]{6}' });
   const enter = h('button', { type: 'button', class: 'btn btn--primary' }, t('apply.signIn'));
@@ -75,6 +76,7 @@ function signInBox(me, { lead = 'apply.signInLead' } = {}) {
   const step2 = h('div', { class: 'ap-step', hidden: true },
     hint(t('apply.codeSent')),
     h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'ap-code' }, t('apply.codeLabel')), code),
+    codeBot,
     h('div', { class: 'ap-actions' }, enter, again));
   const step1 = h('div', { class: 'ap-step' },
     hint(t(lead)),
@@ -85,6 +87,17 @@ function signInBox(me, { lead = 'apply.signInLead' } = {}) {
   box.append(h('h2', { class: 'ap-sub' }, t('apply.signInTitle')), step1, step2, error);
   const siteKey = me.form && me.form.turnstile;
   let check = null;
+  let codeCheck = null;
+  let codeCheckAsked = false;
+  const askCodeCheck = () => {
+    if (!siteKey || codeCheckAsked) return;
+    codeCheckAsked = true;
+    codeBot.hidden = false;
+    mountBotCheck(codeBot, siteKey, getLang()).then((c) => {
+      codeCheck = c;
+      codeCheckAsked = Boolean(c);
+    }).catch(() => { codeCheckAsked = false; });
+  };
   if (siteKey) {
     bot.hidden = false;
     mountBotCheck(bot, siteKey, getLang()).then((c) => { check = c; }).catch(() => null);
@@ -95,12 +108,18 @@ function signInBox(me, { lead = 'apply.signInLead' } = {}) {
   };
   const signIn = async () => {
     error.hidden = true;
+    if (siteKey && !(codeCheck && codeCheck.token())) {
+      askCodeCheck();
+      fail({ code: 'bot_check' });
+      return;
+    }
     enter.setAttribute('aria-busy', 'true');
     try {
-      await api('/apply/sign-in', { method: 'POST', redirectOn401: false, body: { email: email.value, code: code.value } });
+      await api('/apply/sign-in', { method: 'POST', redirectOn401: false, body: { email: email.value, code: code.value, ...(codeCheck ? { turnstile: codeCheck.token() } : {}) } });
       location.reload();
     } catch (err) {
       fail(err);
+      if (codeCheck) codeCheck.reset();
       enter.removeAttribute('aria-busy');
     }
   };
@@ -127,11 +146,12 @@ function signInBox(me, { lead = 'apply.signInLead' } = {}) {
       await api('/apply/code', { method: 'POST', redirectOn401: false, body: { email: email.value, website: trap.value, _t: (me.form && me.form.token) || '', lang: getLang(), ...(check ? { turnstile: check.token() } : {}) } });
       step1.hidden = true;
       step2.hidden = false;
+      askCodeCheck();
       code.focus();
     } catch (err) {
       fail(err);
-      if (check) check.reset();
     } finally {
+      if (check) check.reset();
       ask.removeAttribute('aria-busy');
     }
   });
@@ -146,9 +166,11 @@ function signInBox(me, { lead = 'apply.signInLead' } = {}) {
 }
 
 function roundCard(r) {
-  return h('li', { class: 'ap-card' },
-    h('a', { class: 'ap-card__name', href: `/apply/round/${encodeURIComponent(r.code)}` }, pick(r.name) || r.code),
-    h('span', { class: 'ap-meta' }, t('apply.closes', { date: when(r.closesAt) })));
+  return h('li', { class: 'ap-card ap-card--open' },
+    h('div', { class: 'ap-card__text' },
+      h('a', { class: 'ap-card__name', href: `/apply/round/${encodeURIComponent(r.code)}` }, pick(r.name) || r.code),
+      h('span', { class: 'ap-meta' }, t('apply.closes', { date: when(r.closesAt) }))),
+    icon('chevron-right'));
 }
 
 async function listView(me) {
@@ -216,6 +238,12 @@ async function roundView(me, code) {
   show(...parts);
 }
 
+function promotedLines(r) {
+  if (!r || !r.promoted || r.status !== 'passed') return null;
+  return [h('strong', { class: 'ap-ok' }, t('apply.promoted')),
+    r.confirmBy && r.can && r.can.confirm ? h('span', { class: 'ap-meta' }, t('apply.confirmBy', { date: when(r.confirmBy) })) : null];
+}
+
 async function meView(me) {
   setTitle(TITLES.me);
   if (!me.signedIn) {
@@ -229,6 +257,7 @@ async function meView(me) {
       h('span', { class: 'ap-chip' }, statusText(a.status)),
       a.number ? h('span', { class: 'ap-meta' }, t('apply.numberIs', { number: a.number })) : null,
       a.sentAt ? h('span', { class: 'ap-meta' }, t('apply.sentOn', { date: formatDate(a.sentAt, { withTime: true }) })) : null,
+      promotedLines(a.result),
       h('a', { class: 'ap-meta', href: `/apply/result/${a.id}` }, t('apply.seeResult')));
   });
   show(panel(h('h2', { class: 'ap-sub' }, t('apply.myApplications')),
@@ -278,6 +307,7 @@ async function resultView(me, id) {
 
 function resultLines(me, id, r) {
   const out = [h('p', { class: 'ap-result', role: 'status' }, hasText(`apply.outcome.${r.status}`) ? t(`apply.outcome.${r.status}`) : statusText(r.status))];
+  if (r.promoted && r.status === 'passed') out.push(h('p', { class: 'ap-strong' }, t('apply.promoted')));
   const name = r.programme && r.programme.name ? pick(r.programme.name) : '';
   if (name) out.push(h('p', {}, t('apply.programmeIs', { name })));
   if (r.confirmBy && r.can && r.can.confirm) out.push(hint(t('apply.confirmBy', { date: when(r.confirmBy) })));

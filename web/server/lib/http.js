@@ -167,7 +167,7 @@ function appendCookie(res, cookie) {
 /** Trimmed string or empty string; caps length to stop oversized input. */
 function str(value, max = 200) {
   if (typeof value !== 'string') return '';
-  return value.trim().slice(0, max);
+  return value.trim().slice(0, max).replace(/[\ud800-\udbff]$/, '');
 }
 
 const CLIENT_ERRORS = {

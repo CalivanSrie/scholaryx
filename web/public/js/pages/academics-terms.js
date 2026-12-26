@@ -7,7 +7,7 @@ import { withProof } from '../components/proof-dialog.js';
 import { addImportButton } from '../components/import-panel.js';
 import { emptyState, errorState, skeletons } from '../components/states.js';
 import {
-  state, field, input, pairFields, openForm, rowCard, smallButton, busy, termLabel, termOptions, unitSelect, unitName, canManageUnit, manageable, toolbar, list,
+  state, field, input, pairFields, openForm, rowCard, smallButton, busy, termLabel, termOptions, unitSelect, unitName, canManageUnit, manageable, toolbar, list, termClosed, closedNote,
 } from './academics-ui.js';
 
 const KINDS = ['regular', 'summer'];
@@ -16,7 +16,7 @@ const EVENT_KINDS = ['registration', 'add_drop', 'withdraw', 'classes', 'midterm
 const PATTERNS = ['two_summer', 'three', 'quarters', 'custom'];
 const ERAS = ['BE', 'CE'];
 
-const view = { root: null, terms: [], termList: null, eventList: null, eventTerm: '', onTerms: () => {} };
+const view = { root: null, terms: [], termList: null, eventList: null, eventTerm: '', addEvent: null, closed: null, onTerms: () => {} };
 
 const dateRange = (a, b) => (a && b ? `${formatDate(a)} – ${formatDate(b)}` : t('academics.terms.noDates'));
 const select = (id, values, selected, label) => h('select', { class: 'field__input', id }, values.map((v) => h('option', { value: v, selected: v === selected }, label(v))));
@@ -38,10 +38,13 @@ export function setUpTerms(root, { onTerms }) {
   const termPick = h('select', { class: 'field__input', id: 'ac-event-term' }, termOptions(view.terms, view.eventTerm));
   termPick.addEventListener('change', () => { view.eventTerm = termPick.value; loadEvents(); });
   const eventTools = toolbar();
-  if (manageable()) eventTools.append(smallButton(t('academics.events.add'), () => openEvent(null), { tone: 'btn--primary', iconName: 'calendar' }));
+  view.addEvent = manageable() ? smallButton(t('academics.events.add'), () => openEvent(null), { tone: 'btn--primary', iconName: 'calendar' }) : null;
+  view.closed = closedNote();
+  if (view.addEvent) eventTools.append(view.addEvent);
   parts.push(h('section', { class: 'card ac-block', 'aria-labelledby': 'ac-events-title' },
     h('div', { class: 'ac-block__head' }, h('h2', { class: 'card__title', id: 'ac-events-title' }, t('academics.events.title')), eventTools),
     field('ac-event-term', t('academics.term'), termPick),
+    view.closed,
     view.eventList));
   root.replaceChildren(...parts);
   if (state.overview.can.manageAll) addImportButton({ type: 'terms', place: (b) => termTools.prepend(b), onDone: reloadTerms });
@@ -96,7 +99,7 @@ function drawTerms() {
     const actions = [];
     if (state.overview.can.manageAll) {
       actions.push(smallButton(t('academics.edit'), () => openTerm(term)));
-      actions.push(smallButton(t('academics.delete'), (b) => removeTerm(term, b), { tone: 'btn--danger-soft' }));
+      if (term.status !== 'closed') actions.push(smallButton(t('academics.delete'), (b) => removeTerm(term, b), { tone: 'btn--danger-soft' }));
     }
     return rowCard({
       title: `${termLabel(term)} (${term.id})`,
@@ -159,6 +162,9 @@ export function termsChanged() {
 const eventName = (e) => pick(e.name) || t(`academics.eventKind.${e.kind}`);
 
 async function loadEvents() {
+  const closed = termClosed(view.eventTerm);
+  view.closed.hidden = !(closed && manageable());
+  if (view.addEvent) view.addEvent.hidden = closed;
   if (!view.eventTerm) {
     view.eventList.replaceChildren(emptyState(t('academics.events.noTerm')));
     return;
@@ -173,7 +179,7 @@ async function loadEvents() {
     events.sort((a, b) => a.startsOn.localeCompare(b.startsOn));
     view.eventList.replaceChildren(...events.map((e) => {
       const actions = [];
-      if (canManageUnit(e.unitId)) {
+      if (!closed && canManageUnit(e.unitId)) {
         actions.push(smallButton(t('academics.edit'), () => openEvent(e)));
         actions.push(smallButton(t('academics.delete'), (b) => removeEvent(e, b), { tone: 'btn--danger-soft' }));
       }
@@ -189,7 +195,9 @@ async function loadEvents() {
   }
 }
 
-function openEvent(e) {
+const outsideTerm = (term, { startsOn, endsOn }) => Boolean(term && term.startsOn && term.endsOn && startsOn && endsOn && (startsOn < term.startsOn || endsOn > term.endsOn));
+
+export function openEvent(e) {
   const kind = select('ac-ev-kind', EVENT_KINDS, e ? e.kind : 'registration', (v) => t(`academics.eventKind.${v}`));
   const name = pairFields('ac-ev-name', e && e.name, t('academics.name'), { need: '' });
   const starts = input('ac-ev-starts', e && e.startsOn, { type: 'date' });
@@ -210,6 +218,7 @@ function openEvent(e) {
     onSubmit: async () => {
       const body = { termId: view.eventTerm, kind: kind.value, name: name.value(), startsOn: starts.value, endsOn: ends.value, unitId: unit.value };
       if (e) body.id = e.id;
+      if (outsideTerm(term, body) && !(await confirmBox(t('academics.events.outsideTerm', { term: termLabel(term), dates: dateRange(term.startsOn, term.endsOn) }), { confirmLabel: t('academics.events.saveAnyway') }))) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
       await api('/academics/events', { method: 'POST', body });
       toast(t('academics.saved'));
       await loadEvents();

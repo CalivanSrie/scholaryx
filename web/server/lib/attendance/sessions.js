@@ -13,17 +13,22 @@ const intIn = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 module.exports = function sessions(svc) {
   const { db } = svc;
 
+  svc.unmarked = async (s, section) => {
+    if (!section) return [];
+    const marked = new Set((await db.listAttendanceMarks({ sessionId: s.id, limit: 5000 })).map((m) => m.userId));
+    const leaves = await svc.leaves(section);
+    return (await svc.roster(section.id)).filter((e) => !marked.has(e.userId)).map((e) => {
+      const covered = (leaves.get(e.userId) || []).some((l) => l.from <= s.date && s.date <= l.to);
+      return { userId: e.userId, status: covered ? 'excused' : 'absent', source: covered ? 'leave' : 'system' };
+    });
+  };
+
   svc.closeOne = async (s, by) => {
     let cur = s;
     for (let i = 0; i < 4; i += 1) {
       if (!cur || cur.status !== 'open') return cur;
       const section = await db.getSection(cur.sectionId);
-      const marked = new Set((await db.listAttendanceMarks({ sessionId: cur.id, limit: 5000 })).map((m) => m.userId));
-      const leaves = section ? await svc.leaves(section) : new Map();
-      const missing = (section ? await svc.roster(section.id) : []).filter((e) => !marked.has(e.userId)).map((e) => {
-        const covered = (leaves.get(e.userId) || []).some((l) => l.from <= cur.date && cur.date <= l.to);
-        return { userId: e.userId, status: covered ? 'excused' : 'absent', source: covered ? 'leave' : 'system' };
-      });
+      const missing = await svc.unmarked(cur, section);
       try {
         const closed = await db.closeAttendanceSession({ sessionId: cur.id, expectedVersion: cur.version, missing, at: svc.nowIso(), by });
         if (section) await svc.recompute(section);
@@ -61,6 +66,9 @@ module.exports = function sessions(svc) {
     if (!intIn(minutes, 1, R.MAX_MINUTES)) fields.minutes = 'invalid';
     const late = body.lateAfterMinutes === undefined || body.lateAfterMinutes === null ? cfg.lateAfterMinutes : body.lateAfterMinutes;
     if (!intIn(late, 0, R.MAX_MINUTES)) fields.lateAfterMinutes = 'invalid';
+    const given = (k) => body[k] !== undefined && body[k] !== null;
+    const asked = given('lateAfterMinutes') || (given('minutes') && cfg.lateAfterMinutes < cfg.defaultMinutes);
+    if (body.mode === 'qr' && asked && !fields.minutes && !fields.lateAfterMinutes && late >= minutes) fields.lateAfterMinutes = 'not_before_close';
     if (body.date !== undefined && body.date !== null && !AR.validDate(body.date)) fields.date = 'invalid';
     if (Object.keys(fields).length) throw svc.invalid(fields);
     const today = svc.today();

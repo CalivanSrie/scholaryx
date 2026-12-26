@@ -6,7 +6,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const vault = require('../vault');
 const { HttpError } = require('../http');
-const { inspect, sha256 } = require('../uploads');
+const { sha256 } = require('../uploads');
+const { checkUpload } = require('../file-checks/pool');
 
 const OWNER = /^[A-Za-z0-9-]{3,32}$/;
 const ID = /^f_([a-f0-9]{32})$/;
@@ -29,7 +30,7 @@ function createFileStore(dir, area, { olderPlain = false, purpose = 'student' } 
   };
 
   async function save(owner, buffer) {
-    const type = inspect(buffer, purpose);
+    const type = await checkUpload(buffer, purpose);
     if (!vault.hasKey('records')) throw new HttpError(503, 'records_key_missing');
     const id = `f_${crypto.randomBytes(16).toString('hex')}`;
     await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });

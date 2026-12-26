@@ -62,22 +62,39 @@ function contentVersion(files, form) {
   return crypto.hash('sha256', body, 'base64url');
 }
 
-function sealOf(requestId, s) {
-  const key = keyOf();
-  if (!key) return '';
+function sealedText(requestId, s) {
   const parts = [requestId, s.id, s.userId, s.status, s.note || '', s.at, s.files || []];
   // Why the teacher was asked is sealed too (records made before relations existed have none).
   if (s.relation) parts.push(s.relation, (s.course && s.course.sectionId) || '', s.reason || '');
   if (s.answers !== undefined) parts.push('answers', s.answers);
-  const body = JSON.stringify(parts);
-  return crypto.createHmac('sha256', key).update(body).digest('base64url');
+  return JSON.stringify(parts);
 }
 
-function sealOk(requestId, s) {
-  if (!s.seal) return false;
-  const expected = Buffer.from(sealOf(requestId, s));
-  const actual = Buffer.from(String(s.seal));
+const macOf = (key, text) => crypto.createHmac('sha256', key).update(text).digest('base64url');
+const sealOf = (requestId, s, key = keyOf()) => (key ? macOf(key, sealedText(requestId, s)) : '');
+const carriedText = (requestId, s, at) => JSON.stringify(['carried', sealedText(requestId, s), String(s.seal), at]);
+
+function sameText(a, b) {
+  const expected = Buffer.from(a);
+  const actual = Buffer.from(String(b));
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+function carriedOk(requestId, s, key = keyOf()) {
+  const c = s.carried;
+  return Boolean(key && s.seal && c && typeof c === 'object' && c.seal) && sameText(macOf(key, carriedText(requestId, s, c.at)), c.seal);
+}
+
+function sealOk(requestId, s, key = keyOf()) {
+  if (!s.seal || !key) return false;
+  return sameText(sealOf(requestId, s, key), s.seal) || carriedOk(requestId, s, key);
+}
+
+function carry(requestId, s, { now, old, at }) {
+  if (!s || !s.seal) return { state: 'none' };
+  if (sealOk(requestId, s, now)) return { state: 'current' };
+  if (!sealOk(requestId, s, old)) return { state: 'invalid' };
+  return { state: 'carried', signature: { ...s, carried: { at, seal: macOf(now, carriedText(requestId, s, at)) } } };
 }
 
 /** A new "please sign" entry. */
@@ -110,7 +127,7 @@ function answer(requestId, signer, { decision, note, files, form = null }) {
 }
 
 /** What the screens get: the record plus whether it still holds. */
-function describe(requestId, signers, files, form = null) {
+function describe(requestId, signers, files, form = null, { staff = false } = {}) {
   const now = JSON.stringify(fileFingerprints(files));
   const answersNow = answersFingerprint(form);
   return (signers || []).map((s) => {
@@ -132,6 +149,7 @@ function describe(requestId, signers, files, form = null) {
       out.at = s.at;
       out.note = s.note || '';
       out.sealOk = sealOk(requestId, s);
+      if (staff && carriedOk(requestId, s)) out.beforeKeyChange = true;
       out.filesChanged = JSON.stringify(s.files || []) !== now;
       out.answersChanged = (s.answers || '') !== answersNow;
     }
@@ -191,6 +209,6 @@ function approvalBlocker(requestId, signers, files, item = null, form = null) {
 }
 
 module.exports = {
-  initSigning, newSigner, answer, describe, approvalBlocker, latestPerTeacher, askAgainWhereChanged, contentVersion, answersFingerprint,
+  initSigning, carry, newSigner, answer, describe, approvalBlocker, latestPerTeacher, askAgainWhereChanged, contentVersion, answersFingerprint,
   MAX_SIGNERS, MAX_ENTRIES, KEY_NAME,
 };

@@ -62,7 +62,8 @@ function letterOf(row) {
 
 function creditsOf(row) {
   const c = credits(row.credits);
-  return row.creditPattern ? `${c} (${row.creditPattern})` : c;
+  if (!row.creditPattern) return c;
+  return row.creditPattern.includes('(') ? row.creditPattern : `${c} (${row.creditPattern})`;
 }
 
 function tableRows(view, lang) {

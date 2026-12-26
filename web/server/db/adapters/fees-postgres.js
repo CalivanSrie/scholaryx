@@ -87,9 +87,7 @@ module.exports = function feesPostgres({ rows, one, inTransaction, ConflictError
   const toDiff = (r) => r && { runId: r.run_id, studentId: r.student_id, invoiceId: r.invoice_id || null, ruleSatang: big(r.rule_satang), invoicedSatang: big(r.invoiced_satang) };
 
   const lock = (q, studentId) => q('SELECT pg_advisory_xact_lock(hashtext($1))', [`fee|${studentId}`]);
-  const lockAll = async (q, ids) => {
-    for (const id of [...new Set(ids)].sort()) await lock(q, id);
-  };
+  const lockAll = (q, ids) => q("SELECT pg_advisory_xact_lock(h) FROM (SELECT DISTINCT hashtext('fee|' || u) AS h FROM unnest($1::text[]) AS u ORDER BY 1) AS t", [ids.map(String)]);
   const outstandingQ = async (q, invoiceId) => big((await q("SELECT coalesce(sum(amount_satang), 0) AS n FROM scx_fee_entries WHERE invoice_id = $1", [invoiceId]))[0].n);
   const pendingQ = async (q, invoiceId) => big((await q("SELECT coalesce(sum(amount_satang), 0) AS n FROM scx_fee_payments WHERE invoice_id = $1 AND status = 'pending'", [invoiceId]))[0].n);
   const invoiceQ = async (q, id) => toInvoice((await q('SELECT * FROM scx_fee_invoices WHERE id = $1 FOR UPDATE', [id]))[0]);
@@ -696,7 +694,7 @@ module.exports = function feesPostgres({ rows, one, inTransaction, ConflictError
       return (await rows(`SELECT * FROM scx_fee_batches ${statuses ? 'WHERE status = ANY($3::text[])' : ''} ORDER BY at DESC, id DESC LIMIT $1 OFFSET $2`, [lim(limit), off(offset), ...(statuses ? [statuses] : [])])).map(toBatch);
     },
 
-    async decideFeeBatch({ id, expectedVersion, approve, by, at, lang, number }) {
+    async decideFeeBatch({ id, expectedVersion, approve, by, at, lang, langs = {}, number }) {
       let out = null;
       await inTransaction(async (q) => {
         const students = (await q("SELECT DISTINCT student_id FROM scx_fee_payments WHERE batch_id = $1 AND status = 'pending'", [id])).map((r) => r.student_id);
@@ -712,7 +710,7 @@ module.exports = function feesPostgres({ rows, one, inTransaction, ConflictError
         const list = (await q("SELECT * FROM scx_fee_payments WHERE batch_id = $1 AND status = 'pending' ORDER BY recorded_at, id FOR UPDATE", [id])).map(toPayment);
         const receipts = [];
         for (const p of list) {
-          if (approve) receipts.push((await confirmOneQ(q, p, { by, at, lang, number })).receipt);
+          if (approve) receipts.push((await confirmOneQ(q, p, { by, at, lang: langs[p.studentId] || lang, number })).receipt);
           else await q("UPDATE scx_fee_payments SET status = 'rejected', reason = 'batch_rejected', decided_by = $2, decided_at = $3::timestamptz, version = version + 1 WHERE id = $1", [p.id, by, at]);
         }
         const [saved] = await q('UPDATE scx_fee_batches SET status = $2, decided_by = $3, decided_at = $4::timestamptz, version = version + 1 WHERE id = $1 RETURNING *', [id, decided, by, at]);
@@ -824,6 +822,18 @@ module.exports = function feesPostgres({ rows, one, inTransaction, ConflictError
       if (Number(expectedVersion) === 0 && x.idemKey) {
         const had = toPlan(await one('SELECT * FROM scx_fee_plans WHERE idem_key = $1', [x.idemKey]));
         if (had) return { ...had, existing: true };
+      }
+      if (Number(expectedVersion) > 0 && x.status === 'approved') {
+        let saved = null;
+        await inTransaction(async (q) => {
+          await lock(q, x.studentId);
+          const inv = await invoiceQ(q, x.invoiceId);
+          const [cur] = await q('SELECT parts, version FROM scx_fee_plans WHERE id = $1 FOR UPDATE', [String(x.id)]);
+          if (!cur || Number(cur.version) !== Number(expectedVersion)) throw conflict('version');
+          if (!inv || inv.status !== 'issued' || (await outstandingQ(q, inv.id)) !== money.sum(cur.parts.map((p) => p.amountSatang))) throw conflict('plan_amount');
+          [saved] = await q("UPDATE scx_fee_plans SET status = 'approved', decided_at = $2::timestamptz, version = version + 1 WHERE id = $1 RETURNING *", [String(x.id), x.decidedAt || null]);
+        });
+        return toPlan(saved);
       }
       try {
         return await saveSimple('scx_fee_plans', ['id', 'invoice_id', 'student_id', 'parts', 'reason', 'status', 'case_id', 'created_by', 'created_at', 'decided_at', 'idem_key', 'idem_hash'],

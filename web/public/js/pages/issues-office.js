@@ -1,6 +1,6 @@
 import { boot, start } from '../core/boot.js';
 import { api } from '../core/api.js';
-import { h, icon } from '../core/dom.js';
+import { h } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { setUpTabs, table, field, say } from './office-tabs.js';
 import { P, enc, fail, btn, when, statusBadge, priorityBadge, dueCell, nameOf } from './issues-common.js';
@@ -33,7 +33,7 @@ async function queue(box, state, ctx) {
   const to = h('input', { type: 'date', value: f.to || '' });
   const filters = h('form', { class: 'iss-filters' }, field(t('issues.col.unit'), unit), field(t('issues.col.status'), status), field(t('issues.col.category'), category), field(t('issues.col.priority'), priority),
     field(t('issues.col.assignee'), assignee), field(t('issues.search'), q), field(t('issues.from'), from), field(t('issues.to'), to),
-    h('label', { class: 'iss-check' }, overdue, ' ', t('issues.onlyOverdue')), h('div', { class: 'iss-actions' }, h('button', { type: 'submit', class: 'btn btn--primary btn--sm' }, t('issues.apply'))));
+    h('label', { class: 'iss-check' }, overdue, ' ', t('issues.onlyOverdue')), h('div', { class: 'iss-actions' }, h('button', { type: 'submit', class: 'btn btn--outline btn--sm' }, t('issues.apply'))));
   filters.addEventListener('submit', (event) => {
     event.preventDefault();
     const next = { unitId: unit.value, status: status.value, category: category.value, priority: priority.value, assignee: assignee.value, overdue: overdue.checked ? '1' : '', q: q.value.trim(), from: from.value, to: to.value };
@@ -44,11 +44,11 @@ async function queue(box, state, ctx) {
   ]);
   const c = data.counts;
   box.replaceChildren(
-    h('p', { class: 'iss-counts' }, icon('clipboard'), t('issues.counts', { open: String(c.open), fresh: String(c.new), unassigned: String(c.unassigned), overdue: String(c.overdue) })),
+    h('p', { class: 'iss-counts' }, t('issues.counts', { open: String(c.open), fresh: String(c.new), unassigned: String(c.unassigned), overdue: String(c.overdue) })),
     filters,
     rows.length ? table(P, [t('issues.col.ref'), t('issues.col.title'), t('issues.col.place'), t('issues.col.priority'), t('issues.col.status'), t('issues.col.assignee'), t('issues.col.due'), t('issues.col.created')], rows)
       : h('p', { class: 'empty' }, t('issues.noneHere')),
-    h('p', { class: 'iss-hint' }, t('issues.total', { n: String(data.total) })),
+    data.total ? h('p', { class: 'iss-hint' }, t('issues.total', { n: String(data.total) })) : '',
     h('div', { class: 'iss-actions' },
       state.offset > 0 ? btn(t('issues.prev'), () => queue(box, { ...state, offset: Math.max(0, state.offset - PAGE) }, ctx)) : '',
       state.offset + PAGE < data.total ? btn(t('issues.next'), () => queue(box, { ...state, offset: state.offset + PAGE }, ctx)) : ''),
@@ -74,7 +74,7 @@ async function reportView(box, ctx) {
       t('issues.report.meanHours')], rows) : h('p', { class: 'empty' }, t('issues.noneHere')));
   }
   const form = h('form', { class: 'iss-filters' }, field(t('issues.col.unit'), unit), field(t('issues.from'), from), field(t('issues.to'), to),
-    h('div', { class: 'iss-actions' }, h('button', { type: 'submit', class: 'btn btn--primary btn--sm' }, t('issues.apply'))));
+    h('div', { class: 'iss-actions' }, h('button', { type: 'submit', class: 'btn btn--outline btn--sm' }, t('issues.apply'))));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     run().catch(fail);

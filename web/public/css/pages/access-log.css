@@ -14,7 +14,6 @@
 .al-who { display: grid; gap: 0.125rem; min-width: 0; }
 .al-role { font-size: var(--fs-xs); color: var(--c-text-3); overflow-wrap: anywhere; }
 .al-ref { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.al-empty { margin: 0; padding: 1.5rem 1rem; text-align: center; color: var(--c-text-2); background: var(--c-surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow-wrap: anywhere; }
 @media (max-width: 36em) {
   .al-bar .field { max-width: none; }
   .al-table th, .al-table td { padding: 0.5rem; }

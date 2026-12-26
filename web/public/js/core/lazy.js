@@ -8,6 +8,9 @@ const page = new URL(import.meta.url).searchParams.get('page') || '';
 const EVENTS = ['pointerdown', 'keydown', 'touchstart', 'focusin', 'wheel', 'scroll'];
 const IDLE_WAIT_MS = 1500; // at most this long after the page is shown
 
+const scripts = (/^\/js\/~[\w-]+\//.exec(new URL(import.meta.url).pathname) || ['/js/'])[0];
+const placed = (href) => href.replace(/^\/js\//, scripts);
+
 let started = false;
 let ready = false;
 const held = [];
@@ -22,7 +25,7 @@ function fetchModules() {
     if (!/^\/js\/[a-z0-9/-]+\.js$/.test(href)) continue;
     const link = document.createElement('link');
     link.rel = 'modulepreload';
-    link.href = href;
+    link.href = placed(href);
     document.head.append(link);
   }
 }
@@ -32,11 +35,12 @@ function load() {
   started = true;
   EVENTS.forEach((type) => removeEventListener(type, load, true));
   fetchModules();
-  import(`/js/pages/${page}.js`).catch((err) => {
+  import(placed(`/js/pages/${page}.js`)).catch((err) => {
     console.error(err);
-    ready = true; // let held forms through rather than keep them forever
+    ready = true;
     document.documentElement.dataset.pageReady = '1';
     document.documentElement.dataset.pageSettled = '1';
+    if (held.length) location.reload();
   });
 }
 
@@ -51,6 +55,15 @@ if (/^[a-z][a-z-]{0,40}$/.test(page)) {
     load();
   }, true);
 
+  addEventListener('submit', (event) => {
+    const form = event.target;
+    if (event.defaultPrevented || form.hasAttribute('action') || form.getAttribute('method') !== 'post') return;
+    event.preventDefault();
+    location.reload();
+  });
+
+  document.querySelectorAll('button[data-wait-loader]').forEach((button) => { button.disabled = false; });
+
   document.addEventListener('scx:ready', () => {
     ready = true;
     document.documentElement.dataset.pageReady = '1';
@@ -64,6 +77,7 @@ if (/^[a-z][a-z-]{0,40}$/.test(page)) {
   }
 
   const whenIdle = () => ('requestIdleCallback' in window ? requestIdleCallback(load, { timeout: IDLE_WAIT_MS }) : setTimeout(load, 200));
-  if (document.readyState === 'complete') whenIdle();
+  if (scripts !== '/js/') load();
+  else if (document.readyState === 'complete') whenIdle();
   else addEventListener('load', whenIdle, { once: true });
 }

@@ -166,6 +166,18 @@ docgen.registerSource('fees.invoice_table', {
     return { rows: i.lines.map((l) => [l.code, pick(l.name, o.lang), String(l.quantity), fmt(l.amountSatang, i.currency, o.lang)]) };
   },
 });
+const HOW = {
+  en: { promptPay: 'How to pay: pay at the finance office, transfer to the institution account, or scan the PromptPay code below.', plain: 'How to pay: pay at the finance office or transfer to the institution account.',
+    slips: 'Then upload the slip on the fees page or wait for finance to confirm.', wait: 'Finance then confirms the payment.' },
+  th: { promptPay: 'วิธีชำระ: ชำระที่งานการเงิน โอนเข้าบัญชีของสถาบัน หรือสแกนพร้อมเพย์ด้านล่าง', plain: 'วิธีชำระ: ชำระที่งานการเงิน หรือโอนเข้าบัญชีของสถาบัน',
+    slips: 'แล้วอัปโหลดหลักฐานการโอนในหน้าค่าใช้จ่าย หรือรอการเงินยืนยัน', wait: 'แล้วรอการเงินยืนยัน' },
+};
+text('fees.invoice_how', { en: 'How to pay (names PromptPay only when it is on)', th: 'วิธีชำระ (กล่าวถึงพร้อมเพย์เฉพาะเมื่อเปิดใช้)' }, async (s, o) => {
+  const words = HOW[o.lang] || HOW.en;
+  if (o.preview) return `${words.promptPay} ${words.slips}`;
+  const fees = require('../approvals').flowFor(o.db).fees;
+  return `${fees.promptPayFor(await invoiceOf(s, o)) ? words.promptPay : words.plain} ${fees.slipsOn() ? words.slips : words.wait}`;
+});
 text('fees.qr_payee', { en: 'PromptPay payee name', th: 'ชื่อผู้รับเงินพร้อมเพย์' }, async (s, o) => {
   if (o.preview) return o.lang === 'th' ? 'มหาวิทยาลัยตัวอย่าง' : 'Example University';
   const pp = require('../approvals').flowFor(o.db).fees.promptPayFor(await invoiceOf(s, o));

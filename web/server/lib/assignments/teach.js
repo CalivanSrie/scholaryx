@@ -1,6 +1,8 @@
 'use strict';
 
 const R = require('./rules');
+const { holdOwnFiles } = require('../keyed-lock');
+const { dutiesOutside, unitNameOf } = require('../academics/outside');
 
 const FIELDS = ['title', 'instructions', 'attachmentIds', 'opensAt', 'dueAt', 'lateUntil', 'latePenaltyPercent', 'maxScore', 'maxFiles', 'allowText', 'gradeComponentId'];
 const PUBLISHED_FIELDS = new Set(['title', 'instructions', 'attachmentIds', 'dueAt', 'lateUntil', 'latePenaltyPercent', 'gradeComponentId', 'maxScore']);
@@ -114,16 +116,20 @@ module.exports = function teach(svc) {
     if (!svc.rights.mayTeach(user)) return { termId: '', items: [] };
     const termId = svc.termOf(query) || await svc.academics.currentTermId();
     const items = [];
+    const outside = [];
     if (!termId) return { termId: '', items };
     for (const s of await db.listSections({ teacherId: user.id, termId, limit: 200 })) {
-      if (!(await svc.rights.teaches(user, s))) continue;
+      if (!(await svc.rights.teaches(user, s))) {
+        if (dutiesOutside(svc, user, s).includes('assignments')) outside.push({ sectionId: s.id, courseCode: s.courseCode, courseName: await svc.courseName(s.courseCode), section: s.section, unit: unitNameOf(svc.access, s) });
+        continue;
+      }
       items.push({
         sectionId: s.id, courseCode: s.courseCode, courseName: await svc.courseName(s.courseCode), section: s.section, termId: s.termId,
         students: (await db.listSectionEnrollments({ sectionId: s.id, status: R.COUNTED })).filter((e) => R.COUNTED.includes(e.status)).length,
         assignments: await db.countAssignments({ sectionId: s.id }),
       });
     }
-    return { termId, items };
+    return { termId, items, ...(outside.length ? { outside } : {}) };
   };
 
   svc.sectionView = async (user, sectionId, query) => {
@@ -202,6 +208,17 @@ module.exports = function teach(svc) {
     return { assignment: await svc.fullAssignment(saved, section) };
   };
 
+  svc.reopenAssignment = async (user, id, body) => {
+    const { a, section } = await svc.owned(user, id);
+    const version = versionOf(body);
+    if (a.status !== 'closed') throw svc.fail(409, 'not_closed');
+    if (version !== a.version) throw svc.fail(409, 'assignment_changed');
+    if (!(await svc.termOpen(section))) throw svc.fail(409, 'term_closed');
+    const saved = await saving({ ...a, status: 'published', editors: editors(a, user) }, a.version);
+    svc.audit({ action: 'assignment_reopened', name: `${saved.id} ${section.id}` }, user);
+    return { assignment: await svc.fullAssignment(saved, section) };
+  };
+
   svc.remove = async (user, id, body) => {
     const { a, section } = await svc.owned(user, id);
     const version = versionOf(body);
@@ -214,7 +231,9 @@ module.exports = function teach(svc) {
     }
     if (svc.files) {
       const used = await svc.usedFiles(section.id);
-      for (const f of await svc.filesOf(section.id, svc.attachmentOwners(a, section), a.attachmentIds)) if (!used.has(f.id)) await svc.files.remove(section.id, f.owner, f.id);
+      for (const f of await svc.filesOf(section.id, svc.attachmentOwners(a, section), a.attachmentIds)) {
+        if (!used.has(f.id)) await svc.files.remove(section.id, f.owner, f.id, async () => (await svc.usedFiles(section.id)).has(f.id));
+      }
     }
     return { deleted: true };
   };
@@ -262,4 +281,6 @@ module.exports = function teach(svc) {
     }
     return { assignment: svc.pubAssignment(a), items, total: rows.length };
   };
+
+  holdOwnFiles(svc, ['create', 'update']);
 };

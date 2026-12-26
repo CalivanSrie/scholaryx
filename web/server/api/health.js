@@ -41,6 +41,7 @@ function register(route, ctx) {
     x.requireViewer(user);
     take('check', 'all');
     const result = await x.check({ deep: true });
+    x.forgetReadiness();
     ctx.settings.audit({ action: 'health_checked', name: result.probes.map((p) => p.key).join(','), by: user.id, byName: user.name || '' });
     return x.view(result);
   }, opt);
@@ -50,6 +51,13 @@ function register(route, ctx) {
     x.requireViewer(user);
     take('reads', user.id);
     return x.history();
+  }, opt);
+
+  route('GET', '/api/admin/health/readiness', async ({ user }) => {
+    const x = ready();
+    x.requireViewer(user);
+    take('reads', user.id);
+    return x.readiness();
   }, opt);
 
   route('GET', '/api/health/live', async ({ req, res }) => {

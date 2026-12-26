@@ -1,6 +1,7 @@
 'use strict';
 
 const EV = require('../evaluation');
+const F = require('./facts');
 
 const STEPS = [{
   id: 'approve', name: { en: 'Approval to open the evaluation', th: 'อนุมัติเปิดการประเมินการสอน' }, approvers: [{ kind: 'permission', permission: 'evaluation.manage' }],
@@ -24,6 +25,7 @@ function registerTypes(registry, flowFor) {
     name: { en: 'Teaching evaluation round to open', th: 'รอบประเมินการสอนที่ขอเปิด' },
     defaultSteps: STEPS,
     describe,
+    facts: F.inTerm({ en: 'Sections', th: 'จำนวนกลุ่มเรียน' }),
     href: (c) => `/evaluation-office?case=${encodeURIComponent(c.id)}`,
     actions: ['approve', 'return', 'reject'],
     forceProof: true,

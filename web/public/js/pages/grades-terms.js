@@ -4,6 +4,7 @@ import { truncate } from '../core/gpa-math.js';
 
 export const LOCK = '-LOCK-';
 export const SUM_KEYS = ['register', 'earn', 'ca', 'gp', 'gpa'];
+const FOLLOWED = { pending: 'filed', changed: 'changed', closed: 'closed' };
 const SUM_LABELS = { register: 'C.Register', earn: 'C.Earn', ca: 'CA', gp: 'GP', gpa: 'GPA' };
 
 export const decimalsOf = (data) => (data && (data.decimals === 3 || data.decimals === 2) ? data.decimals : 2);
@@ -18,6 +19,7 @@ export function creditText(n) {
   return String(Math.round(Number(n) * 10) / 10);
 }
 
+const creditsWithHours = (r) => (!r.creditPattern ? creditText(r.credits) : r.creditPattern.includes('(') ? r.creditPattern : `${creditText(r.credits)} (${r.creditPattern})`);
 export const sumValue = (sum, key, d) => (key === 'gp' || key === 'gpa' ? fixed((sum || {})[key], d) : creditText((sum || {})[key]));
 export const sumLabel = (key) => SUM_LABELS[key];
 export const termName = (term) => pick(term.name) || term.termId;
@@ -34,7 +36,7 @@ export function sumTable(rows, d, caption) {
 function appealState(row) {
   const a = row.appeal;
   if (!a || typeof a !== 'object' || row.locked) return null;
-  if (a.status) return { status: String(a.status), note: typeof a.note === 'string' ? a.note : '' };
+  if (a.status) return { status: String(a.status), follow: a.follow, note: typeof a.note === 'string' ? a.note : '' };
   const until = a.until ? Date.parse(a.until) : NaN;
   if (a.canAppeal === false || !(until > Date.now())) return null;
   return { open: true, until: a.until };
@@ -52,15 +54,15 @@ function gradeCell(row) {
 
 function appealCell(row, onAppeal) {
   const state = appealState(row);
+  if (!state) return h('td', { class: 'gp-appeal gp-appeal--none' });
   const cell = h('td', { class: 'gp-appeal', 'data-label': t('gradepage.col.review') });
-  if (!state) return cell;
   if (state.open) {
     cell.append(h('button', { type: 'button', class: 'btn btn--soft btn--sm', onclick: () => onAppeal(row) }, t('gradepage.appeal.ask')),
       h('span', { class: 'gp-note gp-note--small' }, t('gradepage.appeal.until', { date: formatDate(state.until) })));
     return cell;
   }
-  const status = state.status === 'applied' ? 'accepted' : state.status;
-  const known = ['pending', 'accepted', 'rejected', 'withdrawn'].includes(status) ? status : 'pending';
+  const status = state.status === 'applied' ? FOLLOWED[state.follow] || 'accepted' : state.status;
+  const known = ['pending', 'accepted', 'filed', 'changed', 'closed', 'rejected', 'withdrawn'].includes(status) ? status : 'pending';
   cell.append(h('span', { class: `status-tag gp-tag gp-tag--${known}` }, t(`gradepage.appeal.status.${known}`)));
   if (state.note) cell.append(h('span', { class: 'gp-note gp-note--small' }, state.note));
   return cell;
@@ -74,7 +76,7 @@ function termCard(term, data, onAppeal) {
   const rows = (term.rows || []).map((r) => h('tr', { class: r.locked ? 'gp-row gp-row--locked' : 'gp-row' },
     h('td', { class: 'gp-code', 'data-label': t('gradepage.col.code') }, r.courseCode || ''),
     h('td', { class: 'gp-course', 'data-label': t('gradepage.col.course') }, pick(r.courseName)),
-    h('td', { class: 'gp-credits', 'data-label': t('gradepage.col.credits') }, r.creditPattern ? `${creditText(r.credits)} (${r.creditPattern})` : creditText(r.credits)),
+    h('td', { class: 'gp-credits', 'data-label': t('gradepage.col.credits') }, creditsWithHours(r)),
     gradeCell(r),
     anyAppeal ? appealCell(r, onAppeal) : null));
   const calculated = term.state !== 'not_calculated';
@@ -87,6 +89,7 @@ function termCard(term, data, onAppeal) {
       h('caption', { class: 'visually-hidden' }, termName(term)),
       h('thead', {}, h('tr', {}, head.map((label) => h('th', { scope: 'col' }, label)))),
       h('tbody', {}, rows)),
+    (term.rows || []).some((r) => !r.locked && r.repeat === 'superseded') ? h('p', { class: 'gp-note gp-note--small', 'aria-hidden': 'true' }, `( ) = ${t('gradepage.superseded')}`) : null,
     sumTable([[t('gradepage.sum.thisSemester'), term.term], [t('gradepage.sum.cumulative'), term.cumulative]], d, ''));
 }
 

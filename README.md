@@ -63,6 +63,11 @@ Admins switch each optional system on or off in **Admin → Systems**. By their 
 Every system and feature: [docs/FEATURES.md](docs/FEATURES.md). It works in any web browser, in English and Thai, and
 as a mobile app for Android and iOS.
 
+**The Android app** (`.apk`) is with each release under **[Releases](https://github.com/CalivanSrie/scholaryx/releases)**.
+It opens with a page where people type the https address of their university's system, or try the demo. To give your
+university an app with its own name and icon, or an iPhone a button on its home screen, see
+[docs/APP-STORES.md](docs/APP-STORES.md).
+
 ## 🚀 Quick start
 
 You need **[Node.js](https://nodejs.org) 24 or newer** (26 recommended). To try Scholaryx there is nothing else to

@@ -13,9 +13,6 @@
 .inbox-bulk[hidden], .inbox-demo[hidden], .inbox-more[hidden] { display: none; }
 .inbox-demo p { flex: 1 1 16rem; min-width: 0; font-size: var(--fs-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
 .inbox-more { display: flex; justify-content: center; }
-.inbox .job__head { grid-template-columns: auto minmax(0, 1fr) auto; }
-.inbox .job__pick:empty { display: none; }
-.inbox .job__head:has(.job__pick:empty) { grid-template-columns: minmax(0, 1fr) auto; }
 
 .sheet--case { max-width: min(46rem, 100%); max-height: min(92dvh, 100%); overflow-y: auto; }
 .case-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.75rem; align-items: start; }

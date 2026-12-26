@@ -15,10 +15,10 @@ const { normalize: normalizeLanguages } = require('./languages');
 const MODES = ['real', 'demo'];
 const DERIVED_SECRETS = ['SCX_FILES_KEY', 'SCX_2FA_KEY', 'SCX_SIGNING_KEY', 'SCX_AUDIT_KEY', 'SCX_FORM_KEY', 'SCX_RECORDS_KEY'];
 const DEMO_FEATURES_OFF = ['sso', 'translator', 'dirSync', 'admissions'];
-const DEMO_HIDDEN_SECRETS = ['SCX_ANTHROPIC_API_KEY', 'SCX_SSO_CLIENT_SECRET', 'SCX_TURNSTILE_SECRET_KEY', 'SCX_TURNSTILE_SITE_KEY', 'SCX_DIRSYNC_MS_SECRET', 'SCX_DIRSYNC_GOOGLE_KEY', 'SCX_ADMISSIONS_KEY'];
-const DEMO_LOCKED_PERMISSIONS = ['system.mode', 'admin.roles', 'site.edit', 'faculty.site', 'staff.content', 'docgen.manage', 'translate.use'];
+const DEMO_HIDDEN_SECRETS = ['SCX_ANTHROPIC_API_KEY', 'SCX_SSO_CLIENT_SECRET', 'SCX_TURNSTILE_SECRET_KEY', 'SCX_TURNSTILE_SITE_KEY', 'SCX_DIRSYNC_MS_SECRET', 'SCX_DIRSYNC_GOOGLE_KEY', 'SCX_ADMISSIONS_KEY', 'SCX_ADMISSIONS_KEY_PREVIOUS'];
+const DEMO_LOCKED_PERMISSIONS = ['system.mode', 'admin.roles', 'site.edit', 'faculty.site', 'staff.content', 'announcements.post', 'docgen.manage', 'translate.use', 'academics.manage', 'fees.manage', 'stats.manage'];
 const PRIVATE_FILES = ['settings.json', 'admin-audit.log', 'admin-audit.head', 'sessions.json', 'sessions.reset', 'login-locks.json', 'notifications-seen.json', 'password-resets.json', 'known-secrets.json', 'jobs.json', 'imports', 'dirsync.json'];
-const QUICK_TRY = { student: '64000001', teacher: 'teacher-001', staff: 'staff-001', admin: 'admin' };
+const QUICK_TRY = { student: '64000001', teacher: 'teacher-001', staff: 'staff-001', approver: 'approver-001', admin: 'admin' };
 const SAMPLE_SEED = path.join(ROOT, 'scripts', 'fixtures', 'seed.json');
 const SAMPLE_FILES = path.join(ROOT, 'scripts', 'fixtures', 'files');
 const DEMO_SUFFIX = '_demo';
@@ -33,6 +33,9 @@ class SiteModeError extends Error {
 const privateRoot = () => privateDirFor(ROOT);
 const stateFile = () => path.join(privateRoot(), 'site-mode.json');
 const demoDir = () => path.join(privateRoot(), 'demo');
+
+const datedSeedFile = () => path.join(demoDir(), 'seed.json');
+const demoSeed = () => (fs.existsSync(datedSeedFile()) ? datedSeedFile() : SAMPLE_SEED);
 
 function lockedMode() {
   const v = String(process.env.SCX_SITE_MODE_LOCK || '').trim().toLowerCase();
@@ -186,7 +189,7 @@ function dbIdentity(mode, config) {
 function dbConfig(mode, database) {
   if (mode === 'real') return database;
   if (database.adapter === 'json') {
-    return { ...database, json: { ...(database.json || {}), file: paths('demo', { database }).json, seed: SAMPLE_SEED } };
+    return { ...database, json: { ...(database.json || {}), file: paths('demo', { database }).json, seed: demoSeed() } };
   }
   if (database.adapter === 'postgres') return { ...database, postgres: { ...(database.postgres || {}), url: demoDbUrl(database) } };
   throw new SiteModeError('demo_not_supported');
@@ -441,7 +444,7 @@ function nightlyDue(state, now = Date.now()) {
 
 module.exports = {
   MODES, DERIVED_SECRETS, DEMO_FEATURES_OFF, DEMO_HIDDEN_SECRETS, demoSecret, DEMO_LOCKED_PERMISSIONS, PRIVATE_FILES, QUICK_TRY, SAMPLE_SEED, SAMPLE_FILES, DEMO_SUFFIX,
-  SiteModeError, privateRoot, stateFile, demoDir, lockedMode, readState, writeState, current, paths, stores, overlaps,
+  demoSeed, datedSeedFile, SiteModeError, privateRoot, stateFile, demoDir, lockedMode, readState, writeState, current, paths, stores, overlaps,
   parseDbUrl, realDbUrl, demoDbUrl, dbIdentity, dbConfig, assertSeparate, demoAvailable, admissionsJsonFile, admissionsDbUrl, admissionsIdentity, assertAdmissionsSeparate, ADMISSIONS_FILE, deriveSecret, deriveFrom, envFor, demoEmailDomain,
   settingsFor, realShared, ensureRealKeys, demoLimits, manifestOf, bangkokDay, nightlyDue,
 };

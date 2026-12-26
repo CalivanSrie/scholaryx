@@ -3,6 +3,7 @@ import { api } from '../core/api.js';
 import { $, h, icon } from '../core/dom.js';
 import { t, pick, formatDate } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { toast } from '../core/toast.js';
 import { withProof } from '../components/proof-dialog.js';
 import { openCaseDialog } from './grade-staff-common.js';
@@ -14,11 +15,7 @@ const CASE_ID = /^[\w-]{1,64}$/;
 const tabs = [];
 const views = {};
 
-function say(text) {
-  const box = $('#gd-message');
-  box.textContent = text;
-  box.hidden = !text;
-}
+const say = (text) => tell($('#gd-message'), text);
 
 export function renderCheck(data, { own = false, onCurriculum = null, curricula = [], onApply = null, onWithdraw = null } = {}) {
   const parts = [];
@@ -154,7 +151,7 @@ start(async () => {
   });
   $('#gd-tabs').hidden = tabs.length < 2;
   $('#gd-standing-link').hidden = !(me && me.standing && me.standing.office);
-  if (g.office || g.advisor) Object.assign(views, setUpOffice({ renderCheck, canAskStatus: perms.has('records.manage') }));
+  if (g.office || g.advisor) Object.assign(views, setUpOffice({ renderCheck, office: g.office, canAskStatus: perms.has('records.manage') }));
   window.addEventListener('hashchange', show);
   await show();
   const caseId = new URLSearchParams(location.search).get('case');

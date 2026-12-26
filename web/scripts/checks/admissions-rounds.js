@@ -70,7 +70,9 @@ async function admissionsRoundsUnitChecks({ check }) {
     assert.deepEqual(S.readSettings({}), { maxChoices: 1, codeMinutes: 10, confirmDays: 7, retentionDays: 365, publicListing: true, studentIdFormat: '{YY}{faculty:2}{seq:4}' });
     assert.deepEqual(S.getSettings({ get: () => ({}) }), S.DEFAULTS);
     assert.deepEqual(S.getSettings({ get: () => ({ admissions: { maxChoices: 99 } }) }), S.DEFAULTS, 'a broken saved value falls back to the defaults');
-    const ok = S.readSettings({ maxChoices: 5, codeMinutes: 30, confirmDays: 1, retentionDays: 1825, publicListing: false, studentIdFormat: 'S{YYYY}-{seq:6}' });
+    const older = { maxChoices: 4, codeMinutes: 30, confirmDays: 3, retentionDays: 400, publicListing: false, studentIdFormat: 'S{YYYY}-{seq:6}' };
+    assert.deepEqual(S.getSettings({ get: () => ({ admissions: older }) }), { ...older, codeMinutes: 10 }, 'a longer time saved by an older version becomes 10 minutes and nothing else changes');
+    const ok = S.readSettings({ maxChoices: 5, codeMinutes: 10, confirmDays: 1, retentionDays: 1825, publicListing: false, studentIdFormat: 'S{YYYY}-{seq:6}' });
     assert.equal(ok.maxChoices, 5);
     const bad = (given) => {
       try {
@@ -81,7 +83,7 @@ async function admissionsRoundsUnitChecks({ check }) {
       return null;
     };
     assert.deepEqual(bad({ maxChoices: 6 }), { maxChoices: 'invalid' });
-    assert.deepEqual(bad({ codeMinutes: 4 }), { codeMinutes: 'invalid' });
+    for (const codeMinutes of [4, 11]) assert.deepEqual(bad({ codeMinutes }), { codeMinutes: 'invalid' });
     assert.deepEqual(bad({ confirmDays: 31 }), { confirmDays: 'invalid' });
     assert.deepEqual(bad({ retentionDays: 89 }), { retentionDays: 'invalid' });
     assert.deepEqual(bad({ publicListing: 'yes' }), { publicListing: 'invalid' });

@@ -217,10 +217,7 @@ async function ciChecks({ check, top }) {
     assert.equal(co.with['fetch-depth'], 0, 'gitleaks sees the whole history');
   });
 
-  await check('s13c oss: the pull request bot stays as it was (it runs no code from a pull request), and Dependabot looks weekly at npm in web/ and app/ and at the GitHub actions, in groups', () => {
-    const bot = fs.readFileSync(path.join(top, '.github', 'workflows', 'close-pull-requests.yml'), 'utf8');
-    assert.match(bot, /pull_request_target/);
-    assert.doesNotMatch(bot, /actions\/checkout|npm |node /);
+  await check('s13c oss: Dependabot looks weekly at npm in web/ and app/ and at the GitHub actions, in groups', () => {
     const dep = parseYaml(fs.readFileSync(path.join(top, '.github', 'dependabot.yml'), 'utf8'));
     assert.equal(dep.version, 2);
     const seen = dep.updates.map((u) => `${u['package-ecosystem']} ${u.directory}`).sort();
@@ -232,19 +229,21 @@ async function ciChecks({ check, top }) {
     }
   });
 
-  await check('s13c oss: the pull request bot closes a pull request from a person here, but not one from Dependabot, and closes nothing in a fork', () => {
-    const { jobs } = parseYaml(fs.readFileSync(path.join(top, '.github', 'workflows', 'close-pull-requests.yml'), 'utf8'));
-    const { if: condition = 'true' } = jobs.close;
-    assert.match(condition, /^[\w.\s=!&'[\]-]+$/, condition);
-    const closes = (login, fork) => new Function('github', `return (${condition});`)({ repository_owner: 'the-owner', event: { repository: { fork }, pull_request: { user: { login } } } });
-    assert.equal(closes('someone', false), true, 'a person');
-    assert.equal(closes('dependabot', false), true, 'a person whose name only looks like the bot');
-    assert.equal(closes('dependabot[bot]', false), false, 'Dependabot');
-    assert.equal(closes('the-owner', false), false, 'the owner of the repository');
-    const run = jobs.close.steps.map((s) => s.run || '').join('\n');
-    assert.ok(run.indexOf('gh pr close "$PR"') >= 0 && run.indexOf('gh pr lock "$PR"') > run.indexOf('gh pr close "$PR"'), 'it is locked after it is closed, so nobody goes on commenting there');
-    assert.equal(closes('someone', true), false, 'a person in a fork');
-    assert.equal(closes('dependabot[bot]', true), false, 'Dependabot in a fork');
+  await check('s13c oss: nothing starts by itself from a pull request, so a private copy can take them, and the guides say the public project takes none for now, not that a bot closes them', () => {
+    const dir = path.join(top, '.github', 'workflows');
+    const files = fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name));
+    assert.ok(files.includes('ci.yml'));
+    for (const name of files) {
+      const { on } = parseYaml(fs.readFileSync(path.join(dir, name), 'utf8'));
+      const events = typeof on === 'string' ? [on] : Array.isArray(on) ? on : Object.keys(on || {});
+      assert.ok(events.length, `${name} has a trigger`);
+      assert.deepEqual(events.filter((e) => /^(pull_request|workflow_run|issue_comment)/.test(e)), [], name);
+    }
+    for (const name of ['README.md', 'CONTRIBUTING.md', path.join('web', 'README.md'), path.join('.github', 'pull_request_template.md')]) {
+      const text = fs.readFileSync(path.join(top, name), 'utf8').replace(/\n>?\s*/g, ' ');
+      assert.match(text, /does not accept pull requests at the moment/, name);
+      assert.doesNotMatch(text, /permanently closed|now or later|A bot closes|closed automatically/, name);
+    }
   });
 }
 

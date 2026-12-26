@@ -7,6 +7,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { testPort, waitForServer } = require('../lib/ports');
 const { SAMPLE_SEED, useSampleConfig } = require('../lib/fixtures');
+const { softDevice } = require('../lib/soft-device');
 const { hostWorld, until, setEnv } = require('./site-host-fixes');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -149,14 +150,14 @@ function twoStepWorld() {
 }
 
 async function twoStepChecks({ check }) {
-  await check('demo two-step (F2): a demo sign-in step sent to the code route is refused as expired and never counts against the sample account, so others can still press the pass button', async () => {
+  await check('demo two-step (F2): a demo sign-in step sent to the code route is refused, ends after five tries and never counts against the sample account, so others can still press the pass button', async () => {
     await withLock('demo', async () => {
       const t = twoStepWorld();
       for (let round = 0; round < 3; round += 1) {
         const req = t.waiting('u-admin', `198.18.40.${round + 1}`);
         for (let i = 0; i < 5; i += 1) {
           const r = await t.typed(req);
-          assert.deepEqual([r.status, r.code], [401, 'two_factor_expired'], `round ${round} try ${i}`);
+          assert.deepEqual([r.status, r.code], [401, i < 4 ? 'wrong_code' : 'two_factor_expired'], `round ${round} try ${i}`);
         }
       }
       assert.deepEqual(t.sessions, []);
@@ -170,9 +171,9 @@ async function twoStepChecks({ check }) {
     await withLock('demo', async () => {
       const t = twoStepWorld();
       const results = [];
-      for (let i = 0; i < 31; i += 1) results.push(await t.pass(t.waiting(i % 2 ? 'u-admin' : 'u-staff', '198.18.41.7')));
-      assert.ok(results.slice(0, 30).every((r) => r.ok), JSON.stringify(results.filter((r) => !r.ok)));
-      assert.deepEqual([results[30].status, results[30].code], [429, 'too_many_attempts']);
+      for (let i = 0; i < 61; i += 1) results.push(await t.pass(t.waiting(i % 2 ? 'u-admin' : 'u-staff', '198.18.41.7')));
+      assert.ok(results.slice(0, 60).every((r) => r.ok), JSON.stringify(results.filter((r) => !r.ok)));
+      assert.deepEqual([results[60].status, results[60].code], [429, 'too_many_attempts']);
       const elsewhere = await t.pass(t.waiting('u-admin', '198.18.41.8'));
       assert.equal(elsewhere.ok, true, 'another address is not held up');
     });
@@ -227,7 +228,7 @@ async function guardChecks({ check }) {
     const staff = { id: 'u-staff', role: 'staff', active: true };
     for (const [m, p] of [
       ['GET', '/api/admin/roles/a%2Fb'], ['GET', '/api/admin/roles/a%5Cb'], ['POST', '/api/imports/a%2Fb/commit'],
-      ['POST', '/api/imports/x%2F..%2Fy/commit'], ['POST', '/api/stats/templates/a%2Fb/export'],
+      ['POST', '/api/imports/x%2F..%2Fy/commit'], ['POST', '/api/imports/a%2Fb/preview'],
       ['POST', '/api/privacy/office/requests/a%2Fb/prepare-export'], ['POST', '/api/admissions/rounds/a%2Fb/enrol'],
     ]) {
       assert.equal(outcome(() => g.lockedRoute(m, p)), '403 demo_locked', `${m} ${p}`);
@@ -238,10 +239,22 @@ async function guardChecks({ check }) {
     }
   });
 
+  await check('demo guard: the sample student may add and remove passkeys to try them, and nothing else of the account; staff and admins may not', async () => {
+    const g = fakeGuard();
+    const student = { id: 'u-student', role: 'student', active: true };
+    const mine = ['/api/passkeys/register/options', '/api/passkeys/register/verify', '/api/passkeys/x/delete'];
+    for (const p of mine) {
+      assert.equal(outcome(() => g.before({ method: 'POST', pathname: p, user: student })), 'ok', p);
+      for (const [id, role] of [['u-staff', 'staff'], ['u-admin', 'admin']]) assert.equal(outcome(() => g.before({ method: 'POST', pathname: p, user: { id, role, active: true } })), '403 demo_locked', `${role} ${p}`);
+    }
+    for (const p of ['/api/me/password', '/api/me/2fa/start', '/api/me/avatar', '/api/me/sessions/end-others', '/api/records/me/photo']) assert.equal(outcome(() => g.before({ method: 'POST', pathname: p, user: student })), '403 demo_locked', p);
+    assert.equal(g.canTryPasskeys({ id: 'u-new', role: 'student' }), false, 'only the sample accounts');
+  });
+
   await check('demo guard (Q3): a locked write route is locked for every write method, and a locked read for HEAD too, while the reads next to them stay open', async () => {
     const g = fakeGuard();
     const staff = { id: 'u-staff', role: 'staff', active: true };
-    const paths = ['/api/data-export/me', '/api/data-export/me/x/download', '/api/calendar/feeds', '/api/calendar/feeds/x/revoke', '/api/stats/templates/x/export',
+    const paths = ['/api/data-export/me', '/api/data-export/me/x/download', '/api/calendar/feeds', '/api/calendar/feeds/x/revoke', '/api/imports/x/commit',
       '/api/privacy/office/requests/x/prepare-export', '/api/me/delegations/x/delete', '/api/auth/forgot', '/api/internships/evaluate'];
     for (const m of ['PUT', 'PATCH', 'DELETE']) {
       for (const p of paths) assert.equal(outcome(() => g.lockedRoute(m, p)), '403 demo_locked', `${m} ${p}`);
@@ -351,6 +364,37 @@ async function serverChecks({ check, root }) {
       await sleep(200);
     }
 
+    await check('demo: a visitor who pressed "Student" adds a passkey without a password and signs in with it, the oldest makes room for the eleventh, and "Teacher" gets no passkeys', async () => {
+      const at = `http://localhost:${port}`;
+      const v = jarClient(at, 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36');
+      const pressed = await v.call('POST', '/api/auth/demo/student', { body: {}, address: '198.18.46.1' });
+      assert.equal(pressed.status, 200, pressed.text);
+      const me = (await v.call('GET', '/api/me')).data;
+      assert.deepEqual([me.demoAccount, me.canTryPasskeys, me.canChangePassword], [true, true, false]);
+      assert.equal((await v.call('GET', '/api/passkeys')).data.confirmWith, 'signin');
+      const devices = [];
+      for (let i = 0; i < 11; i += 1) {
+        const device = softDevice('localhost', at);
+        const start = await v.call('POST', '/api/passkeys/register/options', { body: {} });
+        assert.equal(start.status, 200, start.text);
+        const added = await v.call('POST', '/api/passkeys/register/verify', { body: device.register(start.data.publicKey.challenge) });
+        assert.equal(added.status, 201, added.text);
+        devices.push(device);
+        await sleep(5);
+      }
+      const left = (await v.call('GET', '/api/passkeys')).data.passkeys.map((p) => p.id);
+      assert.deepEqual([left.length, left.includes(devices[0].id), left.includes(devices[10].id)], [10, false, true]);
+      v.clear();
+      const asked = await v.call('POST', '/api/auth/passkey/options', { body: {}, address: '198.18.46.1' });
+      const signedIn = await v.call('POST', '/api/auth/passkey/verify', { body: devices[10].signIn(asked.data.publicKey.challenge), address: '198.18.46.1' });
+      assert.equal(signedIn.status, 200, signedIn.text);
+      v.clear();
+      const teacher = await v.call('POST', '/api/auth/demo/teacher', { body: {}, address: '198.18.46.2' });
+      if (teacher.data.demoPass) assert.equal((await v.call('POST', '/api/auth/2fa/demo-pass', { body: {}, address: '198.18.46.2' })).status, 200);
+      assert.equal((await v.call('GET', '/api/me')).data.canTryPasskeys, false);
+      assert.equal((await v.call('POST', '/api/passkeys/register/options', { body: {} })).data.error, 'demo_locked');
+    });
+
     await check('demo admin (F8): the read-only demo admin sees no visitor address or device in the change history, its spreadsheet or the sign-in history, and none is stored', async () => {
       const mark = '198.18.44.';
       const v = visitorClient;
@@ -360,7 +404,7 @@ async function serverChecks({ check, root }) {
       const step = await v.call('POST', '/api/auth/demo/admin', { body: {}, address: `${mark}11` });
       assert.deepEqual(step.data, { twoFactor: true, demoPass: true }, step.text);
       const typed = await v.call('POST', '/api/auth/2fa', { body: { code: '000000' }, address: `${mark}11` });
-      assert.deepEqual([typed.status, typed.data.error], [401, 'two_factor_expired']);
+      assert.deepEqual([typed.status, typed.data.error], [401, 'wrong_code']);
       v.clear();
       await v.call('POST', '/api/auth/demo/admin', { body: {}, address: `${mark}11` });
       const passed = await v.call('POST', '/api/auth/2fa/demo-pass', { body: {}, address: `${mark}11` });

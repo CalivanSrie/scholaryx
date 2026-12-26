@@ -3,11 +3,13 @@ import { api } from '../core/api.js';
 import { $, h } from '../core/dom.js';
 import { t, pick, formatDate } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { toast } from '../core/toast.js';
 import { withProof } from '../components/proof-dialog.js';
 import { openCaseDialog, loadScope } from './grade-staff-common.js';
-import { statusList } from './graduation-office.js';
+import { statusList, hasUnsent, curriculumText } from './graduation-office.js';
 import { gpaText, num } from './graduation-summary.js';
+import { cardTable } from '../components/table-cards.js';
 
 const CASE_ID = /^[\w-]{1,64}$/;
 const STATUSES = ['normal', 'probation', 'low_probation', 'retire', 'not_assessed'];
@@ -15,16 +17,12 @@ const tabs = [];
 const views = {};
 
 const fail = (root, err) => root.replaceChildren(h('p', { class: 'gd-note', role: 'alert' }, errorText(err)));
-const say = (text) => {
-  const box = $('#gd-message');
-  box.textContent = text;
-  box.hidden = !text;
-};
+const say = (text) => tell($('#gd-message'), text);
 
 function table(head, rows) {
   return h('div', { class: 'table-scroll gd-scroll', tabindex: '0', role: 'region', 'aria-label': head.filter(Boolean).join(', ') },
-    h('table', { class: 'data-table gd-table' }, h('thead', {}, h('tr', {}, head.map((x) => h('th', { scope: 'col' }, x)))),
-      h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: head.length }, t('common.empty'))))));
+    cardTable(h('table', { class: 'data-table gd-table' }, h('thead', {}, h('tr', {}, head.map((x) => h('th', { scope: 'col' }, x)))),
+      h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: head.length }, t('common.empty')))))));
 }
 
 async function proved(path, body) {
@@ -37,7 +35,7 @@ function listView(scope) {
   const term = h('select', { class: 'field__input', id: 'sd-term' }, terms.map((x) => h('option', { value: x.id, selected: x.id === scope.currentTermId }, `${pick(x.name) || x.id} (${x.id})`)));
   const unit = h('select', { class: 'field__input', id: 'sd-unit' }, h('option', { value: '' }, t('standing.allUnits')), scope.units.map((u) => h('option', { value: u.id }, pick(u.name))));
   const status = h('select', { class: 'field__input', id: 'sd-status' }, h('option', { value: '' }, t('common.all')), STATUSES.map((s) => h('option', { value: s }, t(`standing.status.${s}`))));
-  const submit = h('button', { type: 'button', class: 'btn btn--primary btn--sm' }, t('standing.submit'));
+  const submit = h('button', { type: 'button', class: 'btn btn--primary btn--sm', hidden: true }, t('standing.submit'));
   const out = h('div', { class: 'gd-check' });
   root.replaceChildren(h('div', { class: 'gd-bar' },
     h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'sd-term' }, t('standing.term')), term),
@@ -54,6 +52,7 @@ function listView(scope) {
     if (status.value) q.set('status', status.value);
     try {
       const data = await api(`/standing/office?${q}`);
+      submit.hidden = !hasUnsent(data);
       out.replaceChildren(
         h('ul', { class: 'sd-counts' }, Object.entries(data.counts).map(([k, n]) => h('li', {}, `${t(`standing.status.${k}`)}: ${n}`))),
         table([t('graduation.col.student'), t('standing.col.status'), t('standing.col.gpax'), t('standing.col.ca'), t('standing.col.reasons'), t('standing.col.published')],
@@ -83,6 +82,7 @@ function listView(scope) {
             h('td', {}, formatDate(b.createdAt)), h('td', {}, actions));
         })));
     } catch (err) {
+      submit.hidden = true;
       fail(out, err);
     }
   };
@@ -113,7 +113,7 @@ function honoursView() {
     try {
       const data = await api('/standing/honours?limit=200');
       root.replaceChildren(h('p', { class: 'gd-note' }, t('standing.honoursIntro')), table([t('graduation.col.student'), t('graduation.col.curriculum'), t('graduation.col.term'), t('graduation.col.status'), t('graduation.col.honours')],
-        data.items.map((x) => h('tr', {}, h('td', {}, [x.studentId, x.name].filter(Boolean).join(' · ')), h('td', {}, x.curriculumId), h('td', {}, x.termId), h('td', {}, t(`graduation.status.${x.status}`)), h('td', {}, t(`graduation.honours.${x.honours}`))))), h('p', { class: 'gd-note' }, t('graduation.office.total', { n: data.total })));
+        data.items.map((x) => h('tr', {}, h('td', {}, [x.studentId, x.name].filter(Boolean).join(' · ')), h('td', {}, curriculumText(x.curriculum)), h('td', {}, x.termId), h('td', {}, t(`graduation.status.${x.status}`)), h('td', {}, t(`graduation.honours.${x.honours}`))))), h('p', { class: 'gd-note' }, t('graduation.office.total', { n: data.total })));
     } catch (err) {
       fail(root, err);
     }
@@ -208,6 +208,7 @@ start(async () => {
   if (office) tabs.push('list');
   if (perms.has('graduation.manage') && me.graduation && me.graduation.office) tabs.push('honours');
   if (office) tabs.push('status');
+  if (office && document.documentElement.dataset.siteMode === 'demo') me.standing.settings = false;
   if (office && me.standing.settings) tabs.push('settings');
   document.querySelectorAll('#gd-tabs [role="tab"]').forEach((tab) => {
     tab.hidden = !tabs.includes(tab.dataset.view);

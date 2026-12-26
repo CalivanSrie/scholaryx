@@ -52,7 +52,7 @@ module.exports = function notices(svc) {
       const numbers = new Map((ids.length ? await db.listFeeInvoices({ ids, studentId: user.id, limit: 200 }) : []).map((i) => [i.id, i.number]));
       for (const p of decided) {
         if (p.reason === 'withdrawn') continue;
-        add(p.status === 'confirmed' ? 'fee_payment_confirmed' : 'fee_payment_rejected', numbers.get(p.invoiceId) || '', p.decidedAt, '/fees#receipts');
+        add(p.status === 'confirmed' ? 'fee_payment_confirmed' : 'fee_payment_rejected', numbers.get(p.invoiceId) || '', p.decidedAt, `/fees?invoice=${encodeURIComponent(p.invoiceId)}`);
       }
       for (const p of plans) add('fee_plan_decided', numbers.get(p.invoiceId) || '', p.decidedAt, `/fees?invoice=${encodeURIComponent(p.invoiceId)}`, '', p.status === 'approved' ? 'fee_plan_approved' : 'fee_plan_rejected');
     }

@@ -59,7 +59,7 @@ export async function claimsView(box, { say, caseId }) {
     const [data, cats] = await Promise.all([api(`/activities/office/claims?${qs}`), api('/activities?limit=1')]);
     const hoursBox = h('section', { class: 'ac-panel' });
     const status = selectOf(CLAIM_STATUSES.map((v) => ({ value: v, label: t(`activities.status.${v}`) })), f.status, { empty: t('activities.allStatuses') });
-    const bar = h('form', { class: 'ac-bar' }, field(t('activities.statusLabel'), status), h('button', { type: 'submit', class: 'btn btn--primary' }, t('activities.filter')));
+    const bar = h('form', { class: 'ac-bar' }, field(t('activities.statusLabel'), status), h('button', { type: 'submit', class: 'btn btn--outline' }, t('activities.filter')));
     bar.addEventListener('submit', (event) => {
       event.preventDefault();
       f.status = status.value;
@@ -94,7 +94,7 @@ export async function reportView(box, { say }) {
     const unit = selectOf(list.units.map((u) => ({ value: u.id, label: pick(u.name) || u.id })), f.unitId, { empty: t('activities.report.allUnits') });
     const from = h('input', { type: 'date', value: f.from });
     const to = h('input', { type: 'date', value: f.to });
-    const bar = h('form', { class: 'ac-bar' }, field(t('activities.editor.unit'), unit), field(t('activities.fromDate'), from), field(t('activities.report.to'), to), h('button', { type: 'submit', class: 'btn btn--primary' }, t('activities.filter')));
+    const bar = h('form', { class: 'ac-bar' }, field(t('activities.editor.unit'), unit), field(t('activities.fromDate'), from), field(t('activities.report.to'), to), h('button', { type: 'submit', class: 'btn btn--outline' }, t('activities.filter')));
     bar.addEventListener('submit', (event) => {
       event.preventDefault();
       Object.assign(f, { unitId: unit.value, from: from.value, to: to.value });

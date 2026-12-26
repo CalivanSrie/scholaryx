@@ -6,102 +6,101 @@
  *   POST /api/auth/reset  { token, password } → sets the new password, signs the account out everywhere
  * The link holds a random token; only its SHA-256 is kept (private folder), for 30 minutes, usable once.
  * Accounts that sign in with the university account only (no password) get no link.
- * Limits: 3 emails an hour per account, and security.rateLimits.passwordResets per address (any account,
+ * Limits: 3 emails an hour per account from one address and 6 from all of them, and security.rateLimits.passwordResets per address (any account,
  * existing or not), so one address cannot have links sent to every account.
  * Any password change (here, "change my password", an admin reset) ends every link still out for that
  * person (forgetResetLinks). Passkeys are kept: the owner may still be the one holding them.
  */
 
 const crypto = require('node:crypto');
-const path = require('node:path');
 const { HttpError, str } = require('../lib/http');
 const { hashPassword, passwordProblem } = require('../lib/password');
-const { createRateLimiter } = require('../lib/rate-limit');
-const { createPrivateStore } = require('../lib/private-store');
+const { createRateLimiter, takeAll } = require('../lib/rate-limit');
+const { hashOf, resetLinks, saveLink, takeLink, endLinks, forgetResetLinks } = require('../lib/reset-links');
 const { clientIp } = require('../lib/security');
+const { limitKeyOf } = require('../lib/network');
 const { answerOf } = require('../lib/turnstile');
 const { serial } = require('../lib/records/self-grant');
+const { afterAnswer } = require('../lib/after-answer');
 
 const MINUTES = 30;
-const hashOf = (token) => crypto.createHash('sha256').update(String(token)).digest('base64url');
 
-// One store per private folder, shared with the routes that change passwords elsewhere.
-const stores = new Map();
-function resetLinks(settings) {
-  const file = path.join(settings.privateDir, 'password-resets.json');
-  if (!stores.has(file)) stores.set(file, createPrivateStore(file, { saveDelayMs: 200 }));
-  return stores.get(file);
-}
-
-/** The person's password changed: links sent before stop working. */
-function forgetResetLinks(settings, userId) {
-  if (!settings || !settings.privateDir) return;
-  resetLinks(settings).prune((v) => v && v.userId !== userId);
-}
+const passwordMark = (user) => hashOf(user.passwordHash || '').slice(0, 22);
 
 function linkOpens(entry, user) {
   if (!user || user.active === false) return false;
+  if (entry.password && entry.password !== passwordMark(user)) return false;
   return !user.ssoSubject || (entry.kind !== 'invite' && Boolean(user.passwordHash));
 }
 
 function register(route, { db, auth, settings, mail, config, rateLimits, turnstile = null, protectedHolds = null }) {
   const trustProxy = Boolean(config && config.app.server && config.app.server.trustProxy);
-  const tokens = resetLinks(settings);
-  const perAccount = createRateLimiter({ max: 3, windowMinutes: 60 });
+  const perPair = createRateLimiter({ max: 3, windowMinutes: 60 });
+  const perAccount = createRateLimiter({ max: 6, windowMinutes: 60 });
   const ready = () => Boolean(mail && mail.passwordResetReady()) && typeof db.updateUser === 'function';
 
-  route('POST', '/api/auth/forgot', async ({ req, body }) => {
+  async function sendLink(identifier, ip) {
+    const user = await db.findUserByLogin(identifier);
+    if (!user || user.active === false || !user.passwordHash || !user.email) return;
+    if (takeAll([[perPair, `${limitKeyOf(ip)}|${user.id}`], [perAccount, user.id]])) return;
+    const token = crypto.randomBytes(32).toString('base64url');
+    await saveLink(settings, token, { userId: user.id, password: passwordMark(user), expires: Date.now() + MINUTES * 60 * 1000 });
+    mail.passwordReset(user, token, MINUTES);
+    settings.audit({ action: 'password_reset_requested', name: user.studentId, by: user.id, byName: user.name });
+  }
+
+  route('POST', '/api/auth/forgot', async ({ req, res, body }) => {
     if (!ready()) throw new HttpError(404, 'not_available');
     const identifier = str(body.identifier, 200).toLowerCase();
     if (!identifier) throw new HttpError(400, 'missing_fields');
     // Counted before looking the account up, so the answer over the limit is the same for any account.
-    rateLimits.take('passwordResets', clientIp(req, trustProxy));
-    if (turnstile && !(await turnstile.verify(answerOf(body), clientIp(req, trustProxy)))) throw new HttpError(400, 'bot_check');
-    tokens.prune((v) => v && v.expires > Date.now());
-    const user = await db.findUserByLogin(identifier);
-    // Same answer either way, and at most three emails an hour for one account.
-    if (user && user.active !== false && user.passwordHash && user.email && !perAccount.isBlocked(user.id)) {
-      perAccount.hit(user.id);
-      const token = crypto.randomBytes(32).toString('base64url');
-      tokens.set(hashOf(token), { userId: user.id, expires: Date.now() + MINUTES * 60 * 1000 });
-      mail.passwordReset(user, token, MINUTES);
-      settings.audit({ action: 'password_reset_requested', name: user.studentId, by: user.id, byName: user.name });
-    }
+    const ip = clientIp(req, trustProxy);
+    rateLimits.take('passwordResets', ip);
+    if (turnstile && !(await turnstile.verify(answerOf(body), ip))) throw new HttpError(400, 'bot_check');
+    await afterAnswer(res, () => sendLink(identifier, ip), '[reset] a reset link could not be sent');
     return { ok: true };
   }, { feature: 'signin', public: true });
 
   route('POST', '/api/auth/reset', async ({ body }) => {
     if (!ready()) throw new HttpError(404, 'not_available');
-    const key = hashOf(str(body.token, 100));
-    const entry = tokens.get(key);
-    // Taken out before anything waits, so the same link sent twice at the same moment works only once.
-    tokens.delete(key);
-    if (!entry || entry.expires < Date.now()) throw new HttpError(400, 'reset_link_expired');
-    const user = await db.findUserById(entry.userId);
-    if (!linkOpens(entry, user)) throw new HttpError(400, 'reset_link_expired');
-    const subject = user.ssoSubject || '';
-    const next = typeof body.password === 'string' ? body.password : '';
-    const problem = passwordProblem(next, user);
-    if (problem) {
-      tokens.set(key, entry); // a weak password: the person may try again with the same link
-      const err = new HttpError(400, 'weak_password');
-      err.detail = problem;
-      throw err;
+    const link = await takeLink(settings, str(body.token, 100));
+    if (!link) throw new HttpError(400, 'reset_link_expired');
+    const { entry } = link;
+    try {
+      const user = await db.findUserById(entry.userId);
+      if (link.ended() || !linkOpens(entry, user)) throw new HttpError(400, 'reset_link_expired');
+      const next = typeof body.password === 'string' ? body.password : '';
+      const problem = passwordProblem(next, user);
+      if (problem) {
+        await link.putBack();
+        const err = new HttpError(400, 'weak_password');
+        err.detail = problem;
+        throw err;
+      }
+      // This link and every other one sent to this person (asked for more than once) stop working.
+      await forgetResetLinks(settings, user.id, link);
+      const invited = entry.kind === 'invite';
+      const passwordHash = await hashPassword(next);
+      const stillOpens = (fresh) => !link.ended() && linkOpens(entry, fresh)
+        && ['ssoSubject', 'email', 'passwordHash'].every((k) => (fresh[k] || '') === (user[k] || ''));
+      await serial(db, async () => {
+        const fresh = await db.findUserById(user.id);
+        if (!stillOpens(fresh)) throw new HttpError(400, 'reset_link_expired');
+        if (protectedHolds && (invited || protectedHolds.heldUntil(fresh))) {
+          await protectedHolds.hold(user.id, { reason: invited ? 'invite_used' : 'reset_link_used', by: null, before: fresh });
+          if (!stillOpens(await db.findUserById(user.id))) throw new HttpError(400, 'reset_link_expired');
+        }
+        if (!(await link.finish())) throw new HttpError(400, 'reset_link_expired');
+        const saved = await db.updateUser(user.id, { passwordHash, mustChangePassword: false }, { expect: { passwordHash: user.passwordHash || '' } });
+        if (saved === null) throw new HttpError(400, 'reset_link_expired');
+      });
+      await auth.endAllSessions(user.id);
+      settings.audit({ action: invited ? 'invite_accepted' : 'password_reset', name: user.studentId, by: user.id, byName: user.name });
+      return { ok: true };
+    } finally {
+      link.release();
     }
-    // This link and every other one sent to this person (asked for more than once) stop working.
-    forgetResetLinks(settings, user.id);
-    const invited = entry.kind === 'invite';
-    const passwordHash = await hashPassword(next);
-    await serial(db, async () => {
-      const fresh = await db.findUserById(user.id);
-      if (!linkOpens(entry, fresh) || (fresh.ssoSubject || '') !== subject) throw new HttpError(400, 'reset_link_expired');
-      if (protectedHolds && (invited || protectedHolds.heldUntil(fresh))) await protectedHolds.hold(user.id, { reason: invited ? 'invite_used' : 'reset_link_used', by: null, before: fresh });
-      await db.updateUser(user.id, { passwordHash, mustChangePassword: false });
-    });
-    await auth.endAllSessions(user.id);
-    settings.audit({ action: invited ? 'invite_accepted' : 'password_reset', name: user.studentId, by: user.id, byName: user.name });
-    return { ok: true };
   }, { feature: 'signin', public: true });
 }
 
-module.exports = { register, forgetResetLinks, resetLinks, hashOf };
+module.exports = { register, forgetResetLinks, endLinks, resetLinks, hashOf };

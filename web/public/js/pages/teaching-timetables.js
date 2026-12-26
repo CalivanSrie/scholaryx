@@ -3,6 +3,7 @@ import { api } from '../core/api.js';
 import { $, h } from '../core/dom.js';
 import { t, pick } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { renderWeekGrid } from '../components/week-grid.js';
 
 const MIN_TEXT = 2;
@@ -10,11 +11,7 @@ const view = { picked: '', termId: '' };
 
 const unitText = (person) => pick(person.unit) || person.faculty;
 
-function say(text) {
-  const box = $('#tt-message');
-  box.textContent = text;
-  box.hidden = !text;
-}
+const say = (text) => tell($('#tt-message'), text);
 
 function creditsOf(value) {
   return Number(value) > 0 ? `(${value})` : '';

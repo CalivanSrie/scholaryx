@@ -9,11 +9,14 @@ import { confirmBox } from '../components/confirm.js';
 import { featureOn } from '../core/features.js';
 import { withProof } from '../components/proof-dialog.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { unitLabeller } from './unit-label.js';
+import { showRefusal, clearRefusal } from '../core/field-errors.js';
 
 const PAGE = 20;
 const PEOPLE_PAGE = 50;
 const enc = encodeURIComponent;
 const LISTS = ['roles', 'unitIds', 'admitYears', 'sectionIds', 'curriculumIds'];
+const TEXT_FIELDS = ['titleTh', 'titleEn', 'bodyTh', 'bodyEn'];
 const news = {
   editing: null, options: null, kind: 'everyone', picked: emptyPicks(), sectionNames: new Map(), offset: 0, people: null, peopleOffset: 0, seq: 0,
 };
@@ -129,8 +132,9 @@ function renderGroups() {
     changed();
   };
   const group = (title, hint, ...content) => h('div', { class: 'an-fieldset' }, h('p', { class: 'an-subtitle' }, title), hint ? h('p', { class: 'an-hint' }, hint) : null, ...content);
+  const label = unitLabeller(o.units);
   const units = h('div', { class: 'an-units' }, ...unitDepths(o.units).map(({ unit, depth }) => {
-    const row = check(`${pick(unit.name) || unit.code}${unit.code ? ` (${unit.code})` : ''}`, news.picked.unitIds.has(unit.id), toggle('unitIds', unit.id));
+    const row = check(label(unit), news.picked.unitIds.has(unit.id), toggle('unitIds', unit.id));
     row.style.setProperty('--depth', String(depth));
     return row;
   }));
@@ -204,9 +208,17 @@ function lockAudience(locked) {
   $('#news-require-ack').disabled = locked;
 }
 
+function lockText(locked) {
+  const form = $('#news-form');
+  $('#news-text-locked').hidden = !locked;
+  for (const name of TEXT_FIELDS) form[name].readOnly = locked;
+}
+
 function resetForm() {
   news.editing = null;
   $('#news-form').reset();
+  clearRefusal(problemFields(), $('#news-error'));
+  lockText(false);
   $('#news-form-title').textContent = t('staff.news.add');
   $('#news-save').textContent = t('staff.news.publish');
   $('#news-cancel').hidden = true;
@@ -237,11 +249,13 @@ function startEdit(a) {
   news.kind = a.audience.kind;
   showPublicPage();
   lockAudience(true);
+  clearRefusal(problemFields(), $('#news-error'));
+  lockText(a.ackCount > 0);
   $('#news-count').textContent = audienceText(a);
   $('#news-form-title').textContent = t('staff.news.edit');
   $('#news-save').textContent = t('staff.saveChanges');
   $('#news-cancel').hidden = false;
-  form[requiredLanguage() === 'th' ? 'titleTh' : 'titleEn'].focus();
+  form[requiredTitle()].focus();
 }
 
 function idemKey() {
@@ -250,16 +264,25 @@ function idemKey() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function formError(err) {
-  if (err.code === 'invalid_fields' && err.fields && err.fields.title) return t('staff.news.needTitle', { language: languageName(requiredLanguage()) });
-  if (err.code === 'invalid_fields' && err.fields && (err.fields.ackBy || err.fields.expiresOn)) return t('announcements.datesInvalid');
-  return errorText(err);
+const requiredTitle = () => (requiredLanguage() === 'th' ? 'titleTh' : 'titleEn');
+
+function problemFields() {
+  const form = $('#news-form');
+  return { title: form[requiredTitle()], ackBy: form.ackBy, expiresOn: form.expiresOn };
+}
+
+function showProblem(err) {
+  const box = $('#news-error');
+  const fields = (err.code === 'invalid_fields' && err.data && err.data.fields) || {};
+  showRefusal({ inputs: problemFields(), err, box });
+  if (fields.title) box.textContent = t('staff.news.needTitle', { language: languageName(requiredLanguage()) });
+  else if (fields.ackBy || fields.expiresOn) box.textContent = t('announcements.datesInvalid');
 }
 
 async function submit(event) {
   event.preventDefault();
   const form = $('#news-form');
-  $('#news-error').hidden = true;
+  clearRefusal(problemFields(), $('#news-error'));
   const body = {
     titleTh: form.titleTh.value, titleEn: form.titleEn.value, bodyTh: form.bodyTh.value, bodyEn: form.bodyEn.value, important: form.important.checked,
   };
@@ -286,8 +309,7 @@ async function submit(event) {
     resetForm();
     await loadList();
   } catch (err) {
-    $('#news-error').textContent = formError(err);
-    $('#news-error').hidden = false;
+    showProblem(err);
   } finally {
     save.removeAttribute('aria-busy');
   }
@@ -347,7 +369,7 @@ function row(a) {
   } else if (a.canEdit) {
     const withdraw = h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm' }, t('announcements.withdraw'));
     withdraw.addEventListener('click', async () => {
-      if (!(await confirmBox(t('announcements.withdrawConfirm', { name: pick(a.title) }), { danger: true }))) return;
+      if (!(await confirmBox(t('announcements.withdrawConfirm', { name: pick(a.title) }), { danger: true, title: t('announcements.withdraw'), confirmLabel: t('announcements.withdraw') }))) return;
       try {
         await api(`/staff/announcements/${enc(a.id)}/withdraw`, { method: 'POST', body: { version: a.version } });
         toast(t('announcements.withdrawn'));
@@ -402,7 +424,7 @@ async function loadPeople() {
   $('#news-people-rows').replaceChildren(...data.items.map((p) => h('tr', {},
     cell(t('announcements.col.name'), p.name || '–'),
     cell(t('announcements.col.number'), p.studentId || '–'),
-    cell(t('announcements.col.unit'), p.unit || '–'),
+    cell(t('announcements.col.unit'), pick(p.unitName) || p.unit || '–'),
     cell(t('announcements.col.read'), p.readAt ? formatDateTime(p.readAt) : t('announcements.people.unread')),
     cell(t('announcements.col.acked'), p.ackAt ? formatDateTime(p.ackAt) : (a.requireAck && p.recipient ? t('announcements.people.unacked') : '–')),
   )));

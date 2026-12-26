@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { keepOwnerOnly } = require('../owner-only');
+const { samplePg } = require('./sealed-sample');
 
 function binary(name) {
   const exe = process.platform === 'win32' ? `${name}.exe` : name;
@@ -215,7 +216,9 @@ const driver = {
         const tables = await countTables(client);
         const missing = expected.filter((t) => !(t in tables));
         const error = !run.ok ? (run.code === 'not_started' ? 'restore_not_started' : 'restore_failed') : missing.length ? 'tables_missing' : null;
-        return { ok: !error, tables, missing, error };
+        if (error) return { ok: false, tables, missing, error };
+        const sealed = await samplePg(client);
+        return { ok: sealed.failed === 0, tables, missing, error: sealed.failed ? 'sealed_unreadable' : null, sealed };
       } finally {
         await empty();
       }

@@ -78,8 +78,9 @@ module.exports = function gradesJson({ data, persist, copy, ConflictError }) {
     const placeOf = (c) => (c.sectionId ? unitOf.get(c.sectionId) || null : (c.caseId && caseUnits.get(c.caseId)) || null);
     const inUnits = (c) => (c.kind === 'import' && importUnits ? importUnits.has(placeOf(c)) : !units || units.has(placeOf(c)));
     const own = mine && mine.userId ? { id: String(mine.userId), sections: new Set(Array.isArray(mine.sectionIds) ? mine.sectionIds : []) } : null;
-    const isMine = (c) => Boolean(own) && c.createdBy === own.id
-      && (own.sections.has(c.sectionId) || (c.kind === 'appeal' && (c.items || []).some((i) => i && i.userId === own.id)));
+    const isMine = (c) => Boolean(own) && ((c.createdBy === own.id
+      && (own.sections.has(c.sectionId) || (c.kind === 'appeal' && (c.items || []).some((i) => i && i.userId === own.id))))
+      || (c.kind === 'appeal' && own.sections.has(c.sectionId)));
     const reach = (c) => (!byUnit && !own) || (byUnit && inUnits(c)) || isMine(c);
     return (c) => (!kind || c.kind === kind) && (!sectionId || c.sectionId === sectionId) && (!createdBy || c.createdBy === createdBy) && (!caseId || c.caseId === caseId)
       && (!statuses || statuses.includes(c.status)) && (!userId || (c.items || []).some((i) => i && i.userId === userId)) && reach(c);

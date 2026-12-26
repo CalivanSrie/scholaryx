@@ -71,7 +71,7 @@ start(async () => {
   if (banner) $('.go-page').prepend(banner);
   const perms = new Set((me && me.permissions) || []);
   const can = (p) => perms.has(p);
-  tabs = allowedTabs(can, Boolean(me && me.grades && me.grades.settings));
+  tabs = allowedTabs(can, Boolean(me && me.grades && me.grades.settings) && document.documentElement.dataset.siteMode !== 'demo');
   document.querySelectorAll('#go-tabs [role="tab"]').forEach((tab) => {
     tab.hidden = !tabs.includes(tab.dataset.view);
     tab.addEventListener('click', () => {

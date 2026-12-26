@@ -173,7 +173,7 @@
         "children": [
           { "name": { "th": "ติดต่อสอบถาม", "en": "Enquiries" }, "url": "/contact" },
           { "name": { "th": "ถาม-ตอบ (Q&A)", "en": "Questions and answers (Q&A)" }, "url": "/qa" },
-          { "name": { "th": "แนะนำ ติชม ร้องเรียน", "en": "Suggestions, praise and complaints" }, "url": "/feedback" }
+          { "name": { "th": "แนะนำ ชื่นชม ร้องเรียน", "en": "Suggestions, praise and complaints" }, "url": "/feedback" }
         ]
       }
     ],

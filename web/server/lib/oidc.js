@@ -233,7 +233,7 @@ const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64ur
 const pkceChallenge = (verifier) => crypto.hash('sha256', verifier, 'base64url');
 
 // Microsoft sign-in addresses shared by every organisation (or by personal accounts), not one university's.
-const SHARED_TENANTS = new Set(['common', 'organizations', 'consumers']);
+const SHARED_TENANTS = new Set(['common', 'organizations', 'consumers', '9188040d-6c67-4c5b-b112-36a304b66dad']);
 /** True when the Microsoft tenant is a shared one: anyone with any Microsoft account could sign in. */
 const isSharedTenant = (sso) => sso.provider === 'microsoft' && SHARED_TENANTS.has(String(sso.tenantId || '').toLowerCase());
 

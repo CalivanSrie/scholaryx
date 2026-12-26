@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="/css/components/dialog.css">
   <link rel="stylesheet" href="/css/pages/admin.css">
   <link rel="stylesheet" href="/css/pages/site-public.css">
+  <link rel="stylesheet" href="/css/pages/faculty-look.css">
   <link rel="stylesheet" href="/css/pages/site-edit.css">
   <script type="module" src="/js/core/lazy.js?page=site-edit"></script>
 </head>
@@ -223,6 +224,30 @@
               </div>
             </div>
           </div>
+          <fieldset class="se-footer" id="fc-look">
+            <legend class="field__label" data-i18n="faculty.look"></legend>
+            <p class="field__hint" data-i18n="faculty.lookHint"></p>
+            <div class="field-grid">
+              <div class="field">
+                <label class="field__label" for="fc-look-theme" data-i18n="faculty.lookTheme"></label>
+                <select class="field__input" id="fc-look-theme"></select>
+              </div>
+              <div class="field">
+                <label class="field__label" for="fc-look-pattern" data-i18n="faculty.lookPattern"></label>
+                <select class="field__input" id="fc-look-pattern"></select>
+              </div>
+            </div>
+            <div class="fl-sample" id="fc-look-sample" aria-hidden="true" hidden>
+              <span class="fl-sample__bar"></span>
+              <span class="fl-hero" id="fc-look-sample-name"></span>
+              <span class="fl-sample__text" data-i18n="blocks.title"></span>
+            </div>
+            <label class="switch switch--row">
+              <input type="checkbox" id="fc-ai">
+              <span class="switch__track" aria-hidden="true"></span>
+              <span><span data-i18n="faculty.aiTick"></span><small data-i18n="faculty.aiTickHint"></small></span>
+            </label>
+          </fieldset>
           <div class="field">
             <span class="field__label" id="fc-pages-label" data-i18n="faculty.pages"></span>
             <p class="field__hint" id="fc-pages-hint"></p>
@@ -258,8 +283,8 @@
             <span class="switch__track" aria-hidden="true"></span>
             <span><span data-i18n="siteEdit.published"></span><small data-i18n="faculty.publishedHint"></small></span>
           </label>
+          <button class="btn btn--danger-soft btn--sm se-delete" type="button" id="fc-delete" data-i18n="faculty.delete" hidden></button>
           <div class="save-bar">
-            <button class="btn btn--danger-soft btn--sm" type="button" id="fc-delete" data-i18n="faculty.delete" hidden></button>
             <p class="form-error" id="fc-error" role="alert" hidden></p>
             <button class="btn btn--primary" type="submit" id="fc-save" data-i18n="faculty.save"></button>
           </div>
@@ -402,6 +427,11 @@
             <input type="checkbox" id="se-pinned">
             <span class="switch__track" aria-hidden="true"></span>
             <span><span data-i18n="siteEdit.pinned"></span><small data-i18n="siteEdit.pinnedHint"></small></span>
+          </label>
+          <label class="switch switch--row">
+            <input type="checkbox" id="se-ai">
+            <span class="switch__track" aria-hidden="true"></span>
+            <span><span data-i18n="faculty.aiTick"></span><small data-i18n="siteEdit.aiHint"></small></span>
           </label>
 
           <div class="save-bar">

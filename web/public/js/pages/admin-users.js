@@ -32,7 +32,8 @@ const state = { q: '', role: '', state: '', me: null, faculties: [], adminCanHan
 /** Turns on the Accounts section. `onChange` runs after each change (to refresh the history). */
 export async function setUpUsers({ onChange } = {}) {
   state.onChange = onChange || (() => {});
-  state.me = (await api('/me')).user;
+  const session = await api('/me');
+  state.me = session.user;
   try {
     await load();
   } catch (err) {
@@ -41,7 +42,7 @@ export async function setUpUsers({ onChange } = {}) {
   }
   $('#users').hidden = false;
   $('#user-add').addEventListener('click', () => openEditor(null));
-  addImportButton({ type: 'accounts', place: (b) => $('#user-add').before(b), onDone: () => { reload(); state.onChange(); } });
+  if (!session.demoReadOnly) addImportButton({ type: 'accounts', place: (b) => $('#user-add').before(b), onDone: () => { reload(); state.onChange(); } });
   $('#user-search').addEventListener('input', debounce((e) => {
     state.q = e.target.value.trim();
     reload();
@@ -109,7 +110,7 @@ function row(u) {
     u.mustChangePassword ? h('span', { class: 'status-tag role-chip role-chip--note' }, t('admin.users.mustChange')) : null,
     inviteChip(u),
     u.twoFactor ? h('span', { class: 'status-tag role-chip role-chip--staff' }, t('admin.users.twoFactorOn'))
-      : ['admin', 'staff'].includes(u.role) ? h('span', { class: 'status-tag role-chip role-chip--note' }, t('admin.users.twoFactorMissing')) : null,
+      : u.active && u.twoFactorRequired ? h('span', { class: 'status-tag role-chip role-chip--note' }, t('admin.users.twoFactorMissing')) : null,
     u.passkeys ? h('span', { class: 'status-tag role-chip role-chip--staff' }, t('admin.users.passkeys', { count: u.passkeys })) : null,
     self ? h('span', { class: 'status-tag role-chip role-chip--note' }, t('admin.users.you')) : null,
     Array.isArray(u.withheld) && u.withheld.length ? h('span', { class: 'status-tag role-chip role-chip--note' }, t('grant.chip')) : null,
@@ -415,14 +416,8 @@ function openEditor(u) {
       dialog.close();
       if (isNew && res.invited) invitedNotice(res.user);
       else if (isNew) showPassword(res.user.name, res.temporaryPassword);
-      else {
-        const said = grantMessage(res, t('admin.users.saved'));
-        toast(said.text, { tone: said.tone, persist: true });
-      }
-      if (isNew && res.grant && (res.grant.waiting || res.grant.first.length)) {
-        const said = grantMessage(res, '');
-        toast(said.text, { tone: said.tone, persist: true });
-      }
+      else (await import('./grant-said.js')).sayGrant(res, grantMessage(res, t('admin.users.saved')));
+      if (isNew && res.grant && (res.grant.waiting || res.grant.first.length)) (await import('./grant-said.js')).sayGrant(res, grantMessage(res, ''));
       await Promise.all([load(), state.onChange()]);
     } catch (err) {
       if (err.code === 'cancelled') return;

@@ -10,6 +10,7 @@ const { supported } = require('../server/lib/privacy');
 const BR = require('../server/lib/bookings/rules');
 const AR = require('../server/lib/academics/rules');
 const store = require('../server/lib/records/store');
+const { sampleStudents } = require('./lib/demo-cast');
 const { NOTICE } = require('./lib/demo-privacy-notice');
 
 const BASE32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -35,7 +36,7 @@ async function main() {
   const db = await createDb(config.database, { root: config.root });
   if (!supported(db)) throw new Error(`The ${db.name} database has no privacy notices.`);
   initVault(createSettings({ appConfig: config.app, envState }));
-  const students = (await db.listUsers({ role: 'student', active: true, limit: 3 })).filter((u) => u.id);
+  const students = await sampleStudents(db, 3);
   const staff = (await db.listUsers({ role: 'staff', active: true, limit: 1 })).filter((u) => u.id);
   if (!students.length || !staff.length) throw new Error('No students or staff accounts yet: add some first.');
   const by = staff[0].id;

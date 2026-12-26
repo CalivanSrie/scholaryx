@@ -4,7 +4,7 @@ const KEY = 'admissions';
 const DEFAULTS = Object.freeze({
   maxChoices: 1, codeMinutes: 10, confirmDays: 7, retentionDays: 365, publicListing: true, studentIdFormat: '{YY}{faculty:2}{seq:4}',
 });
-const INTS = { maxChoices: [1, 5], codeMinutes: [5, 30], confirmDays: [1, 30], retentionDays: [90, 1825] };
+const INTS = { maxChoices: [1, 5], codeMinutes: [5, 10], confirmDays: [1, 30], retentionDays: [90, 1825] };
 const TOKEN = /\{(YY|YYYY|faculty:[1-4]|seq:[1-8])\}/g;
 const LITERAL = /^[A-Za-z0-9-]*$/;
 
@@ -50,8 +50,10 @@ function readSettings(given) {
 function getSettings(settings) {
   const saved = settings && typeof settings.get === 'function' ? (settings.get() || {})[KEY] : null;
   if (!isPlain(saved)) return { ...DEFAULTS };
+  const [, most] = INTS.codeMinutes;
+  const fitted = Number.isInteger(saved.codeMinutes) && saved.codeMinutes > most ? { ...saved, codeMinutes: most } : saved;
   try {
-    return readSettings(saved);
+    return readSettings(fitted);
   } catch {
     return { ...DEFAULTS };
   }

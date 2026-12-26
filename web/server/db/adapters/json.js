@@ -11,8 +11,11 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { hashPassword } = require('../../lib/password');
 const { buildSeedRequest } = require('../seed-helpers');
+const { isDeepStrictEqual } = require('node:util');
+const { userExpectation } = require('../user-expectation');
 const { freshRightIds, nextRightIds, keepConfirmed } = require('../grant-marks');
 const L = require('../../lib/academics/legacy');
+const { useOf } = require('./section-use-json');
 // Comparisons shared with the postgres adapter: faculty names as access checks compare them, document order.
 const { facultyKey, uniqueFaculties, compareByName, compareByUse, newestWrittenFirst } = require('../ordering');
 
@@ -58,8 +61,24 @@ module.exports = async function createJsonAdapter(options, { root }) {
 
   let writing = Promise.resolve();
   let closed = false;
+  const deferred = process.env.SCX_JSON_DEFER === '1';
+  let pending = false;
+  const flushDeferred = () => {
+    if (!pending) return;
+    pending = false;
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+    fs.chmodSync(tmp, 0o600);
+    fs.renameSync(tmp, file);
+  };
+  if (deferred) process.once('exit', flushDeferred);
   function persist() {
     if (closed) return Promise.reject(new Error('the json database is closed'));
+    if (deferred) {
+      pending = true;
+      return writing;
+    }
     writing = writing.then(async () => {
       await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
       const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
@@ -126,6 +145,12 @@ module.exports = async function createJsonAdapter(options, { root }) {
     return { ...withItem(r), student: u ? { id: u.id, name: u.name, studentId: u.studentId, email: u.email, faculty: u.faculty || '', orgUnitId: u.orgUnitId || null, lang: u.lang || null } : null };
   }
 
+  function dropSections(gone) {
+    A.sections = A.sections.filter((s) => !gone.has(s.id));
+    A.enrollments = A.enrollments.filter((e) => !gone.has(e.sectionId));
+    for (const name of ['seatHolds', 'sectionLinks', 'attendancePlans']) data[name] = (data[name] || []).filter((x) => !gone.has(x.sectionId));
+  }
+
   const itemById = (id) => data.items.find((i) => i.id === id) || null;
 
   function withItem(r) {
@@ -141,6 +166,7 @@ module.exports = async function createJsonAdapter(options, { root }) {
     file,
     close: () => {
       closed = true;
+      flushDeferred();
       return writing;
     },
     createdFromSeed,
@@ -281,10 +307,13 @@ module.exports = async function createJsonAdapter(options, { root }) {
         .map((u) => ({ id: u.id, name: u.name, faculty: u.faculty || '', orgUnitId: u.orgUnitId || null }));
     },
 
-    async updateUser(id, patch) {
+    async updateUser(id, patch, { expect = null } = {}) {
       const { ConflictError } = require('..');
+      const only = userExpectation(expect);
       const u = data.users.find((x) => x.id === id);
       if (!u) return null;
+      if ('twoFactor' in only && !isDeepStrictEqual(u.twoFactor || null, only.twoFactor || null)) return null;
+      if ('passwordHash' in only && (u.passwordHash || '') !== (only.passwordHash || '')) return null;
       if (patch.email !== undefined && data.users.some((x) => x.id !== id && norm(x.email) === norm(patch.email))) {
         throw new ConflictError('email');
       }
@@ -563,9 +592,19 @@ module.exports = async function createJsonAdapter(options, { root }) {
 
     // ----- Class timetable (server/lib/timetable.js) -----
 
-    async replaceTimetableTerm(term, { courses, sections }) {
+    async replaceTimetableTerm(term, { courses, sections }, { confirmed = null } = {}) {
+      const { ConflictError } = require('..');
       const termId = L.termIdOf(term);
       const now = new Date().toISOString();
+      const given = sections.map((s) => ({ ...s, id: L.sectionIdOf(termId, s.courseCode, s.section) }));
+      const keep = new Set(given.map((s) => s.id));
+      const gone = new Set(A.sections.filter((s) => s.termId === termId && !keep.has(s.id)).map((s) => s.id));
+      if (confirmed) {
+        const seen = new Set([...confirmed.sections, ...confirmed.enrollments]);
+        const lost = A.enrollments.filter((e) => gone.has(e.sectionId)).map((e) => `${e.userId}\n${e.sectionId}`);
+        if ([...gone, ...lost].some((k) => !seen.has(k))) throw new ConflictError('changed');
+        if (useOf(data, [...gone]).some((x) => Object.keys(x.uses).some((k) => k !== 'students'))) throw new ConflictError('in_use');
+      }
       let t = A.terms.find((x) => x.id === termId);
       if (!t) {
         t = L.termFromLegacy(term, now);
@@ -579,11 +618,7 @@ module.exports = async function createJsonAdapter(options, { root }) {
         if (i >= 0) A.courses[i] = next;
         else A.courses.push(next);
       }
-      const given = sections.map((s) => ({ ...s, id: L.sectionIdOf(termId, s.courseCode, s.section) }));
-      const keep = new Set(given.map((s) => s.id));
-      const gone = new Set(A.sections.filter((s) => s.termId === termId && !keep.has(s.id)).map((s) => s.id));
-      A.sections = A.sections.filter((s) => !gone.has(s.id));
-      A.enrollments = A.enrollments.filter((e) => !gone.has(e.sectionId));
+      dropSections(gone);
       for (const s of given) {
         const i = A.sections.findIndex((x) => x.id === s.id);
         const cur = i >= 0 ? A.sections[i] : null;
@@ -598,7 +633,8 @@ module.exports = async function createJsonAdapter(options, { root }) {
       await persist();
     },
 
-    async replaceEnrollments(term, enrollments) {
+    async replaceEnrollments(term, enrollments, { confirmed = null } = {}) {
+      const { ConflictError } = require('..');
       const termId = L.termIdOf(term);
       const t = A.terms.find((x) => x.id === termId);
       if (!t) throw new Error(`no timetable for term ${term}`);
@@ -612,6 +648,11 @@ module.exports = async function createJsonAdapter(options, { root }) {
         if (next.has(k)) continue;
         const cur = old.get(k);
         next.set(k, cur ? { ...cur, status: cur.status === 'audit' ? 'audit' : 'enrolled' } : { sectionId, userId: e.userId, termId, status: 'enrolled', source: 'import', at: now, by: '' });
+      }
+      if (confirmed) {
+        const seen = new Set(confirmed);
+        const lost = [...old].filter(([k, e]) => next.has(k) !== (e.status === 'enrolled' || e.status === 'audit'));
+        if (lost.some(([k]) => !seen.has(k))) throw new ConflictError('changed');
       }
       const kept = [...old].filter(([k, e]) => !next.has(k) && e.status !== 'enrolled' && e.status !== 'audit').map(([, e]) => e);
       A.enrollments = [...A.enrollments.filter((e) => e.termId !== termId), ...kept, ...next.values()];
@@ -815,11 +856,12 @@ module.exports = async function createJsonAdapter(options, { root }) {
       return copy(stored);
     },
 
-    async deleteSection(id) {
-      const i = A.sections.findIndex((x) => x.id === id);
-      if (i < 0) return false;
-      A.sections.splice(i, 1);
-      A.enrollments = A.enrollments.filter((e) => e.sectionId !== id);
+    async deleteSection(id, { unused = false } = {}) {
+      const { ConflictError } = require('..');
+      if (!A.sections.some((x) => x.id === id)) return false;
+      const [used] = unused ? useOf(data, [id]) : [];
+      if (used) throw Object.assign(new ConflictError('in_use'), { uses: used.uses });
+      dropSections(new Set([id]));
       await persist();
       return true;
     },
@@ -833,7 +875,7 @@ module.exports = async function createJsonAdapter(options, { root }) {
         .sort((a, b) => a.sectionId.localeCompare(b.sectionId) || a.userId.localeCompare(b.userId));
     },
 
-    async setEnrollment(e, { seats = false } = {}) {
+    async setEnrollment(e, { seats = false, from = null, waitlistMax = null } = {}) {
       const { ConflictError } = require('..');
       const section = A.sections.find((s) => s.id === e.sectionId);
       if (!section) throw new ConflictError('section');
@@ -851,14 +893,16 @@ module.exports = async function createJsonAdapter(options, { root }) {
         at: e.at || new Date().toISOString(), by: e.by || '',
       };
       const i = A.enrollments.findIndex((x) => x.sectionId === e.sectionId && x.userId === e.userId);
+      if (from && !from.includes(i >= 0 ? A.enrollments[i].status : null)) throw new ConflictError('status');
+      if (Number.isInteger(waitlistMax) && A.enrollments.filter((x) => x.sectionId === e.sectionId && x.userId !== e.userId && x.status === 'waitlisted').length >= waitlistMax) throw new ConflictError('waitlist_full');
       if (i >= 0) A.enrollments[i] = stored;
       else A.enrollments.push(stored);
       await persist();
       return copy(stored);
     },
 
-    async removeEnrollment(sectionId, userId) {
-      const i = A.enrollments.findIndex((x) => x.sectionId === sectionId && x.userId === userId);
+    async removeEnrollment(sectionId, userId, { status = null } = {}) {
+      const i = A.enrollments.findIndex((x) => x.sectionId === sectionId && x.userId === userId && (!status || x.status === status));
       if (i < 0) return false;
       A.enrollments.splice(i, 1);
       await persist();
@@ -1506,6 +1550,7 @@ module.exports = async function createJsonAdapter(options, { root }) {
       return copy(row);
     },
 
+    ...require('./section-use-json')({ data }),
     ...require('./grades-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
     ...require('./registration-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
     ...require('./exams-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),

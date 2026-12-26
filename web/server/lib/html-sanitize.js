@@ -27,10 +27,12 @@ const TAGS = {
 };
 const RENAME = { h1: 'h2', h5: 'h4', h6: 'h4', article: 'div', section: 'div', header: 'div', footer: 'div', main: 'div', center: 'div', font: 'span' };
 const DROP_WITH_CONTENT = new Set(['script', 'style', 'iframe', 'object', 'embed', 'applet', 'form', 'svg', 'math', 'template', 'noscript', 'noembed', 'noframes', 'frameset', 'frame', 'textarea', 'select', 'button', 'title', 'head', 'xmp', 'plaintext', 'canvas', 'audio', 'map']);
+const DROP_ALONE = new Set(['embed', 'frame']);
 const MAX_LENGTH = 300 * 1024;
 const MAX_DEPTH = 40;
 
 const escText = (s) => s.replace(/&(?!(?:[a-zA-Z][a-zA-Z0-9]{1,30}|#\d{1,7}|#x[0-9a-fA-F]{1,6});)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const SELF_CLOSING = new Set(['svg', 'math']);
 const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Turns entities in an attribute value back into text, so "&#106;avascript:" is seen for what it is. */
@@ -38,7 +40,7 @@ function decodeEntities(s) {
   return s
     .replace(/&#x([0-9a-f]{1,6});?/gi, (_, h) => String.fromCodePoint(Math.min(parseInt(h, 16), 0x10ffff)))
     .replace(/&#(\d{1,7});?/g, (_, d) => String.fromCodePoint(Math.min(Number(d), 0x10ffff)))
-    .replace(/&(amp|lt|gt|quot|apos|colon|tab|newline);?/gi, (_, n) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', tab: '\t', newline: '\n' }[n.toLowerCase()]));
+    .replace(/&(?:(amp|lt|gt|quot)(?:;|(?![=a-z0-9]))|(apos|colon|tab|newline);)/gi, (_, a, b) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', tab: '\t', newline: '\n' }[(a || b).toLowerCase()]));
 }
 
 function parseAttrs(text) {
@@ -101,12 +103,13 @@ function sanitizeHtml(html) {
       const closing = token.startsWith('</');
       let tag = m[1].toLowerCase();
       if (dropping) {
-        if (tag === dropping) dropDepth += closing ? -1 : 1;
+        const alone = !closing && SELF_CLOSING.has(tag) && token.endsWith('/>');
+        if (tag === dropping && !alone) dropDepth += closing ? -1 : 1;
         if (dropDepth <= 0) dropping = null;
         continue;
       }
       if (DROP_WITH_CONTENT.has(tag)) {
-        if (!closing && !token.endsWith('/>')) {
+        if (!closing && !DROP_ALONE.has(tag) && !token.endsWith('/>')) {
           dropping = tag;
           dropDepth = 1;
         }

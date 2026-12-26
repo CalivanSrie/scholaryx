@@ -6,6 +6,7 @@ const { createBase, addDays } = require('../exams/common');
 const { DEFAULTS, readSettings } = require('./settings');
 const R = require('./rules');
 const { createRights } = require('./rights');
+const { dutiesOutside } = require('../academics/outside');
 
 const DB_METHODS = ['getAttendanceSession', 'listAttendanceSessions', 'countAttendanceSessions', 'saveAttendanceSession', 'checkIn', 'listAttendanceMarks', 'saveAttendanceMarks',
   'closeAttendanceSession', 'attendanceTotals', 'listAttendanceChanges', 'countAttendanceChanges', 'getAttendancePlan', 'listAttendancePlans', 'saveAttendancePlan',
@@ -121,18 +122,17 @@ function createAttendance({ db, settings, access, features = null, mail = null, 
     const termId = await svc.academics.currentTermId();
     let own = false;
     let teaching = false;
+    let outside = false;
     if (termId && svc.rights.active(user)) {
       own = (await db.listSectionEnrollments({ userId: user.id, termId, status: R.COUNTED })).some((e) => R.COUNTED.includes(e.status));
       if (access.can(user, 'attendance.take')) {
         for (const s of await db.listSections({ teacherId: user.id, termId, limit: 200 })) {
-          if (await svc.rights.teaches(user, s)) {
-            teaching = true;
-            break;
-          }
+          if (!teaching && await svc.rights.teaches(user, s)) teaching = true;
+          if (dutiesOutside({ access, features }, user, s).includes('attendance')) outside = true;
         }
       }
     }
-    return { own, teaching, office: svc.rights.managesAny(user), root: svc.rights.managesRoot(user) };
+    return { own, teaching, office: svc.rights.managesAny(user), root: svc.rights.managesRoot(user), ...(outside ? { outside } : {}) };
   };
 
   return svc;

@@ -353,6 +353,7 @@ async function gradeStaffPageChecks({ check, root }) {
       const names = {
         'core/api.js': ['api'], 'core/dom.js': ['h', 'icon'], 'core/i18n.js': ['t', 'pick'], 'core/format.js': ['formatDate', 'formatDateTime'], 'core/toast.js': ['toast'],
         'core/errors.js': ['errorText'], 'components/confirm.js': ['confirmBox'], 'components/proof-dialog.js': ['withProof'], 'components/case-timeline.js': ['caseTimeline', 'caseStatus'],
+        'components/case-facts.js': ['caseRows'],
       };
       for (const [file, list] of Object.entries(names)) {
         fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });

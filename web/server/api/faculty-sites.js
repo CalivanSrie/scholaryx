@@ -9,10 +9,10 @@
  */
 
 const { HttpError } = require('../lib/http');
-const { inspect } = require('../lib/uploads');
+const { checkUpload } = require('../lib/file-checks/pool');
 const { clientIp } = require('../lib/security');
 const fac = require('../lib/faculty-sites');
-const { groupsToText } = require('../lib/blocks');
+const { blocksForEditor, MAX_SITE_JSON } = require('../lib/blocks');
 const { asText } = require('../lib/text');
 const languages = require('../lib/languages');
 
@@ -31,17 +31,9 @@ function register(route, { config, settings, access, facultySites, siteMedia }) 
   const withUrls = (s) => ({
     ...s,
     coverUrl: url(s, s.cover),
-    blocks: forEditor(s, s.blocks),
-    pages: s.pages.map((p) => ({ ...p, blocks: forEditor(s, p.blocks) })),
+    blocks: blocksForEditor(s.blocks, (file) => url(s, file)),
+    pages: s.pages.map((p) => ({ ...p, blocks: blocksForEditor(p.blocks, (file) => url(s, file)) })),
   });
-  function forEditor(s, blocks) {
-    return blocks.map((x) => ({
-      ...x,
-      ...(x.image !== undefined ? { imageUrl: url(s, x.image) } : {}),
-      ...(x.video !== undefined ? { videoUrl: url(s, x.video) } : {}),
-      ...(x.type === 'list' ? { text: Object.fromEntries(Object.entries(x.groups).map(([l, g]) => [l, groupsToText(g)])) } : {}),
-    }));
-  }
 
   /** The faculty site this account may edit, or "not found". */
   function editable(user, code) {
@@ -61,6 +53,7 @@ function register(route, { config, settings, access, facultySites, siteMedia }) 
         code: s.code, kind: s.kind, faculty: s.faculty, published: s.published, updatedAt: s.updatedAt, updatedBy: s.updatedBy,
       })),
       kinds: fac.KINDS,
+      looks: { themes: fac.THEMES, patterns: fac.PATTERNS },
       // Names offered when an admin adds a site: the faculties listed on /programs (any other name may be typed).
       programs: manager(user) ? (Array.isArray(landing.list) ? landing.list : []).map((p) => p.name).filter((n) => n && (n.th || n.en)) : [],
     };
@@ -104,7 +97,7 @@ function register(route, { config, settings, access, facultySites, siteMedia }) 
     siteMedia.dropFaculty(current.code, files);
     settings.audit({ action: 'faculty_site_saved', name: current.code, ...who(req, user) });
     return { site: withUrls(saved), ...snapshot(user) };
-  }, { feature: 'facultySites' });
+  }, { feature: 'facultySites', maxJson: MAX_SITE_JSON });
 
   route('POST', '/api/site/faculties/:code/delete', async ({ req, user, params }) => {
     access.require(user, 'site.edit');
@@ -115,14 +108,16 @@ function register(route, { config, settings, access, facultySites, siteMedia }) 
 
   // Pictures (WebP) and clips (WebM) for one faculty: checked like every upload, saved in that faculty's folder only.
   route('POST', '/api/site/faculties/:code/media/image', async ({ user, params, body, purpose }) => {
+    editable(user, params.code);
+    const type = await checkUpload(body, purpose);
     const site = editable(user, params.code);
-    const type = inspect(body, purpose);
     return { ...facultySites.saveMedia(site.code, body, 'webp'), width: type.width, height: type.height };
   }, { feature: 'facultySites', upload: 'siteImage' });
 
   route('POST', '/api/site/faculties/:code/media/video', async ({ user, params, body, purpose }) => {
+    editable(user, params.code);
+    await checkUpload(body, purpose);
     const site = editable(user, params.code);
-    inspect(body, purpose);
     return facultySites.saveMedia(site.code, body, 'webm');
   }, { feature: 'facultySites', upload: 'siteVideo' });
 }

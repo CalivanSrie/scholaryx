@@ -1,0 +1,11 @@
+.print-head { display: none; }
+
+@media print {
+  .print-head { display: grid; gap: 1mm; margin: 0 0 4mm; color: #000; break-after: avoid; }
+  .print-head__title { margin: 0; font-size: 14pt; }
+  .print-head__facts { display: flex; flex-wrap: wrap; gap: 1mm 8mm; margin: 0; font-size: 10pt; }
+  .print-head__facts > div { display: flex; gap: 2mm; min-width: 0; }
+  .print-head__facts dt { font-weight: 600; }
+  .print-head__facts dd { margin: 0; overflow-wrap: anywhere; }
+  .demo-banner { display: none !important; }
+}

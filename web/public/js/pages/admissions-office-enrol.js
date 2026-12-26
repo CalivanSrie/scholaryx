@@ -5,6 +5,8 @@ import { errorText } from '../core/errors.js';
 import { withProof } from '../components/proof-dialog.js';
 import { confirmBox } from '../components/confirm.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { cardTable } from '../components/table-cards.js';
+import { statusText, outcomeText } from './admissions-office-review.js';
 
 export const tab = 'enrol';
 const PAGE = 100;
@@ -38,10 +40,10 @@ function field(label, input) {
 
 function table(columns, rows, caption) {
   return h('div', { class: 'table-scroll ae-scroll', tabindex: '0' },
-    h('table', { class: 'data-table ae-table' },
+    cardTable(h('table', { class: 'data-table ae-table' },
       caption ? h('caption', { class: 'ae-caption' }, caption) : '',
       h('thead', {}, h('tr', {}, ...columns.map((c) => h('th', { scope: 'col' }, c)))),
-      h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell) => h('td', {}, cell === null || cell === undefined || cell === '' ? '-' : cell)))))));
+      h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell) => h('td', {}, cell === null || cell === undefined || cell === '' ? '-' : cell))))))));
 }
 
 function warn(box, err) {
@@ -75,8 +77,8 @@ async function summaryPanel(round) {
   const c = data.counts || {};
   const rows = [
     [t('admissions.enrol.summaryAll'), '', String(c.applications || 0)],
-    ...Object.entries(c.byStatus || {}).sort().map(([s, n]) => [t('admissions.enrol.summaryStatus'), s, String(n)]),
-    ...(c.byOutcome || []).map((r) => [programmeName(data.programmes, r.programmeId), r.outcome, String(r.n)]),
+    ...Object.entries(c.byStatus || {}).sort().map(([s, n]) => [t('admissions.enrol.summaryStatus'), statusText(s), String(n)]),
+    ...(c.byOutcome || []).map((r) => [programmeName(data.programmes, r.programmeId), outcomeText(r.outcome), String(r.n)]),
     [t('admissions.enrol.summaryFiles'), '', String(c.files || 0)],
   ];
   return h('div', { class: 'ae-panel' },

@@ -120,7 +120,7 @@ registerType('internships', {
   maxRows: 1,
   columns: [
     text('student_number', 32, 'Student number', 'รหัสนักศึกษา', { en: 'The student\'s number.', th: 'รหัสนักศึกษา' }),
-    text('term', 40, 'Term', 'ภาคการศึกษา', { en: 'The term id.', th: 'รหัสภาคการศึกษา' }),
+    text('term', 40, 'Term', 'ภาคเรียน', { en: 'The term id.', th: 'รหัสภาคเรียน' }),
     text('company', 160, 'Company', 'สถานประกอบการ', { en: 'The company name.', th: 'ชื่อสถานประกอบการ' }),
     text('kind', 20, 'Kind', 'ประเภท', { en: 'internship or coop.', th: 'internship หรือ coop' }),
     { key: 'from_date', required: false, type: 'date', name: { en: 'From', th: 'ตั้งแต่' }, help: { en: 'First day.', th: 'วันแรก' }, example: '' },

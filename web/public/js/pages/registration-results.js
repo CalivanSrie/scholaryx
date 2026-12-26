@@ -5,6 +5,12 @@ import { errorText } from '../core/errors.js';
 import { formatDateTime } from '../core/format.js';
 import { actionText } from './registration-cart.js';
 
+const creditsKnown = (r) => Number(r.credits) > 0 || Boolean(r.creditPattern);
+const creditsCell = (r) => {
+  if (r.creditPattern) return r.creditPattern.includes('(') ? r.creditPattern : `${r.credits} (${r.creditPattern})`;
+  return creditsKnown(r) ? String(r.credits) : '-';
+};
+
 export function setUpResults({ state }) {
   return async (box) => {
     const rows = state.data.enrolled.filter((r) => r.status === 'enrolled' || r.status === 'audit');
@@ -19,10 +25,10 @@ export function setUpResults({ state }) {
         h('td', { 'data-label': t('registration.col.code') }, r.courseCode),
         h('td', { 'data-label': t('registration.col.name') }, pick(r.courseName)),
         h('td', { 'data-label': t('registration.col.type') }, h('abbr', { title: t(`registration.studyType.${r.studyType}`) }, r.studyType)),
-        h('td', { 'data-label': t('registration.col.credits') }, r.creditPattern ? `${r.credits} (${r.creditPattern})` : String(r.credits)),
+        h('td', { 'data-label': t('registration.col.credits') }, creditsCell(r)),
         h('td', { 'data-label': t('registration.col.section') }, r.section),
         h('td', { 'data-label': t('registration.col.classCode') }, r.classCode || '-')))),
-      h('tfoot', {}, h('tr', {}, h('th', { scope: 'row', colspan: '3' }, t('registration.results.total')), h('td', {}, String(state.data.totalCredits)), h('td', { colspan: '2' })))));
+      h('tfoot', {}, h('tr', {}, h('th', { scope: 'row', colspan: '3' }, t('registration.results.total')), h('td', {}, rows.filter((r) => r.status === 'enrolled').every(creditsKnown) ? String(state.data.totalCredits) : '-'), h('td', { colspan: '2' })))));
     const pdf = h('a', { class: 'btn btn--outline btn--sm', href: `/api/registration/me/result.pdf?termId=${encodeURIComponent(state.termId)}&lang=${encodeURIComponent(getLang())}`, download: '' }, icon('print'), h('span', {}, t('registration.results.print')));
     const parts = [h('h2', { class: 'section-title' }, t('registration.results.title')), table, h('div', { class: 'rg-actions' }, pdf,
       state.data.invoiceLink ? h('a', { class: 'btn btn--primary btn--sm', href: state.data.invoiceLink.href }, icon('coins'), h('span', {}, pick(state.data.invoiceLink.label))) : null)];
@@ -58,7 +64,7 @@ export function setUpHistory({ state }) {
           h('td', { 'data-label': t('registration.col.code') }, r.courseCode),
           h('td', { 'data-label': t('registration.col.action') }, actionText(r.action)),
           h('td', { 'data-label': t('registration.col.name') }, pick(r.courseName)),
-          h('td', { 'data-label': t('registration.col.credits') }, String(r.credits)),
+          h('td', { 'data-label': t('registration.col.credits') }, creditsCell(r)),
           h('td', { 'data-label': t('registration.col.section') }, r.section || '-')))))))),
     h('p', { class: 'rg-note' }, t('registration.history.printedAt', { at: formatDateTime(new Date().toISOString()) })));
   };

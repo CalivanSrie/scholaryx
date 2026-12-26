@@ -15,8 +15,11 @@ module.exports = function photos(svc) {
 
   svc.upload = async (user, buffer, name) => {
     if (!svc.rights.active(user) || !svc.files) throw svc.fail(404, 'not_found');
-    if (await svc.unusedCount(user) >= R.LIMITS.unused) throw svc.fail(409, 'too_many_files');
-    return { file: await svc.files.save(user.id, buffer, name) };
+    const room = async () => {
+      if (await svc.unusedCount(user) >= R.LIMITS.unused) throw svc.fail(409, 'too_many_files');
+    };
+    await room();
+    return { file: await svc.files.save(user.id, buffer, name, { room }) };
   };
 
   svc.ownPhotos = async (user, given, max) => {

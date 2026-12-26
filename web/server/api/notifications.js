@@ -12,6 +12,7 @@
 const path = require('node:path');
 const { createPrivateStore } = require('../lib/private-store');
 const { listFor: announcementsFor } = require('../lib/announcements');
+const { realSteps } = require('./requests');
 
 let noticeErrorAt = 0;
 
@@ -48,7 +49,7 @@ function register(route, ctx) {
       for (const r of requestsOn ? await db.listRequests(user.id, {}) : []) {
         if (!recent(r.updatedAt)) continue;
         const base = { requestId: r.id, reference: r.reference, title: titleOf(r), href: `/status?open=${encodeURIComponent(r.id)}` };
-        for (const e of r.history || []) {
+        for (const e of realSteps(r.history)) {
           if (!e || !recent(e.at) || e.by === user.id) continue;
           if (e.type === 'message' && e.from === 'staff') out.push({ ...base, kind: 'message', at: e.at, who: e.byName || '', text: String(e.text || '').slice(0, 140) });
           else if (!e.type && e.by && e.status !== 'submitted') out.push({ ...base, kind: 'status', at: e.at, status: e.status, note: e.note || '' });
@@ -121,7 +122,11 @@ function register(route, ctx) {
     }
   }
 
-  route('GET', '/api/notifications', async ({ user }) => forUser(user), { feature: 'notifications' });
+  const read = (list) => ({ ...list, unread: 0, items: list.items.map((n) => ({ ...n, unread: false })) });
+  route('GET', '/api/notifications', async ({ user }) => {
+    const list = await forUser(user);
+    return ctx.demoGuard && ctx.demoGuard.adminReadOnly(user) ? read(list) : list;
+  }, { feature: 'notifications' });
 
   // "I have looked": everything up to now counts as read.
   route('POST', '/api/notifications/seen', async ({ user }) => {

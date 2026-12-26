@@ -7,6 +7,7 @@ const { lockedSections } = require('../grades/lock');
 const R = require('./rules');
 const { createRights } = require('./rights');
 const { createFileArea } = require('./files');
+const { dutiesOutside } = require('../academics/outside');
 
 const DB_METHODS = ['getAssignment', 'listAssignments', 'countAssignments', 'saveAssignment', 'deleteAssignment', 'getSubmission', 'listSubmissions', 'countSubmissions', 'saveSubmission',
   'saveScores', 'submissionCounts', 'addSubmissionEvents', 'listSubmissionEvents', 'getSection', 'listSections', 'listSectionEnrollments', 'listTerms'];
@@ -113,18 +114,17 @@ function createAssignments({ db, settings, access, features = null, uploads = nu
     const termId = await svc.academics.currentTermId();
     let own = false;
     let teaching = false;
+    let outside = false;
     if (termId && svc.rights.active(user)) {
       own = (await db.listSectionEnrollments({ userId: user.id, termId, status: R.COUNTED })).some((e) => R.COUNTED.includes(e.status));
       if (svc.rights.mayTeach(user)) {
         for (const s of await db.listSections({ teacherId: user.id, termId, limit: 200 })) {
-          if (await svc.rights.teaches(user, s)) {
-            teaching = true;
-            break;
-          }
+          if (!teaching && await svc.rights.teaches(user, s)) teaching = true;
+          if (dutiesOutside({ access, features }, user, s).includes('assignments')) outside = true;
         }
       }
     }
-    return { own, teaching };
+    return { own, teaching, ...(outside ? { outside } : {}) };
   };
 
   return svc;

@@ -5,15 +5,19 @@ const { HttpError, str } = require('../lib/http');
 const { createProof } = require('../lib/proof');
 const R = require('../lib/academics/rules');
 const { createAcademics, supportedBy } = require('../lib/academics');
+const { dutiesOutside, unitNameOf } = require('../lib/academics/outside');
 const { ANY, rejectUnknown } = require('../lib/admin-guard');
 
 require('../lib/academics/imports');
 const enrolmentHistory = require('../lib/registration/history');
+const guards = require('../lib/academics/section-guards');
 
 const PAGE = 50;
 const MAX_PAGE = 200;
 const MAX_ROSTER = 5000;
+const MAX_CHOICES = 20;
 const PROVEN_STATUSES = new Set(['grading', 'closed']);
+const TERM_READERS = ['registration.manage', 'registration.approve', 'grades.review', 'grades.approve', 'grades.manage', 'grades.view', 'exams.manage', 'exams.approve', 'internships.manage'];
 const opt = { feature: 'academics' };
 
 function register(route, ctx) {
@@ -49,7 +53,11 @@ function register(route, ctx) {
     const offset = Math.min(1000000, Math.max(0, Number.parseInt(query.get('offset'), 10) || 0));
     return { limit, offset };
   };
-  const conflict = (code) => new HttpError(409, code);
+  const conflict = (code, detail) => {
+    const err = new HttpError(409, code);
+    if (detail) err.detail = JSON.stringify(detail);
+    return err;
+  };
 
   function unitView(u) {
     return { id: u.id, code: u.code, kind: u.kind, name: u.name, parentId: u.parentId || null };
@@ -75,10 +83,21 @@ function register(route, ctx) {
     for (const raw of list.map((x) => (typeof x === 'string' ? str(x, 80) : '')).filter(Boolean).slice(0, R.LIMITS.teachers + 1)) {
       if (ids.length >= R.LIMITS.teachers) throw R.invalid({ teachers: 'too_many' });
       const u = await db.findUserByLogin(raw);
-      if (!u || !access.is.teacher(u) || u.active === false) throw R.invalid({ teachers: `unknown:${raw.slice(0, 40)}` });
+      if (!u || u.active === false) throw R.invalid({ teachers: `unknown:${raw.slice(0, 40)}` });
+      if (!access.is.teacher(u)) throw R.invalid({ teachers: `not_teacher:${raw.slice(0, 40)}` });
       if (!ids.includes(u.id)) ids.push(u.id);
     }
     return ids;
+  }
+
+  async function teacherChoices(q) {
+    if (q.length < 2) return [];
+    const signing = (typeof db.listRoles === 'function' ? await db.listRoles() : []).filter((r) => (r.permissions || []).includes('sign.requests')).map((r) => r.id);
+    const found = new Map();
+    for (const by of [{ role: 'teacher' }, ...signing.map((roleId) => ({ roleId }))]) {
+      for (const u of await db.listUsers({ ...by, q, nameOrNumber: true, active: true, limit: MAX_CHOICES })) if (u.studentId && access.is.teacher(u)) found.set(u.id, u);
+    }
+    return [...found.values()].sort((a, b) => String(a.name).localeCompare(String(b.name), 'th')).slice(0, MAX_CHOICES).map((u) => ({ login: u.studentId, name: u.name }));
   }
 
   async function termOr404(id) {
@@ -120,8 +139,11 @@ function register(route, ctx) {
   }, opt);
 
   route('GET', '/api/academics/terms', async ({ user }) => {
-    requireStaff(user);
-    return { terms: await db.listTerms(), currentTermId: await academics.currentTermId() };
+    need();
+    const staff = isStaff(user);
+    if (!staff && !TERM_READERS.some((p) => access.can(user, p))) throw new HttpError(403, 'staff_only');
+    const terms = await db.listTerms();
+    return { terms: staff ? terms : terms.map(({ id, name, startsOn, endsOn }) => ({ id, name, startsOn, endsOn })), currentTermId: await academics.currentTermId(), staff };
   }, opt);
 
   route('POST', '/api/academics/terms', async ({ user, body }) => {
@@ -157,6 +179,8 @@ function register(route, ctx) {
     await termOr404(params.id);
     await refuseClosed(params.id);
     await proof.prove(req, user, body);
+    const uses = typeof db.termUse === 'function' ? await db.termUse(params.id) : {};
+    if (Object.keys(uses).length) throw conflict('term_in_use', { uses });
     try {
       await db.deleteTerm(params.id);
     } catch (err) {
@@ -245,6 +269,10 @@ function register(route, ctx) {
     const course = R.readCourse(body, { settings, tree: access.tree(), code: current.code });
     requireManage(user, course.unitId);
     await checkPrerequisites(course);
+    if (current.active !== false && course.active === false) {
+      const open = await guards.openSectionsOf(db, current.code);
+      if (open.length && body.confirmSections !== open.length) throw conflict('course_has_sections', { sections: open.length, terms: [...new Set(open.map((s) => s.termId))] });
+    }
     const saved = await db.saveCourse({ ...course, faculty: current.faculty || '' });
     const changed = ['name', 'credits', 'creditPattern', 'unitId', 'prerequisites', 'description', 'active'].filter((k) => JSON.stringify(current[k]) !== JSON.stringify(saved[k]));
     log(user, { action: 'course_updated', name: `${saved.code}: ${changed.join(', ') || 'no change'}` });
@@ -331,6 +359,12 @@ function register(route, ctx) {
     });
   }
 
+  route('GET', '/api/academics/teachers', async ({ user, query }) => {
+    requireStaff(user);
+    if (!access.can(user, 'academics.manage')) throw new HttpError(403, 'staff_only');
+    return { teachers: await teacherChoices(str(query.get('q'), 40)) };
+  }, opt);
+
   route('GET', '/api/academics/sections', async ({ user, query }) => {
     requireStaff(user);
     const { limit, offset } = pageOf(query);
@@ -357,7 +391,8 @@ function register(route, ctx) {
       const p = names.get(e.userId) || { id: e.userId, name: '–', studentId: '' };
       return { userId: e.userId, name: p.name, studentId: p.studentId, status: e.status, source: e.source, at: e.at };
     }).sort((a, b) => String(a.studentId).localeCompare(String(b.studentId)));
-    return { section: row, students, canManage: canManage(user, s.unitId) };
+    const termClosed = (await db.listTerms()).some((t) => t.id === s.termId && t.status === 'closed');
+    return { section: row, students, canManage: canManage(user, s.unitId), termClosed };
   }, opt);
 
   async function readSectionBody(user, body, current) {
@@ -367,6 +402,7 @@ function register(route, ctx) {
     if (!(await db.listTerms()).some((t) => t.id === base.termId)) fields.termId = 'unknown';
     const course = await db.getCourse(base.courseCode);
     if (!course) fields.courseCode = 'unknown';
+    else if (!current && course.active === false) fields.courseCode = 'course_inactive';
     if (Object.keys(fields).length) throw R.invalid(fields);
     const unitGiven = body.unitId !== undefined && body.unitId !== null && body.unitId !== '';
     const unitId = unitGiven ? base.unitId : current ? current.unitId : course.unitId || null;
@@ -375,13 +411,24 @@ function register(route, ctx) {
     return { ...base, unitId, teacherIds };
   }
 
+  async function refuseClash(section, before, body) {
+    const clashes = await guards.clashesOf(db, section, before);
+    const seen = new Set(Array.isArray(body.confirmClash) ? body.confirmClash : []);
+    if (clashes.every((c) => seen.has(c.sectionId))) return clashes;
+    const names = await people(clashes.flatMap((c) => c.teacherIds));
+    throw conflict('section_clash', clashes.map(({ teacherIds, ...c }) => ({ ...c, teachers: teacherIds.map((id) => (names.get(id) || { name: '–' }).name) })));
+  }
+
+  const clashNote = (clashes) => (clashes.length ? ` (time clash confirmed with ${clashes.map((c) => c.sectionId).join(', ')})` : '');
+
   route('POST', '/api/academics/sections', async ({ user, body }) => {
     requireStaff(user);
     const s = await readSectionBody(user, body, null);
     await refuseClosed(s.termId);
     if (await db.getSection(s.id)) throw conflict('section_exists');
+    const clashes = await refuseClash(s, null, body);
     const saved = await db.saveSection(s);
-    log(user, { action: 'section_created', name: saved.id });
+    log(user, { action: 'section_created', name: `${saved.id}${clashNote(clashes)}` });
     return { section: saved };
   }, opt);
 
@@ -391,9 +438,14 @@ function register(route, ctx) {
     requireManage(user, current.unitId);
     const s = await readSectionBody(user, body, current);
     await refuseClosed(current.termId, s.termId);
+    if (Number.isInteger(s.seats) && s.seats !== current.seats) {
+      const n = await guards.enrolledIn(db, current.id);
+      if (s.seats < n) throw R.invalid({ seats: `below_enrolled:${n}` });
+    }
+    const clashes = await refuseClash(s, current, body);
     const saved = await db.saveSection(s);
     const changed = ['teacherIds', 'seats', 'schedule', 'unitId'].filter((k) => JSON.stringify(current[k]) !== JSON.stringify(saved[k]));
-    log(user, { action: 'section_updated', name: `${saved.id}: ${changed.join(', ') || 'no change'}` });
+    log(user, { action: 'section_updated', name: `${saved.id}: ${changed.join(', ') || 'no change'}${clashNote(clashes)}` });
     return { section: saved };
   }, opt);
 
@@ -402,10 +454,16 @@ function register(route, ctx) {
     const current = await sectionFor(user, params.id, { teacherToo: false });
     requireManage(user, current.unitId);
     await refuseClosed(current.termId);
+    const uses = await guards.usesOf(db, current.id);
+    if (uses) throw conflict('section_in_use', { uses });
     await proof.prove(req, user, body);
-    const n = (await db.listSectionEnrollments({ sectionId: current.id })).length;
-    await db.deleteSection(current.id);
-    log(user, { action: 'section_deleted', name: `${current.id} (${n} enrolments)` });
+    try {
+      await db.deleteSection(current.id, { unused: true });
+    } catch (err) {
+      if (err.code === 'SCX_CONFLICT') throw conflict('section_in_use', { uses: err.uses || {} });
+      throw err;
+    }
+    log(user, { action: 'section_deleted', name: current.id });
     return { ok: true };
   }, opt);
 
@@ -472,6 +530,7 @@ function register(route, ctx) {
       currentTermId: current,
       teaching: termId ? await sectionRows(teaching.filter((s) => s.termId === termId)) : [],
       enrolled: rows.map((r, i) => ({ ...r, status: sections[i].status, enrolled: undefined })),
+      outside: teaching.filter((s) => termId && s.termId === termId).map((s) => ({ sectionId: s.id, unit: unitNameOf(access, s), duties: dutiesOutside({ access, features: ctx.features }, user, s) })).filter((x) => x.duties.length),
       staff: isStaff(user),
     };
   }, opt);

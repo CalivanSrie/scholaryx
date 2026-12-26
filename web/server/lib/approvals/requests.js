@@ -161,7 +161,7 @@ function createRequestFlow({ db, settings, access, mail = null, uploads = null, 
         status: 'processing',
         from: 'submitted',
         signers: r.signers || [],
-        entry: { status: 'processing', at: now(), by: user.id, byName: user.name },
+        entry: { status: 'processing', at: now(), by: user.id, byName: user.name, lock: true },
       });
     } catch (err) {
       if (err.code === 'SCX_CONFLICT') throw refusal(409, err.field === 'signers' ? 'try_again' : 'not_allowed_now');

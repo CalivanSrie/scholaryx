@@ -228,7 +228,7 @@ async function attendanceChecks({ check, root }) {
       assert.ok(SECRET_SEEN.every((j) => !j.includes(secret)), 'secret never sent');
       await x.cancel(teacher, s.id);
       for (const done of await db.listAttendanceSessions({ sectionId: s1.id, status: 'closed' })) if (SECRET_SEEN.some((j) => j.includes(done.secret))) assert.fail('a secret leaked');
-      assert.deepEqual(x.config(), { warnPercent: 15, limitPercent: 20, latesPerAbsence: 3, weeksPerTerm: 15, defaultMinutes: 15, lateAfterMinutes: 15, correctionDays: 14 });
+      assert.deepEqual(x.config(), { warnPercent: 15, limitPercent: 20, latesPerAbsence: 3, weeksPerTerm: 15, defaultMinutes: 15, lateAfterMinutes: 10, correctionDays: 14 });
       await refused(Promise.resolve().then(() => x.readSettings({ warnPercent: 30, limitPercent: 20 })), 'invalid_fields', 400);
       await refused(Promise.resolve().then(() => x.readSettings({ colour: 1 })), 'invalid_fields', 400);
       await refused(Promise.resolve().then(() => x.readSettings({ correctionDays: 61 })), 'invalid_fields', 400);

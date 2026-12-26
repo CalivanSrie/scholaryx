@@ -5,7 +5,8 @@ import { t, pick } from '../core/i18n.js';
 import { formatDate } from '../core/format.js';
 import { errorText } from '../core/errors.js';
 import { withProof } from '../components/proof-dialog.js';
-import { setUpTabs, table, field, caseLink, failed, say, markRefused } from './office-tabs.js';
+import { showRefusal, clearRefusal } from '../core/field-errors.js';
+import { setUpTabs, table, field, caseLink, failed, say } from './office-tabs.js';
 
 const P = 'ab';
 const CASE_ID = /^[\w-]{1,64}$/;
@@ -23,7 +24,8 @@ function requestForm(data, onDone) {
   const note = h('textarea', { rows: '3', maxlength: '1000' });
   const share = h('input', { type: 'checkbox' });
   const file = h('input', { type: 'file', accept: 'application/pdf,image/jpeg,image/png', multiple: true });
-  const classPart = h('fieldset', {}, h('legend', {}, t('absences.sections')), h('div', { class: 'ab-checks' }, ...sections.map((b) => h('label', {}, b, b.dataset.label))), field(t('absences.from'), from), field(t('absences.to'), to));
+  const sectionBox = h('div', { class: 'ab-checks', role: 'group', 'aria-label': t('absences.sections') }, ...sections.map((b) => h('label', { class: 'ab-check' }, b, h('span', {}, b.dataset.label))));
+  const classPart = h('fieldset', {}, h('legend', {}, t('absences.sections')), sectionBox, field(t('absences.from'), from), field(t('absences.to'), to));
   const examPart = field(t('absences.exam'), slot);
   const termPart = field(t('absences.term'), term);
   const sync = () => {
@@ -31,11 +33,15 @@ function requestForm(data, onDone) {
     examPart.hidden = kind.value !== 'missed_exam';
     termPart.hidden = kind.value !== 'term_leave';
   };
-  kind.addEventListener('change', sync);
   sync();
   const error = h('p', { class: 'ab-message', role: 'alert', hidden: true });
+  const inputs = { from, to, sectionIds: sectionBox, examSlotId: slot, termId: term, reasonCode: reason, note, evidenceIds: file };
+  kind.addEventListener('change', () => {
+    sync();
+    clearRefusal(inputs, error);
+  });
   const form = h('form', { class: 'ab-form' }, field(t('absences.kindLabel'), kind), classPart, examPart, termPart, field(t('absences.reasonLabel'), reason), field(t('absences.note'), note),
-    h('label', { class: 'ab-checks' }, share, t('absences.share')), field(t('absences.evidence'), file), error,
+    h('label', { class: 'ab-check' }, share, h('span', {}, t('absences.share'))), field(t('absences.evidence'), file), error,
     h('div', { class: 'ab-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, t('absences.send'))));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -51,9 +57,9 @@ function requestForm(data, onDone) {
       await api('/absences/me/requests', { method: 'POST', body });
       onDone();
     } catch (err) {
-      markRefused({ from, to, examSlotId: slot, termId: term, reasonCode: reason, note }, err);
-      error.textContent = errorText(err);
-      error.hidden = false;
+      const order = err && err.data && err.data.fields;
+      if (order && order.to === 'invalid' && to.value) order.to = to.value < from.value ? 'before_start' : 'too_long';
+      showRefusal({ inputs, err, box: error });
     } finally {
       submit.removeAttribute('aria-busy');
     }
@@ -80,7 +86,7 @@ async function mine(box) {
     h('h2', { class: 'ab-title' }, t('absences.newTitle')),
     requestForm(data, () => { say(P, t('absences.sent')); mine(box); }),
     h('h2', { class: 'ab-title' }, t('absences.myTitle')),
-    rows.length ? table(P, [t('absences.kindLabel'), t('absences.term'), t('absences.col.dates'), t('absences.reasonLabel'), t('absences.col.status'), ''], rows) : h('p', { class: 'ab-message' }, t('absences.none')),
+    rows.length ? table(P, [t('absences.kindLabel'), t('absences.term'), t('absences.col.dates'), t('absences.reasonLabel'), t('absences.col.status'), ''], rows) : h('p', { class: 'empty' }, t('absences.none')),
   );
 }
 
@@ -88,7 +94,7 @@ async function teaching(box) {
   const data = await api('/absences/teaching');
   const rows = data.items.map((r) => [r.student ? `${r.student.studentId} ${r.student.name}` : '', r.courses.map((c) => `${c.courseCode} ${c.section}`).join(', '), t(`absences.kind.${r.kind}`), dates(r),
     t(`absences.reason.${r.reasonCode}`), r.note || '', h('div', {}, ...r.caseIds.map((c) => h('div', {}, t(`absences.status.${c.status}`), ' ', c.status === 'pending' ? caseLink(c.caseId) : '')))]);
-  box.replaceChildren(rows.length ? table(P, [t('absences.col.student'), t('absences.sections'), t('absences.kindLabel'), t('absences.col.dates'), t('absences.reasonLabel'), t('absences.note'), t('absences.col.status')], rows) : h('p', { class: 'ab-message' }, t('absences.none')));
+  box.replaceChildren(rows.length ? table(P, [t('absences.col.student'), t('absences.sections'), t('absences.kindLabel'), t('absences.col.dates'), t('absences.reasonLabel'), t('absences.note'), t('absences.col.status')], rows) : h('p', { class: 'empty' }, t('absences.none')));
 }
 
 async function office(box) {
@@ -107,7 +113,7 @@ async function office(box) {
     return [x.student ? `${x.student.studentId} ${x.student.name}` : '', x.termId, x.current || '-', t(`absences.target.${x.target}`), ask];
   });
   box.replaceChildren(
-    rows.length ? table(P, [t('absences.col.student'), t('absences.kindLabel'), t('absences.term'), t('absences.col.dates'), t('absences.col.status'), t('absences.col.case')], rows) : h('p', { class: 'ab-message' }, t('absences.none')),
+    rows.length ? table(P, [t('absences.col.student'), t('absences.kindLabel'), t('absences.term'), t('absences.col.dates'), t('absences.col.status'), t('absences.col.case')], rows) : h('p', { class: 'empty' }, t('absences.none')),
     ...(follow.length ? [h('h2', { class: 'ab-title' }, t('absences.recordStatus')), table(P, [t('absences.col.student'), t('absences.term'), t('absences.col.current'), t('absences.col.target'), ''], follow)] : []),
   );
 }

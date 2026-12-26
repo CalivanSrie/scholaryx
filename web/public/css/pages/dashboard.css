@@ -88,7 +88,13 @@
 .db-check { display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--fs-sm); }
 .db-check input { width: 1.125rem; height: 1.125rem; flex: none; }
 
+.db-message:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.75rem 1rem; border-radius: var(--r-md); background: var(--c-warn-bg); color: var(--c-warn-text); }
+#db-computed:not(:empty) { margin-top: 0.75rem; }
+
 @media (max-width: 45em) {
+  .db-tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); }
+  .db-tile { padding: 0.75rem; }
+  .db-tile__value { font-size: 1.5rem; }
   .db-panel, .db-card { padding: 0.75rem; }
   .dv-bar { grid-template-columns: minmax(0, 1fr) auto; }
   .dv-bar__track { grid-column: 1 / -1; grid-row: 2; }

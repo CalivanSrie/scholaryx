@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const S = require('./scale');
 const { sha256 } = require('./digest');
 const { targetsOf } = require('./rights');
+const { followUps } = require('./follow');
 
 const MAX_ITEMS = 200;
 const MAX_REASON = 300;
@@ -129,6 +130,7 @@ function createChanges(svc) {
     }
     const users = await svc.namesOf([...new Set((change.items || []).map((x) => x.userId))]);
     out.reason = change.reason;
+    if (change.kind === 'appeal') out.follow = (await followUps(db, [change])).get(change.id) || null;
     out.items = (change.items || []).slice(0, 5000).map((x) => {
       const u = users.get(x.userId);
       const base = { userId: x.userId, studentId: u ? u.studentId || '' : '', name: u ? u.name || '' : '' };

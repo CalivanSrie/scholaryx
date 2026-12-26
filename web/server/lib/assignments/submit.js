@@ -1,6 +1,7 @@
 'use strict';
 
 const R = require('./rules');
+const { holdOwnFiles } = require('../keyed-lock');
 
 const KEYS = new Set(['version', 'fileIds', 'text']);
 const VIEWS = ['open', 'done', 'all'];
@@ -116,7 +117,7 @@ module.exports = function submit(svc) {
     try {
       saved = await db.saveSubmission({
         ...(cur || blank(a, user.id)), userId: user.id, sectionId: a.sectionId, attempt, fileIds: [...fileIds], text, submittedAt: at, late, status: 'submitted', resubmitUntil: null, note: '',
-        score: null, feedback: '',
+        score: null, feedback: cur ? cur.feedback || '' : '',
       }, { expectedVersion: cur ? cur.version : 0, event: { what: attempt === 1 ? 'submitted' : 'resubmitted', late, by: user.id, at } });
     } catch (err) {
       if (svc.conflict(err)) throw svc.fail(409, 'submission_changed');
@@ -131,8 +132,11 @@ module.exports = function submit(svc) {
     const teacher = await svc.rights.teaches(user, section);
     if (!teacher && !(svc.rights.active(user) && await svc.rights.enrolment(user.id, section.id))) throw svc.fail(404, 'not_found');
     if (!(await svc.termOpen(section))) throw svc.fail(409, 'term_closed');
-    if (await svc.unusedCount(user, section.id) >= R.LIMITS.unused) throw svc.fail(409, 'too_many_files');
-    const file = await svc.files.save(section.id, user.id, buffer, name);
+    const room = async () => {
+      if (await svc.unusedCount(user, section.id) >= R.LIMITS.unused) throw svc.fail(409, 'too_many_files');
+    };
+    await room();
+    const file = await svc.files.save(section.id, user.id, buffer, name, { room });
     return { file };
   };
 
@@ -158,4 +162,6 @@ module.exports = function submit(svc) {
     if (!file) throw svc.fail(404, 'not_found');
     return file;
   };
+
+  holdOwnFiles(svc, ['submitWork']);
 };

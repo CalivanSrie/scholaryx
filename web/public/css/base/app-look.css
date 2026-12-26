@@ -1,0 +1,122 @@
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+}
+::view-transition-group(*) { animation-duration: .2s; }
+::view-transition-old(root) { animation: app-page-out .12s ease-in both; }
+::view-transition-new(root) { animation: app-page-in .22s var(--ease, ease-out) both; }
+@keyframes app-page-out { to { opacity: 0; } }
+@keyframes app-page-in { from { opacity: 0; transform: translateY(.5rem); } }
+
+html[data-app] { -webkit-tap-highlight-color: transparent; }
+html[data-app] :is(.app-nav, .topbar, .btn, .chip, .quick-tile, .stat-card, .menu-sheet__link, .segmented) { -webkit-user-select: none; user-select: none; }
+html[data-app] .topbar input { -webkit-user-select: text; user-select: text; }
+
+html[data-app] .demo-banner { cursor: pointer; }
+html[data-app] .demo-banner:not([data-open]) .demo-banner__text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+html[data-app] .demo-banner__text::before { flex: none; }
+html[data-app] .demo-banner:not([data-open]) .demo-banner__room { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html[data-app] .demo-banner__once + .demo-banner__once { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-app] .demo-banner[data-run]:not([data-open]) .demo-banner__room { flex: 1; mask-image: linear-gradient(to right, transparent, #000 .75rem calc(100% - .75rem), transparent); }
+  html[data-app] .demo-banner[data-run]:not([data-open]) .demo-banner__track { display: inline-flex; animation: app-banner-run 24s linear infinite; }
+  html[data-app] .demo-banner[data-run]:not([data-open]) .demo-banner__once { display: inline-block; flex: none; padding-inline-end: 3rem; }
+}
+@keyframes app-banner-run { to { transform: translateX(-50%); } }
+
+@media (max-width: 959.98px) {
+  html[data-app] .app-nav { view-transition-name: app-nav; background: rgb(255 255 255 / .94); backdrop-filter: blur(1rem) saturate(1.6); }
+  html[data-app] .app-nav__link:active .app-nav__pill { background: var(--c-info-bg-2); }
+
+  html[data-app] .stat-card { min-height: 8.5rem; padding-block: var(--sp-3); }
+  html[data-app] .stat-card__icon { width: 3rem; height: 3rem; }
+  html[data-app] .quick-tile { grid-template-columns: auto minmax(0, 1fr); align-items: center; align-content: center; gap: var(--sp-3); min-height: 4.5rem; padding: var(--sp-3); }
+  html[data-app] .quick-tile__icon { width: 2.5rem; height: 2.5rem; margin-bottom: 0; }
+  html[data-app] .quick-tile strong { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+  html[data-app] .quick-tile small { display: none; }
+
+  html[data-app] .chips:not(.rg-tabs) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -1rem; padding-inline: 1rem; scroll-padding-inline: 1rem; overscroll-behavior-x: contain; }
+  html[data-app] .chips > .chip { max-width: none; white-space: nowrap; }
+
+  html[data-app] .doc-card:has(> .doc-card__actions > :only-child) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  html[data-app] .doc-card:has(> .doc-card__actions > :only-child) > .tile { display: none; }
+  html[data-app] .doc-card:has(> .doc-card__actions > :only-child) > .doc-card__actions { grid-column: 2; }
+  html[data-app] .doc-card__meta .icon { display: none; }
+  html[data-app] .doc-card:has(> .doc-card__actions) :is(.doc-card__sub, .doc-card__meta > :first-child:not(:last-child)) { display: none; }
+  html[data-app] .hub__cats .section-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+html[data-app] :is(.quick-tile, .stat-card, a.avatar) { transition: box-shadow var(--dur-2) var(--ease), background-color var(--dur-1) var(--ease), filter var(--dur-1) var(--ease); }
+html[data-app] :is(.quick-tile, .chip, .menu-sheet__link, .notice):active { background: var(--c-info-bg); }
+html[data-app] :is(.stat-card, a.avatar):active { filter: brightness(1.18); }
+
+@media (max-width: 959.98px) and (min-height: 40em) {
+  html[data-app] .topbar:not(.topbar--home, :has(> .container > :not(.topbar__row, .topbar__search))) {
+    position: sticky;
+    top: calc(env(safe-area-inset-top) - var(--top-inset));
+    z-index: 29;
+    background: rgb(255 255 255 / .94);
+    backdrop-filter: blur(1rem) saturate(1.6);
+  }
+  html[data-app] .topbar:not(.topbar--home, :has(> .container > :not(.topbar__row, .topbar__search)))::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 100%;
+    height: env(safe-area-inset-top);
+    background: var(--c-surface);
+  }
+  html[data-app] .app:not(:has(.topbar--home)) { --app-bar-room: 10rem; }
+  html[data-app] .app-main :is(a, button, input, select, textarea, summary, [id]) { scroll-margin-top: calc(env(safe-area-inset-top) + var(--app-bar-room, 0rem)); }
+}
+html[data-app] .topbar__row > * > .app-bell { position: relative; inset: auto; }
+
+@supports (animation-timeline: scroll()) {
+  html[data-app] body:has(> .app)::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 30;
+    height: env(safe-area-inset-top);
+    background: rgb(255 255 255 / .94);
+    color: var(--c-text);
+    backdrop-filter: blur(1rem) saturate(1.6);
+    visibility: hidden;
+    animation: app-clock-room linear both;
+    animation-timeline: scroll(root);
+    animation-range: .5rem .75rem;
+  }
+  html[data-app] body.auth-page::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 4;
+    height: env(safe-area-inset-top);
+    background: var(--c-navy);
+    visibility: hidden;
+    animation: app-clock-room linear both;
+    animation-timeline: scroll(root);
+    animation-range: 1.5rem 1.75rem;
+  }
+}
+@keyframes app-clock-room { from { visibility: hidden; } to { visibility: visible; } }
+
+@media (max-width: 719.98px) {
+  html[data-app] .sheet[open] { animation: app-sheet-in .3s var(--ease); }
+  html[data-app] .sheet::backdrop { animation: app-fade-in .3s ease-out; }
+  html[data-app] .sheet__body::before {
+    content: "";
+    justify-self: center;
+    width: 2.25rem;
+    height: .25rem;
+    margin-top: calc(-1 * var(--sp-2));
+    border-radius: var(--r-pill);
+    background: var(--c-line);
+  }
+}
+@keyframes app-sheet-in { from { transform: translateY(100%); } }
+@keyframes app-fade-in { from { opacity: 0; } }

@@ -33,7 +33,7 @@ export function fileList(files, kind, { verifiable = false } = {}) {
 export function openVerifyDialog(file) {
   const url = `${location.origin}/verify?code=${encodeURIComponent(file.id)}`;
   const copy = h('button', { type: 'button', class: 'btn btn--outline' }, t('verify.copyLink'));
-  const print = h('button', { type: 'button', class: 'btn btn--outline' }, icon('print'), h('span', {}, t('verify.print')));
+  const print = h('button', { type: 'button', class: 'btn btn--outline', 'data-print': '' }, icon('print'), h('span', {}, t('verify.print')));
   const close = h('button', { type: 'button', class: 'btn btn--primary' }, t('common.close'));
   const dialog = h('dialog', { class: 'sheet sheet--qr', 'aria-labelledby': 'qr-title' },
     h('div', { class: 'sheet__body' },
@@ -53,8 +53,8 @@ export function openVerifyDialog(file) {
   });
   print.addEventListener('click', () => {
     document.body.classList.add('printing-qr');
+    window.addEventListener('afterprint', () => document.body.classList.remove('printing-qr'), { once: true });
     window.print();
-    document.body.classList.remove('printing-qr');
   });
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => dialog.remove());
@@ -134,7 +134,7 @@ export function formAnswers(form, { title = '', reference = '', student = null }
     if (f.type === 'date' && a) return formatDate(`${a}T00:00:00`);
     return a === undefined || a === '' ? '—' : String(a);
   };
-  const print = h('button', { type: 'button', class: 'btn btn--outline btn--sm no-print' }, icon('print'), h('span', {}, t('form.print')));
+  const print = h('button', { type: 'button', class: 'btn btn--outline btn--sm no-print', 'data-print': '' }, icon('print'), h('span', {}, t('form.print')));
   const sheet = h('section', { class: 'answers' },
     h('div', { class: 'answers__head' },
       h('p', { class: 'details__heading' }, icon('form'), h('span', {}, t('form.answers'))),
@@ -147,9 +147,11 @@ export function formAnswers(form, { title = '', reference = '', student = null }
   print.addEventListener('click', () => {
     sheet.classList.add('printing');
     document.body.classList.add('printing-answers');
+    window.addEventListener('afterprint', () => {
+      document.body.classList.remove('printing-answers');
+      sheet.classList.remove('printing');
+    }, { once: true });
     window.print();
-    document.body.classList.remove('printing-answers');
-    sheet.classList.remove('printing');
   });
   return sheet;
 }

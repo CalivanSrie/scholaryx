@@ -39,7 +39,7 @@ start(async () => {
   if (!$('#choice-real').hidden || !$('#choice-reset').hidden) {
     $('#site-mode-actions').hidden = false;
   } else {
-    form.querySelectorAll('.field').forEach((el) => { el.hidden = true; });
+    form.querySelectorAll('.field, [data-i18n="sitemode.page.intro"]').forEach((el) => { el.hidden = true; });
     submit.hidden = true;
     $('#site-mode-now').textContent = `${t(state.mode === 'demo' ? 'sitemode.now.demo' : 'sitemode.now.real')} · ${t('sitemode.page.nothing')}`;
     return;

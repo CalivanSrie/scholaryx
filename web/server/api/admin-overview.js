@@ -23,7 +23,7 @@ function academicsZone(settings) {
   return require('../lib/academics/rules').settingsOf(settings).timezone;
 }
 
-function register(route, { db, settings, access, mail, config, features, signIns: signInsCtx }) {
+function register(route, { db, settings, access, mail, config, features, signIns: signInsCtx, demoGuard = null }) {
   const today = () => new Date().toISOString().slice(0, 10);
 
   route('GET', '/api/admin/overview', async ({ user }) => {
@@ -58,7 +58,7 @@ function register(route, { db, settings, access, mail, config, features, signIns
         networkLock: Boolean((s.network || {}).adminOnlyFromAllowlist),
         historyIntact: integrity.ok,
       },
-      auditKeyInPrivateFolder: settings.auditKeyInPrivateFolder(),
+      auditKeyInPrivateFolder: !demoGuard && settings.auditKeyInPrivateFolder(),
       ...(access.can(user, 'admin.audit') ? { latest: settings.readAudit(8) } : {}),
       server: { node: process.version, upSince: new Date(startedAt).toISOString() },
     };

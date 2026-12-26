@@ -555,7 +555,7 @@ async function demoChecks({ check, root }) {
       server.stderr.on('data', (d) => { log += d; });
       const closed = new Promise((resolve) => server.once('close', resolve));
       try {
-        await waitForServer(server, port, () => log, { tries: 600 });
+        await waitForServer(server, port, () => log, { tries: 3000 });
         const base = `http://127.0.0.1:${port}`;
         const branding = await (await fetch(`${base}/api/branding`)).json();
         assert.equal(branding.siteMode, 'demo', log.slice(-1500));

@@ -2,7 +2,7 @@
 
 const { flushStoresIn } = require('./private-store');
 
-async function closeSiteParts({ jobs = null, flush = () => {}, sessions = null, siteSync = null, privateDir = '', db = null, admissionsDb = null, unmark = () => {} } = {}) {
+async function closeSiteParts({ jobs = null, flush = () => {}, sessions = null, siteSync = null, privateDir = '', db = null, admissionsDb = null, unnotice = null, unmark = () => {} } = {}) {
   const idle = jobs && typeof jobs.stop === 'function' ? await jobs.stop() : true;
   flush();
   if (sessions) sessions.close();
@@ -11,6 +11,7 @@ async function closeSiteParts({ jobs = null, flush = () => {}, sessions = null, 
     siteSync.stop();
   }
   flushStoresIn(privateDir);
+  if (unnotice) await unnotice();
   if (db && typeof db.close === 'function') await db.close();
   if (admissionsDb && typeof admissionsDb.close === 'function') await admissionsDb.close().catch((err) => console.warn(`[admissions] could not close the admissions database: ${err.message}`));
   unmark();

@@ -45,8 +45,8 @@ module.exports = function registrationJson({ data, persist, copy, ConflictError 
 
   const ordered = (list) => list.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || String(b.id).localeCompare(String(a.id)));
 
-  function heldBy(sectionId, exceptRequestId = null) {
-    return data.seatHolds.filter((h) => h.sectionId === sectionId && h.requestId !== exceptRequestId).length;
+  function heldBy(sectionId, exceptRequestId = null, exceptUserId = null) {
+    return data.seatHolds.filter((h) => h.sectionId === sectionId && h.requestId !== exceptRequestId && h.userId !== exceptUserId).length;
   }
 
   function counted(sectionId, exceptUserId = null) {
@@ -112,7 +112,7 @@ module.exports = function registrationJson({ data, persist, copy, ConflictError 
       return copy(row);
     },
 
-    async holdSeats({ requestId, userId, sectionIds }) {
+    async holdSeats({ requestId, userId, sectionIds, waiting = false }) {
       const out = [];
       const at = nowIso();
       for (const sectionId of [...new Set(sectionIds || [])]) {
@@ -124,6 +124,11 @@ module.exports = function registrationJson({ data, persist, copy, ConflictError 
         const mine = data.seatHolds.find((h) => h.sectionId === sectionId && h.userId === userId);
         if (mine) {
           out.push({ sectionId, ok: mine.requestId === requestId, full: false });
+          continue;
+        }
+        const current = enrolmentOf(sectionId, userId);
+        if (current ? COUNTED.includes(current.status) || (waiting && current.status !== 'waitlisted') : waiting) {
+          out.push({ sectionId, ok: false, full: false });
           continue;
         }
         const full = Number.isInteger(section.seats) && counted(sectionId, userId) + heldBy(sectionId) >= section.seats;
@@ -173,6 +178,7 @@ module.exports = function registrationJson({ data, persist, copy, ConflictError 
       const when = at || nowIso();
       const results = [];
       const rows = [];
+      const seated = new Set();
       const backup = copy(A().enrollments || []);
       const base = { batchId: history.batchId || requestId, source: history.source || req.source, at: when, by: by || 'system' };
       try {
@@ -191,7 +197,7 @@ module.exports = function registrationJson({ data, persist, copy, ConflictError 
               results.push({ itemId: item.itemId, result: 'refused', code: 'already_enrolled' });
               continue;
             }
-            const full = Number.isInteger(section.seats) && counted(section.id, userId) + heldBy(section.id, requestId) >= section.seats;
+            const full = Number.isInteger(section.seats) && counted(section.id, userId) + heldBy(section.id, requestId, userId) >= section.seats;
             if (full) {
               if (history.waitlist === true) {
                 if (from !== 'waitlisted' && Number.isInteger(history.waitlistMax) && (A().enrollments || []).filter((e) => e.sectionId === section.id && e.status === 'waitlisted').length >= history.waitlistMax) {
@@ -208,6 +214,7 @@ module.exports = function registrationJson({ data, persist, copy, ConflictError 
             }
             const to = item.action === 'add' ? 'enrolled' : 'audit';
             setEnrolment(section, userId, to, when, by);
+            seated.add(`${section.id}\n${userId}`);
             row(item.action === 'add' && base.source === 'waitlist' ? 'promoted' : item.action, to);
             results.push({ itemId: item.itemId, result: 'applied', code: null });
           } else if (item.action === 'drop' || item.action === 'withdraw') {
@@ -230,7 +237,7 @@ module.exports = function registrationJson({ data, persist, copy, ConflictError 
         throw err;
       }
       const byItem = new Map(results.map((r) => [r.itemId, r]));
-      data.seatHolds = data.seatHolds.filter((h) => h.requestId !== requestId);
+      data.seatHolds = data.seatHolds.filter((h) => h.requestId !== requestId && !seated.has(`${h.sectionId}\n${h.userId}`));
       data.enrolmentHistory.push(...rows);
       const next = {
         ...req,

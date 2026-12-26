@@ -1,4 +1,5 @@
 .pn-page { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; background: #fff; color: var(--c-text); overflow-x: clip; }
+.pn-page:has(> .demo-banner) { grid-template-rows: auto auto 1fr auto; }
 .pn-wrap { width: min(100%, 48rem); margin-inline: auto; padding-inline: 1rem; min-width: 0; }
 .pn-top { border-bottom: 1px solid var(--c-line); background: #fff; }
 .pn-top__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding-block: 0.75rem; }

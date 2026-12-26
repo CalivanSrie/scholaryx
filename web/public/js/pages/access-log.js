@@ -6,6 +6,7 @@ import { errorText } from '../core/errors.js';
 import { withProof } from '../components/proof-dialog.js';
 import { setUpTabs, field, say } from './office-tabs.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { cardTable } from '../components/table-cards.js';
 
 const P = 'al';
 const PAGE = 50;
@@ -27,10 +28,10 @@ function viewerCell(v) {
 
 function table(columns, rows, caption) {
   return h('div', { class: 'table-scroll al-scroll', tabindex: '0' },
-    h('table', { class: 'data-table al-table' },
+    cardTable(h('table', { class: 'data-table al-table' },
       caption ? h('caption', { class: 'al-caption' }, caption) : '',
       h('thead', {}, h('tr', {}, ...columns.map((c) => h('th', { scope: 'col' }, c)))),
-      h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell) => h('td', {}, cell === null || cell === undefined || cell === '' ? '-' : cell)))))));
+      h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell) => h('td', {}, cell === null || cell === undefined || cell === '' ? '-' : cell))))))));
 }
 
 function pager(offset, total, go) {
@@ -55,7 +56,7 @@ async function searchView(box) {
   const bar = h('form', { class: 'al-bar' },
     field(t('accesslog.subject'), subject), field(t('accesslog.viewerField'), viewer), field(t('accesslog.kind'), what),
     field(t('accesslog.from'), from), field(t('accesslog.to'), to),
-    h('button', { type: 'submit', class: 'btn btn--primary' }, t('accesslog.search')));
+    h('button', { type: 'submit', class: 'btn btn--outline' }, t('accesslog.search')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     Object.assign(search, { subject: subject.value.trim(), viewer: viewer.value.trim(), what: what.value, from: from.value, to: to.value, offset: 0 });
@@ -70,7 +71,7 @@ async function searchView(box) {
     bar,
     data.items.length ? h('div', { class: 'al-actions' }, csv) : '',
     data.items.length ? table([t('accesslog.col.when'), t('accesslog.col.subject'), t('accesslog.col.who'), t('accesslog.col.what'), t('accesslog.col.ref')], rows, t('accesslog.found', { n: data.total }))
-      : h('p', { class: 'al-empty' }, t('accesslog.noneFound')),
+      : h('p', { class: 'empty' }, t('accesslog.noneFound')),
     pager(search.offset, data.total, (offset) => {
       search.offset = offset;
       searchView(box).catch((err) => say(P, errorText(err)));
@@ -83,7 +84,7 @@ async function heavyView(box, asked = '') {
   const want = asked || (DAY.test(params.get('day') || '') ? params.get('day') : '');
   const data = await api(`/access-log/heavy${want ? `?day=${want}` : ''}`);
   const day = h('input', { type: 'date', value: data.day });
-  const bar = h('form', { class: 'al-bar' }, field(t('accesslog.day'), day), h('button', { type: 'submit', class: 'btn btn--primary' }, t('accesslog.show')));
+  const bar = h('form', { class: 'al-bar' }, field(t('accesslog.day'), day), h('button', { type: 'submit', class: 'btn btn--outline' }, t('accesslog.show')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     heavyView(box, day.value).catch((err) => say(P, errorText(err)));
@@ -102,7 +103,7 @@ async function heavyView(box, asked = '') {
     h('p', { class: 'al-hint' }, t('accesslog.heavyNote', { n: data.minSubjects })),
     bar,
     data.items.length ? table([t('accesslog.col.who'), t('accesslog.col.people'), t('accesslog.col.reads'), ''], rows, t('accesslog.heavyFound', { n: data.items.length, day: formatDate(`${data.day}T12:00:00Z`) }))
-      : h('p', { class: 'al-empty' }, t('accesslog.heavyNone')),
+      : h('p', { class: 'empty' }, t('accesslog.heavyNone')),
   );
 }
 

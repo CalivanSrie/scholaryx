@@ -35,8 +35,8 @@ const DEMO = {
       `ประกาศความเป็นส่วนตัวฉบับนี้อธิบายวิธีที่เราดูแลข้อมูลส่วนบุคคลบนเว็บไซต์สาธิต Scholaryx ที่ ${SITE} ("เว็บไซต์สาธิต") เว็บไซต์สาธิตดำเนินการโดย ArkadianHaus ซึ่งเป็นแบรนด์ของนักพัฒนาซอฟต์แวร์อิสระในประเทศไทย ArkadianHaus เป็นชื่อแบรนด์ ไม่ใช่บริษัทที่จดทะเบียน ArkadianHaus ("เรา") เป็นผู้ควบคุมข้อมูลส่วนบุคคลของเว็บไซต์สาธิตตามพระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562 ("กฎหมายคุ้มครองข้อมูลส่วนบุคคล")`,
     ),
     paragraph(
-      'The demo site shows how the Scholaryx software works, using a fictional sample university. All students, staff, teachers, courses, grades and records shown on it are made up. Visitors sign in with shared demonstration accounts, so anything entered while signed in can be seen by other visitors who use the same accounts. Every night at 03:00 Bangkok time (UTC+7), and whenever the service restarts, the demo site deletes everything that visitors have entered and returns to its starting copy.',
-      'เว็บไซต์สาธิตมีไว้แสดงการทำงานของซอฟต์แวร์ Scholaryx โดยใช้มหาวิทยาลัยตัวอย่างที่สมมติขึ้น นักศึกษา บุคลากร อาจารย์ รายวิชา ผลการเรียน และระเบียนทั้งหมดที่ปรากฏในเว็บไซต์เป็นข้อมูลสมมติ ผู้เยี่ยมชมเข้าสู่ระบบด้วยบัญชีสาธิตที่ใช้ร่วมกัน ดังนั้นสิ่งที่กรอกขณะเข้าสู่ระบบอาจถูกเห็นได้โดยผู้เยี่ยมชมคนอื่นที่ใช้บัญชีเดียวกัน ทุกคืนเวลา 03:00 น. ตามเวลาประเทศไทย (UTC+7) และทุกครั้งที่บริการเริ่มทำงานใหม่ เว็บไซต์สาธิตจะลบทุกสิ่งที่ผู้เยี่ยมชมกรอกไว้และกลับสู่ข้อมูลตั้งต้น',
+      'The demo site shows how the Scholaryx software works, using a fictional sample university. All students, staff, teachers, courses, grades and records shown on it are made up. Visitors sign in with shared demonstration accounts. The text, names, e-mail addresses, phone numbers and links that you type, and the files that you upload, are replaced with sample content before anything is saved, so other visitors do not see them. The choices, dates and short numbers that you enter are saved as they are, and other visitors who use the same accounts can see them, as well as the fact that something was sent. Every night at 03:00 Bangkok time (UTC+7), and whenever the service restarts, the demo site deletes everything that visitors have entered and returns to its starting copy.',
+      'เว็บไซต์สาธิตมีไว้แสดงการทำงานของซอฟต์แวร์ Scholaryx โดยใช้มหาวิทยาลัยตัวอย่างที่สมมติขึ้น นักศึกษา บุคลากร อาจารย์ รายวิชา ผลการเรียน และระเบียนทั้งหมดที่ปรากฏในเว็บไซต์เป็นข้อมูลสมมติ ผู้เยี่ยมชมเข้าสู่ระบบด้วยบัญชีสาธิตที่ใช้ร่วมกัน ข้อความ ชื่อ อีเมล หมายเลขโทรศัพท์ และลิงก์ที่ท่านพิมพ์ รวมถึงไฟล์ที่ท่านอัปโหลด จะถูกแทนด้วยเนื้อหาตัวอย่างก่อนบันทึก ผู้เยี่ยมชมคนอื่นจึงไม่เห็นสิ่งเหล่านั้น ส่วนตัวเลือก วันที่ และตัวเลขสั้นๆ ที่ท่านกรอกจะถูกบันทึกตามจริง ผู้เยี่ยมชมคนอื่นที่ใช้บัญชีเดียวกันอาจเห็นได้ รวมถึงเห็นว่ามีการส่งรายการ ทุกคืนเวลา 03:00 น. ตามเวลาประเทศไทย (UTC+7) และทุกครั้งที่บริการเริ่มทำงานใหม่ เว็บไซต์สาธิตจะลบทุกสิ่งที่ผู้เยี่ยมชมกรอกไว้และกลับสู่ข้อมูลตั้งต้น',
     ),
     paragraph(
       'Please do not enter real personal data on the demo site, whether about yourself or about anyone else. Use made-up names, e-mail addresses, phone numbers and text, and do not upload real documents or photos. In particular, do not enter sensitive data such as health, disability, religion or blood group.',
@@ -54,16 +54,16 @@ const DEMO = {
     ),
     list(
       [
-        'Messages sent from the public Contact us, Questions and answers, and Feedback pages: the name, e-mail address, phone number, subject, category and message text that you type. Contact us asks for a name, e-mail address, subject and message; Questions and answers asks for a first name, last name, e-mail address, phone number and category; Feedback can be sent without a name or e-mail address.',
-        'Anything you enter or upload while signed in with a demonstration account, for example requests, coursework, files (up to 2 MB each on the demo site), consent choices and privacy requests.',
+        'Messages sent from the public Contact us, Questions and answers, and Feedback pages: the name, e-mail address, phone number, subject, category and message text that you type. Contact us asks for a name, e-mail address, subject and message; Questions and answers asks for a first name, last name, e-mail address, phone number and category; Feedback can be sent without a name or e-mail address. The server receives what you type and saves sample content in its place; only the category is saved as you chose it.',
+        'What you enter or upload while signed in with a demonstration account, for example requests, coursework, files (up to 2 MB each on the demo site), consent choices and privacy requests. The server receives and checks it, then saves sample content in place of the text and files, and saves only the choices, dates and short numbers as you entered them.',
         'Sign-in and session data: which demonstration account is signed in and when, and a short label of your browser and operating system (for example "Chrome · Windows") taken from your browser\'s user agent.',
         'Network data: your IP address, which the server uses to limit repeated requests and sign-in attempts. For messages sent from the public pages, the IP address itself is not stored; only a keyed hash (HMAC) of it is kept, which is enough to recognise a flood of messages from one address. For sign-in protection, the server remembers the addresses from which each account last signed in (IPv6 addresses shortened to their /64 network), up to 10 per account. On the demo site, IP addresses are not written to the sign-in history or to the activity log.',
         'Class check-in: if you use the QR-code check-in, a random identifier is kept in a cookie on your device, and a hash of it is stored with the check-in so that one device cannot check in several people.',
         'Cookies, as described in section 5, and e-mails that you send to us, as described in section 6.',
       ],
       [
-        'ข้อความที่ส่งจากหน้าสาธารณะ "ติดต่อเรา" "ถาม-ตอบ" และ "ข้อเสนอแนะ" ได้แก่ ชื่อ อีเมล หมายเลขโทรศัพท์ หัวเรื่อง หมวดหมู่ และข้อความที่ท่านพิมพ์ หน้าติดต่อเราขอชื่อ อีเมล หัวเรื่อง และข้อความ หน้าถาม-ตอบขอชื่อ นามสกุล อีเมล หมายเลขโทรศัพท์ และหมวดหมู่ ส่วนหน้าข้อเสนอแนะส่งได้โดยไม่ต้องระบุชื่อหรืออีเมล',
-        'ข้อมูลที่ท่านกรอกหรืออัปโหลดขณะเข้าสู่ระบบด้วยบัญชีสาธิต เช่น คำร้อง งานในรายวิชา ไฟล์ (ไม่เกินไฟล์ละ 2 MB บนเว็บไซต์สาธิต) การให้หรือถอนความยินยอม และคำขอเกี่ยวกับข้อมูลส่วนบุคคล',
+        'ข้อความที่ส่งจากหน้าสาธารณะ "ติดต่อเรา" "ถาม-ตอบ" และ "ข้อเสนอแนะ" ได้แก่ ชื่อ อีเมล หมายเลขโทรศัพท์ หัวเรื่อง หมวดหมู่ และข้อความที่ท่านพิมพ์ หน้าติดต่อเราขอชื่อ อีเมล หัวเรื่อง และข้อความ หน้าถาม-ตอบขอชื่อ นามสกุล อีเมล หมายเลขโทรศัพท์ และหมวดหมู่ ส่วนหน้าข้อเสนอแนะส่งได้โดยไม่ต้องระบุชื่อหรืออีเมล เซิร์ฟเวอร์ได้รับสิ่งที่ท่านพิมพ์แล้วบันทึกเนื้อหาตัวอย่างแทน มีเพียงหมวดหมู่ที่บันทึกตามที่ท่านเลือก',
+        'ข้อมูลที่ท่านกรอกหรืออัปโหลดขณะเข้าสู่ระบบด้วยบัญชีสาธิต เช่น คำร้อง งานในรายวิชา ไฟล์ (ไม่เกินไฟล์ละ 2 MB บนเว็บไซต์สาธิต) การให้หรือถอนความยินยอม และคำขอเกี่ยวกับข้อมูลส่วนบุคคล เซิร์ฟเวอร์ได้รับและตรวจข้อมูลนั้น แล้วบันทึกเนื้อหาตัวอย่างแทนข้อความและไฟล์ โดยบันทึกตามจริงเฉพาะตัวเลือก วันที่ และตัวเลขสั้นๆ',
         'ข้อมูลการเข้าสู่ระบบและเซสชัน ได้แก่ บัญชีสาธิตที่เข้าสู่ระบบและเวลาที่เข้าสู่ระบบ และป้ายชื่อสั้นๆ ของเบราว์เซอร์และระบบปฏิบัติการ (เช่น "Chrome · Windows") ซึ่งได้จาก user agent ของเบราว์เซอร์',
         'ข้อมูลเครือข่าย ได้แก่ หมายเลข IP ของท่าน ซึ่งเซิร์ฟเวอร์ใช้จำกัดการส่งคำขอและการพยายามเข้าสู่ระบบซ้ำๆ สำหรับข้อความที่ส่งจากหน้าสาธารณะ เราไม่เก็บหมายเลข IP โดยตรง แต่เก็บเพียงค่าแฮชแบบมีกุญแจ (HMAC) ซึ่งเพียงพอต่อการสังเกตการส่งข้อความจำนวนมากจากที่อยู่เดียวกัน สำหรับการป้องกันการเข้าสู่ระบบ เซิร์ฟเวอร์จะจำที่อยู่ล่าสุดที่แต่ละบัญชีใช้เข้าสู่ระบบ (ที่อยู่ IPv6 ย่อเหลือเครือข่าย /64) ไม่เกิน 10 ที่อยู่ต่อบัญชี บนเว็บไซต์สาธิต เราไม่บันทึกหมายเลข IP ลงในประวัติการเข้าสู่ระบบหรือบันทึกการใช้งานระบบ',
         'การเช็กชื่อเข้าเรียน หากท่านใช้การเช็กชื่อด้วย QR code ระบบจะเก็บรหัสสุ่มไว้ในคุกกี้บนอุปกรณ์ของท่าน และเก็บค่าแฮชของรหัสนั้นไว้กับการเช็กชื่อ เพื่อไม่ให้อุปกรณ์เครื่องเดียวเช็กชื่อแทนหลายคน',
@@ -111,8 +111,8 @@ const DEMO = {
 
     section(5),
     paragraph(
-      'The demo site uses only the cookies it needs in order to work. It does not use advertising or analytics cookies and does not use your browser\'s local storage. In session storage it keeps only the reference numbers of the items that you closed in the pop-up window for items to read, until you close the tab, as the Cookie Notice explains. On an HTTPS connection, the names of the sign-in cookies may begin with "__Host-".',
-      'เว็บไซต์สาธิตใช้เฉพาะคุกกี้ที่จำเป็นต่อการทำงาน ไม่ใช้คุกกี้เพื่อการโฆษณาหรือการวิเคราะห์สถิติ และไม่ใช้ local storage ของเบราว์เซอร์ ส่วน session storage ใช้เก็บเฉพาะเลขอ้างอิงของเรื่องที่ท่านปิดในหน้าต่างป๊อปอัปสำหรับเรื่องที่ต้องอ่าน จนกว่าท่านจะปิดแท็บ ตามที่อธิบายในประกาศเกี่ยวกับคุกกี้ เมื่อเชื่อมต่อผ่าน HTTPS ชื่อคุกกี้สำหรับการเข้าสู่ระบบอาจขึ้นต้นด้วย "__Host-"',
+      'The demo site uses only the cookies it needs in order to work. It does not use advertising or analytics cookies and does not use your browser\'s local storage. In session storage it keeps only the reference numbers of the items that you closed in the pop-up window for items to read and, in the mobile app, the menu of the last page, until you close the tab or the app, as the Cookie Notice explains. On an HTTPS connection, the names of the sign-in cookies may begin with "__Host-".',
+      'เว็บไซต์สาธิตใช้เฉพาะคุกกี้ที่จำเป็นต่อการทำงาน ไม่ใช้คุกกี้เพื่อการโฆษณาหรือการวิเคราะห์สถิติ และไม่ใช้ local storage ของเบราว์เซอร์ ส่วน session storage ใช้เก็บเฉพาะเลขอ้างอิงของเรื่องที่ท่านปิดในหน้าต่างป๊อปอัปสำหรับเรื่องที่ต้องอ่าน และในแอปมือถือ ใช้เก็บเมนูของหน้าล่าสุด จนกว่าท่านจะปิดแท็บหรือปิดแอป ตามที่อธิบายในประกาศเกี่ยวกับคุกกี้ เมื่อเชื่อมต่อผ่าน HTTPS ชื่อคุกกี้สำหรับการเข้าสู่ระบบอาจขึ้นต้นด้วย "__Host-"',
     ),
     list(
       [
@@ -247,6 +247,7 @@ const DEMO = {
         'limits on repeated requests and sign-in attempts, and temporary locks on accounts that are under attack;',
         'security headers, including a Content Security Policy, that restrict what the pages may load;',
         'a demo server that accepts connections only from its own computer, through the encrypted connection of the network and security provider, and that cannot connect to other services, with the features that would reach outside services switched off;',
+        'sample content saved in place of the text and files that visitors send;',
         'the nightly deletion of everything that visitors enter.',
       ],
       [
@@ -257,6 +258,7 @@ const DEMO = {
         'การจำกัดการส่งคำขอและการพยายามเข้าสู่ระบบซ้ำๆ และการล็อกบัญชีชั่วคราวเมื่อบัญชีถูกโจมตี',
         'ส่วนหัวด้านความปลอดภัย รวมถึง Content Security Policy ที่จำกัดสิ่งที่หน้าเว็บโหลดได้',
         'เซิร์ฟเวอร์สาธิตที่รับการเชื่อมต่อเฉพาะจากภายในเครื่องของตนเองผ่านการเชื่อมต่อที่เข้ารหัสของผู้ให้บริการเครือข่ายและความปลอดภัย และไม่สามารถเชื่อมต่อกับบริการอื่น โดยปิดความสามารถที่ต้องติดต่อบริการภายนอกไว้',
+        'การบันทึกเนื้อหาตัวอย่างแทนข้อความและไฟล์ที่ผู้เยี่ยมชมส่ง',
         'การลบทุกสิ่งที่ผู้เยี่ยมชมกรอกไว้ทุกคืน',
       ],
     ),

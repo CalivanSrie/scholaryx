@@ -8,11 +8,16 @@ import { confirmBox } from '../components/confirm.js';
 import { withProof } from '../components/proof-dialog.js';
 import { allowedLetters } from './grade-entry-grid.js';
 import { gradeError, sectionTitle, busy, openCaseDialog, openSheetDialog } from './grade-staff-common.js';
+import { cardTable } from '../components/table-cards.js';
 
 const PAGE = 20;
 const countOf = (x) => (Array.isArray(x.items) ? x.items.length : Number(x.count) || 0);
 
+const toFix = (x) => x.follow === 'none' || x.follow === 'closed';
+
 function changeCard(x, { kind, reload }) {
+  const fix = kind === 'appeal' && toFix(x) ? h('button', { type: 'button', class: 'btn btn--primary btn--sm' }, t('gradestaff.appeals.fix')) : null;
+  if (fix) fix.addEventListener('click', () => fixGrade(x, reload));
   const details = h('button', { type: 'button', class: 'btn btn--soft btn--sm' }, t('gradestaff.changes.details'));
   details.addEventListener('click', () => (kind === 'appeal' ? showAppeal(x.id, reload) : showChange(x.id, reload)));
   const withdraw = kind === 'change' && x.status === 'pending' ? h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm' }, t('gradestaff.changes.withdraw')) : null;
@@ -36,8 +41,9 @@ function changeCard(x, { kind, reload }) {
       h('div', { class: 'job__main' },
         h('p', { class: 'job__title' }, x.courseCode ? sectionTitle(x) : t(`gradestaff.changes.kind.${kind}`)),
         h('p', { class: 'job__who' }, [t('gradestaff.changes.count', { count: countOf(x) }), x.createdAt ? formatDate(x.createdAt) : ''].filter(Boolean).join(' · ')),
-        h('div', { class: 'job__badges' }, h('span', { class: `gs-chip gs-chip--${x.status}` }, t(`gradestaff.changes.status.${x.status}`)))),
-      h('div', { class: 'job__actions' }, details, withdraw)));
+        h('div', { class: 'job__badges' }, h('span', { class: `gs-chip gs-chip--${x.status}` }, t(`gradestaff.changes.status.${x.status}`)),
+          kind === 'appeal' && x.follow ? h('span', { class: 'case-badge' }, t(`gradestaff.appeals.follow.${x.follow}`)) : null)),
+      h('div', { class: 'job__actions' }, fix, details, withdraw)));
 }
 
 async function listInto(box, kind, offset, state, reload) {
@@ -60,11 +66,11 @@ async function listInto(box, kind, offset, state, reload) {
   }
 }
 
-export function setUpChanges(root, { sections }) {
+export function setUpChanges(root) {
   const changeBox = h('ul', { class: 'staff-list' });
   const appealBox = h('ul', { class: 'staff-list' });
   const request = h('button', { type: 'button', class: 'btn btn--primary btn--sm' }, t('gradestaff.changes.request'));
-  request.addEventListener('click', () => pickSection(sections(), () => load()));
+  request.addEventListener('click', () => pickSection(request, () => load()));
   root.replaceChildren(
     h('div', { class: 'ge-head' }, h('h2', { class: 'section-title' }, t('gradestaff.changes.title')), request),
     changeBox,
@@ -85,13 +91,22 @@ export function setUpChanges(root, { sections }) {
   return { load };
 }
 
-function pickSection(sections, afterSend) {
-  const published = sections.filter((s) => s.status === 'published');
+async function pickSection(button, afterSend) {
+  let published;
+  busy(button, true);
+  try {
+    published = (await api('/grades/sections?status=published')).items.sort((a, b) => String(b.termId).localeCompare(String(a.termId)));
+  } catch (err) {
+    toast(gradeError(err), { tone: 'error' });
+    return;
+  } finally {
+    busy(button, false);
+  }
   if (!published.length) {
     toast(t('gradestaff.changes.noPublished'), { tone: 'error' });
     return;
   }
-  const select = h('select', { class: 'field__input', id: 'gs-pick-section' }, published.map((s) => h('option', { value: s.sectionId }, `${sectionTitle(s)} · ${t('gradestaff.sections.section', { no: s.section })}`)));
+  const select = h('select', { class: 'field__input', id: 'gs-pick-section' }, published.map((s) => h('option', { value: s.sectionId }, [s.termId, sectionTitle(s), t('gradestaff.sections.section', { no: s.section })].join(' · '))));
   const go = h('button', { type: 'button', class: 'btn btn--primary' }, t('gradestaff.changes.next'));
   const dialog = openSheetDialog(t('gradestaff.changes.pickTitle'),
     h('div', { class: 'field' }, h('label', { class: 'field__label', for: 'gs-pick-section' }, t('gradestaff.changes.pickLabel')), select),
@@ -104,7 +119,7 @@ function pickSection(sections, afterSend) {
   select.focus();
 }
 
-export async function openChangeRequest(sectionId, title, afterSend = () => { location.hash = 'changes'; }) {
+export async function openChangeRequest(sectionId, title, afterSend = () => { location.hash = 'changes'; }, onlyUser = '') {
   let data;
   try {
     data = await api(`/grades/sheets/${encodeURIComponent(sectionId)}`);
@@ -115,7 +130,9 @@ export async function openChangeRequest(sectionId, title, afterSend = () => { lo
   const letters = Array.isArray(data.changeLetters) ? data.changeLetters : allowedLetters(data.sheet.mode, data.scale);
   const listId = `gs-change-letters-${Math.random().toString(36).slice(2, 8)}`;
   const live = (e) => (e.currentLetter === undefined ? e.letter : e.currentLetter);
-  const rows = data.entries.filter((e) => live(e)).map((e) => {
+  const graded = data.entries.filter((e) => live(e));
+  const asked = graded.filter((e) => e.userId === onlyUser);
+  const rows = (asked.length ? asked : graded).map((e) => {
     const to = h('input', { class: 'gs-input gs-input--letter', list: listId, maxlength: 4, autocomplete: 'off', 'aria-label': `${e.name} — ${t('gradestaff.changes.newLetter')}` });
     const reason = h('input', { class: 'gs-input gs-input--reason', maxlength: 300, autocomplete: 'off', 'aria-label': `${e.name} — ${t('gradestaff.grid.reason')}` });
     return { e, to, reason };
@@ -124,7 +141,7 @@ export async function openChangeRequest(sectionId, title, afterSend = () => { lo
   const send = h('button', { type: 'button', class: 'btn btn--primary' }, t('gradestaff.changes.send'));
   const cancel = h('button', { type: 'button', class: 'btn btn--outline' }, t('common.cancel'));
   const table = h('div', { class: 'table-scroll gs-scroll' },
-    h('table', { class: 'data-table data-table--compact gs-table' },
+    cardTable(h('table', { class: 'data-table data-table--compact gs-table' },
       h('thead', {}, h('tr', {},
         h('th', { scope: 'col' }, t('gradestaff.grid.studentId')),
         h('th', { scope: 'col' }, t('gradestaff.grid.student')),
@@ -132,12 +149,13 @@ export async function openChangeRequest(sectionId, title, afterSend = () => { lo
         h('th', { scope: 'col' }, t('gradestaff.changes.newLetter')),
         h('th', { scope: 'col' }, t('gradestaff.grid.reason')))),
       h('tbody', {}, rows.map(({ e, to, reason }) => h('tr', {},
-        h('td', {}, e.studentId || ''), h('th', { scope: 'row' }, e.name), h('td', {}, live(e)), h('td', {}, to), h('td', {}, reason))))));
+        h('td', {}, e.studentId || ''), h('th', { scope: 'row' }, e.name), h('td', {}, live(e)), h('td', {}, to), h('td', {}, reason)))))));
   const dialog = openSheetDialog(`${t('gradestaff.changes.requestTitle')} ${title}`,
-    h('p', { class: 'sheet__intro' }, t('gradestaff.changes.requestIntro')),
+    h('p', { class: 'sheet__intro' }, t(asked.length ? 'gradestaff.changes.requestOne' : 'gradestaff.changes.requestIntro')),
     h('datalist', { id: listId }, letters.map((l) => h('option', { value: l }))),
     table, errorBox,
     h('div', { class: 'sheet__actions' }, cancel, send));
+  if (asked.length) rows[0].to.focus();
   cancel.addEventListener('click', () => dialog.close());
   send.addEventListener('click', async () => {
     errorBox.hidden = true;
@@ -152,7 +170,7 @@ export async function openChangeRequest(sectionId, title, afterSend = () => { lo
         return;
       }
       if (!reason.value.trim()) {
-        errorBox.textContent = gradeError({ code: 'reason_required' });
+        errorBox.textContent = t('gradestaff.changes.reasonRequired');
         errorBox.hidden = false;
         reason.focus();
         return;
@@ -192,14 +210,14 @@ async function showChange(id, reload) {
   const progress = change.caseId ? h('button', { type: 'button', class: 'btn btn--soft btn--sm' }, t('gradestaff.changes.progress')) : null;
   const dialog = openSheetDialog(t('gradestaff.changes.detailTitle'),
     change.reason ? h('p', { class: 'sheet__intro' }, change.reason) : null,
-    h('div', { class: 'table-scroll gs-scroll' }, h('table', { class: 'data-table data-table--compact gs-table' },
+    h('div', { class: 'table-scroll gs-scroll' }, cardTable(h('table', { class: 'data-table data-table--compact gs-table' },
       h('thead', {}, h('tr', {},
         h('th', { scope: 'col' }, t('gradestaff.grid.student')),
         h('th', { scope: 'col' }, t('gradestaff.changes.from')),
         h('th', { scope: 'col' }, t('gradestaff.changes.to')),
         h('th', { scope: 'col' }, t('gradestaff.grid.reason')))),
       h('tbody', {}, rows.map((r) => h('tr', {},
-        h('th', { scope: 'row' }, r.name || r.studentId || r.userId || ''), h('td', {}, r.from == null ? '' : String(r.from)), h('td', {}, r.to == null ? '' : String(r.to)), h('td', {}, r.reason || '')))))),
+        h('th', { scope: 'row' }, r.name || r.studentId || r.userId || ''), h('td', {}, r.from == null ? '' : String(r.from)), h('td', {}, r.to == null ? '' : String(r.to)), h('td', {}, r.reason || ''))))))),
     progress ? h('div', { class: 'sheet__actions' }, progress) : null);
   if (progress) progress.addEventListener('click', () => openCaseDialog(change.caseId, { done: () => { dialog.close(); reload(); }, decide: false }));
 }
@@ -216,5 +234,19 @@ export async function showAppeal(id, reload = () => {}) {
     toast(t('gradestaff.appeals.noCase'), { tone: 'error' });
     return;
   }
-  openCaseDialog(change.caseId, { done: reload });
+  openCaseDialog(change.caseId, { done: reload, approved: () => fixGrade(change, reload) });
+}
+
+const fixGrade = (appeal, afterSend) => openChangeRequest(appeal.sectionId, sectionTitle(appeal), afterSend, ((appeal.items || [])[0] || {}).userId || '');
+
+export async function fixAccepted(caseId, afterSend) {
+  let appeal;
+  try {
+    const { items } = await api('/grades/changes?kind=appeal&status=applied&limit=200');
+    appeal = items.find((x) => x.caseId === caseId);
+  } catch (err) {
+    toast(gradeError(err), { tone: 'error' });
+    return;
+  }
+  if (appeal && toFix(appeal)) fixGrade(appeal, afterSend);
 }

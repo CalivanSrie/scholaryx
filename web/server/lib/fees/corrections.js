@@ -47,8 +47,9 @@ module.exports = function corrections(svc) {
       const prices = priced.get(item.id) || [];
       const n = used.get(item.id) || 0;
       used.set(item.id, n + 1);
-      const unit = prices.length ? prices[Math.min(n, prices.length - 1)] : item.defaultSatang;
-      if (!priced.has(item.id) && (!item.active || item.defaultSatang <= 0)) return { error: fresh && !item.active ? ['inactive'] : [`replacement.lines.${i}.itemId`, 'invalid'] };
+      const asked = !fresh && l.unitSatang !== undefined ? l.unitSatang : item.defaultSatang;
+      const unit = prices.length ? prices[Math.min(n, prices.length - 1)] : asked;
+      if (!priced.has(item.id) && (!item.active || asked <= 0)) return { error: fresh && !item.active ? ['inactive'] : [`replacement.lines.${i}.itemId`, 'invalid'] };
       if (!money.isAmount(unit) || unit <= 0 || !money.isAmount(quantity * unit)) return { error: [`replacement.lines.${i}.quantity`, 'invalid'] };
       return { line: svc.lineOf(item, quantity, unit) };
     });
@@ -68,14 +69,15 @@ module.exports = function corrections(svc) {
       throw svc.invalid({ replacement: 'invalid' });
     }
     if (!svc.rights.collects(user, student)) throw svc.fail(403, 'forbidden');
-    return { lines: given.lines.map((l) => ({ itemId: l.itemId, quantity: l.quantity !== undefined ? l.quantity : 1 })), dueOn: given.dueOn || null };
+    const billed = new Set((invoice.lines || []).map((l) => l.itemId));
+    return { lines: built.map(({ line }) => ({ itemId: line.itemId, quantity: line.quantity, ...(billed.has(line.itemId) ? {} : { unitSatang: line.unitSatang }) })), dueOn: given.dueOn || null };
   }
 
   svc.askCorrection = async (user, given) => {
     const body = svc.plainBody(given);
     svc.onlyKeys(body, ['kind', 'targetId', 'reason', 'replacement', 'lang', 'idemKey']);
     const { key, hash } = svc.idem(body);
-    if (!REASONS[body.kind]) throw svc.invalid({ kind: 'invalid' });
+    if (typeof body.kind !== 'string' || !Object.hasOwn(REASONS, body.kind)) throw svc.invalid({ kind: 'invalid' });
     const target = await targetOf(body.kind, body.targetId);
     const student = target ? await db.findUserById(target.studentId) : null;
     if (!target || !student || !svc.rights.sees(user, student)) throw svc.fail(404, 'not_found');
@@ -312,9 +314,14 @@ module.exports = function corrections(svc) {
   svc.planDecided = async (c) => {
     const plan = await casePlan(c);
     if (!plan || plan.status !== 'pending') return;
-    const status = c.status === 'approved' ? 'approved' : c.status === 'cancelled' ? 'cancelled' : 'rejected';
+    let status = c.status === 'approved' ? 'approved' : c.status === 'cancelled' ? 'cancelled' : 'rejected';
+    const save = () => db.saveFeePlan({ ...plan, status, decidedAt: svc.nowIso() }, { expectedVersion: plan.version });
     try {
-      await db.saveFeePlan({ ...plan, status, decidedAt: svc.nowIso() }, { expectedVersion: plan.version });
+      await save().catch((err) => {
+        if (!svc.conflict(err) || err.field !== 'plan_amount') throw err;
+        status = 'rejected';
+        return save();
+      });
     } catch (err) {
       if (!svc.conflict(err)) throw err;
       return;

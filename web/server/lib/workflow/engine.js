@@ -6,6 +6,8 @@ const { REGISTRY, defineType } = require('./types');
 const { cleanSteps, stagesOf } = require('./flows');
 const { createResolver } = require('./resolve');
 const appEvents = require('../events');
+const languages = require('../languages');
+const { settingsOf } = require('../academics/rules');
 
 const ACTIONS = ['approve', 'reject', 'return'];
 const CLOSED_BY = { reject: 'rejected', return: 'returned' };
@@ -83,7 +85,37 @@ function cleanContext(context) {
   return out;
 }
 
-function createEngine({ db, access, settings = null, mail = null, now = Date.now, types = REGISTRY, features = () => null, log = console }) {
+const MAX_FACTS = 30;
+const MAX_FACT_VALUES = 64;
+const FACT_WORD = /^[a-z][A-Za-z0-9]{0,30}(\.[A-Za-z0-9_-]{1,40}){1,4}$/;
+const FACT_DAY = /^\d{4}-\d{2}-\d{2}(T[0-9:.]+Z)?$/;
+
+function factValue(v) {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v !== 'object') return { text: cleanText(String(v), 2000) };
+  const out = {};
+  if (typeof v.word === 'string' && FACT_WORD.test(v.word)) out.word = v.word;
+  if (v.text && typeof v.text === 'object') out.text = { en: cleanText(v.text.en, 2000), th: cleanText(v.text.th, 2000) };
+  else if (v.text !== undefined && v.text !== null && v.text !== '') out.text = cleanText(String(v.text), 2000);
+  if (typeof v.date === 'string' && FACT_DAY.test(v.date)) out.date = v.date;
+  if (typeof v.to === 'string' && FACT_DAY.test(v.to)) out.to = v.to;
+  if (Number.isSafeInteger(v.satang) && typeof v.currency === 'string') Object.assign(out, { satang: v.satang, currency: v.currency });
+  if (typeof v.href === 'string' && HREF.test(v.href)) out.href = v.href;
+  return Object.keys(out).length ? out : null;
+}
+
+function factRow(r) {
+  if (!r || !r.label) return null;
+  const values = (Array.isArray(r.values) ? r.values : [r.value]).map(factValue).filter(Boolean);
+  if (!values.length) return null;
+  return {
+    label: { en: cleanText(r.label.en, 200), th: cleanText(r.label.th, 200) },
+    values: values.slice(0, MAX_FACT_VALUES),
+    ...(r.warn === true ? { warn: true } : {}),
+  };
+}
+
+function createEngine({ db, access, settings = null, mail = null, now = Date.now, types = REGISTRY, features = () => null, log = console, opens = null }) {
   const resolver = createResolver({ db, access });
   const at = () => new Date(now()).toISOString();
   const ready = () => DB_METHODS.every((m) => typeof db[m] === 'function');
@@ -443,7 +475,8 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
     if (!def.href) return '';
     try {
       const h = def.href(clone(c), user, { db });
-      return typeof h === 'string' && HREF.test(h) ? h : '';
+      if (typeof h !== 'string' || !HREF.test(h)) return '';
+      return typeof opens === 'function' && opens(user, h) !== true ? '' : h;
     } catch {
       return '';
     }
@@ -644,7 +677,9 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
     const version = typeof body.version === 'string' ? body.version : '';
     let proved = proven;
     for (let attempt = 0; attempt < RETRIES; attempt += 1) {
-      const { c, def, acting } = await load(caseId, user);
+      const { c, def, acting } = await load(caseId, user).catch((err) => {
+        throw attempt && err instanceof HttpError && err.status === 404 ? fail(409, 'case_closed') : err;
+      });
       if (c.status !== 'pending') throw fail(409, 'case_closed');
       if (!version || version !== c.version) throw fail(409, 'case_changed');
       if (owns(user, c)) throw fail(403, 'own_case');
@@ -657,7 +692,16 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
         await prove();
         proved = true;
       }
-      if (def.guard) await def.guard(clone(c), { action, step: clone(slot.step), user, onBehalfOf: slot.onBehalfOf, note, db });
+      if (def.guard) {
+        try {
+          await def.guard(clone(c), { action, step: clone(slot.step), user, onBehalfOf: slot.onBehalfOf, note, db });
+        } catch (err) {
+          const latest = await db.getCase(c.id);
+          if (latest && !['pending', 'cancelled'].includes(latest.status)) throw fail(409, 'case_closed');
+          if (latest && latest.status === 'pending' && latest.version === c.version && latest.history.length > c.history.length) continue;
+          throw err;
+        }
+      }
       const when = at();
       const step = slot.step;
       step.decisions.push({ by: user.id, byName: user.name || '', onBehalfOf: slot.onBehalfOf, action, note, version: c.version, at: when });
@@ -976,6 +1020,31 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
     }));
   }
 
+  async function factsOf(def, c, user) {
+    if (!def.facts) return null;
+    try {
+      const rows = await def.facts(clone(c), { db, user });
+      return Array.isArray(rows) ? rows.map(factRow).filter(Boolean).slice(0, MAX_FACTS) : null;
+    } catch (err) {
+      if (!(err instanceof HttpError)) log.warn(`[workflow] ${c.type} facts failed (${err.code || err.message})`);
+      return null;
+    }
+  }
+
+  async function filedOf(def, c) {
+    if (!def.filed) return {};
+    try {
+      const f = (await def.filed(clone(c), { db })) || {};
+      return {
+        ...(typeof f.at === 'string' && Number.isFinite(Date.parse(f.at)) ? { filedAt: f.at } : {}),
+        ...(typeof f.reference === 'string' && f.reference ? { filedAs: f.reference } : {}),
+      };
+    } catch (err) {
+      log.warn(`[workflow] ${c.type} filing date failed (${err.code || err.message})`);
+      return {};
+    }
+  }
+
   const overdue = (s) => s.status === 'active' && Boolean(s.dueAt) && now() > Date.parse(s.dueAt);
 
   async function view(caseId, user, lang = 'en') {
@@ -997,6 +1066,8 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
       createdBy: ref(names, c.createdBy),
       unit: unit ? unit.name : null,
       details: hidden ? [] : describe(def, c, lang),
+      facts: hidden || mask ? null : await factsOf(def, c, user),
+      ...(await filedOf(def, c)),
       effect,
       href: hidden ? '' : hrefFor(def, c, user),
       steps: c.steps.map((s) => ({
@@ -1027,7 +1098,7 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
     const current = c.steps.filter((s) => s.status === 'active');
     return {
       id: c.id, reference: c.reference, type: c.type, typeName: def.name, title: c.title, status: c.status, version: c.version,
-      createdAt: c.createdAt, updatedAt: c.updatedAt,
+      createdAt: c.createdAt, updatedAt: c.updatedAt, ...(await filedOf(def, c)),
       subject: subject ? { name: subject.name, studentId: subject.studentId } : null,
       current: current.map((s) => ({ stepId: s.stepId, name: s.name, overdue: overdue(s), stuck: isStuck(s), stuckReason: isStuck(s) ? s.stuckReason || 'no_holder' : null })),
       ...extra,
@@ -1100,22 +1171,59 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
     return { waiting: (await waiting(user)).length, mine: own.filter((c) => OPEN.includes(c.status)).length, mineTotal: own.length };
   }
 
+  function progressAt(c, e) {
+    const from = c.history.map((h) => h && ['changed', 'revised'].includes(h.action)).lastIndexOf(true);
+    if (c.history.indexOf(e) < from) return null;
+    const steps = c.steps.filter((s) => s.status !== 'skipped');
+    const i = steps.findIndex((s) => s.stepId === e.stepId);
+    if (i < 0) return null;
+    const s = steps[i];
+    const last = c.status === 'approved' && c.history.some((h) => h && h.action === 'approved' && h.at === e.at);
+    const whole = s.status === 'done' && s.doneAt === e.at;
+    const [n, total] = [i + 1, steps.length];
+    const step = { en: s.name.en || s.name.th, th: s.name.th || s.name.en };
+    const about = { en: c.title.en || c.title.th, th: c.title.th || c.title.en };
+    const title = whole
+      ? { en: `${about.en}: passed “${step.en}” (step ${n} of ${total}), still in progress`, th: `${about.th}: ผ่านขั้น${step.th}แล้ว (${n} จาก ${total}) ยังอยู่ระหว่างพิจารณา` }
+      : { en: `${about.en}: ${e.byName || ''} agreed at “${step.en}” (step ${n} of ${total}); the others in this step are still to decide`, th: `${about.th}: ${e.byName || ''} เห็นชอบในขั้น${step.th} (${n} จาก ${total}) ยังรอผู้พิจารณาคนอื่นในขั้นนี้` };
+    return { n, total, last, title };
+  }
+
   async function notificationsFor(user, since) {
     const recent = (iso) => Boolean(iso) && Date.parse(iso) >= since;
     const fresh = (s) => s.status === 'active' && recent(overdue(s) ? s.dueAt : s.activatedAt);
     const out = [];
-    for (const { c, def, slot } of await waiting(user, { only: (c, def) => !def.quiet && c.steps.some(fresh) })) {
-      if (def.quiet) continue;
+    for (const { c, slot } of await waiting(user, { only: (c, def) => (!def.quiet || def.tells) && c.steps.some(fresh) })) {
       const s = slot.step;
       const late = overdue(s);
       const when = late ? s.dueAt : s.activatedAt;
       if (recent(when)) out.push({ kind: late ? 'case_overdue' : 'case_task', at: when, caseId: c.id, reference: c.reference, title: c.title, href: `/inbox?open=${encodeURIComponent(c.id)}` });
     }
+    for (const d of ready() ? await db.listDelegations({ toUserId: user.id }) : []) {
+      const when = d.createdAt || d.startsAt;
+      if (!recent(when) || Date.parse(d.endsAt) <= now()) continue;
+      const from = await db.findUserById(d.fromUserId);
+      const { timezone: timeZone } = settingsOf(settings);
+      const dates = (lang) => `${languages.formatDate(d.startsAt, { lang, timeZone })} – ${languages.formatDate(d.endsAt, { lang, timeZone })}`;
+      out.push({
+        kind: 'case_delegated', at: when, href: '/inbox',
+        title: { en: `${(from && from.name) || ''} handed their approvals to you, ${dates('en')}`, th: `${(from && from.name) || ''} มอบให้ท่านพิจารณาเรื่องแทน ${dates('th')}` },
+      });
+    }
     for (const c of await ownCases(user)) {
-      if ((typeOf(c) || {}).quiet) continue;
+      const own = typeOf(c) || {};
+      if (own.quiet || (own.ownNotice && own.ownNotice(clone(c), user) === true)) continue;
       for (const e of c.history) {
         if (!e || !recent(e.at) || !e.by || e.by === user.id || !ACTIONS.includes(e.action)) continue;
-        out.push({ kind: 'case_decided', at: e.at, decision: e.action, who: e.byName || '', note: e.action === 'approve' || (typeOf(c).hiddenFrom && typeOf(c).hiddenFrom(clone(c), user, { db }) === true) ? '' : e.note || '', caseId: c.id, reference: c.reference, title: c.title, href: `/inbox?view=mine&open=${encodeURIComponent(c.id)}` });
+        const hidden = Boolean(typeOf(c).hiddenFrom && typeOf(c).hiddenFrom(clone(c), user, { db }) === true);
+        const passed = e.action === 'approve' && !hidden ? progressAt(c, e) : null;
+        const about = { at: e.at, caseId: c.id, reference: c.reference, href: `/inbox?view=mine&open=${encodeURIComponent(c.id)}` };
+        if (passed && !passed.last) {
+          out.push({ kind: 'case_step', ...about, step: passed.n, steps: passed.total, title: passed.title });
+          continue;
+        }
+        const decision = passed && passed.total > 1 ? 'approvedAll' : e.action;
+        out.push({ kind: 'case_decided', ...about, decision, who: e.byName || '', note: e.action === 'approve' || hidden ? '' : e.note || '', title: c.title });
       }
     }
     if (ready() && access.can(user, 'workflow.manage')) {
@@ -1160,6 +1268,34 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
     return [...permissions].some((p) => access.can(user, p)) || access.assignmentsOf(user).some((a) => a && roles.has(a.roleId));
   };
 
+  function reachOf(user, a) {
+    if (a.kind === 'permission') return access.can(user, a.permission) ? access.scopeUnits(user, a.permission) : [];
+    if (a.kind !== 'role') return [];
+    const tree = access.tree();
+    const units = access.assignmentsOf(user).filter((x) => x && x.roleId === a.roleId && tree.byId.has(x.scopeUnitId)).map((x) => x.scopeUnitId);
+    return units.includes(tree.rootId) ? null : [...new Set(units.flatMap((id) => [...tree.descendants(id)]))];
+  }
+
+  async function handsOn(user, to = null) {
+    if (!ready() || !user || user.active === false) return false;
+    for (const def of types.values()) {
+      if (!featureOn(def.feature)) continue;
+      for (const s of (await stepsFor(def.type)).map(freshStep)) {
+        if (personal(def, s)) continue;
+        for (const a of [...(s.approvers || []), s.escalateTo]) {
+          if (!a || NAMED.has(a.kind)) continue;
+          const mine = reachOf(user, a);
+          if (mine && !mine.length) continue;
+          if (!to) return true;
+          const theirs = reachOf(to, a);
+          if (theirs && !theirs.length) continue;
+          if (!mine || !theirs || theirs.some((id) => mine.includes(id))) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   async function delegate(user, { toUserId, startsAt, endsAt, note } = {}) {
     if (!ready()) throw fail(404, 'not_found');
     if (!canDelegate(user)) throw fail(403, 'not_allowed');
@@ -1199,7 +1335,7 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
     const received = live(await db.listDelegations({ toUserId: user.id }));
     const names = await people([...given.map((d) => d.toUserId), ...received.map((d) => d.fromUserId)]);
     const shape = (d) => ({ id: d.id, startsAt: d.startsAt, endsAt: d.endsAt, note: d.note, active: Date.parse(d.startsAt) <= t, from: ref(names, d.fromUserId), to: ref(names, d.toUserId) });
-    return { given: given.map(shape), received: received.map(shape), canDelegate: canDelegate(user) };
+    return { given: given.map(shape), received: received.map(shape), canDelegate: canDelegate(user) && await handsOn(user) };
   }
 
   async function cleanDelegations() {
@@ -1342,7 +1478,7 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
 
   return {
     registerType, types, ready, start, changePayload, cancel, decide, bulk, view, inbox, mine, summary, notificationsFor,
-    delegate, revoke, delegationsOf, cleanDelegations, canDelegate, runSla, typeList, saveFlow, versionOf,
+    delegate, revoke, delegationsOf, cleanDelegations, canDelegate, handsOn, runSla, typeList, saveFlow, versionOf,
     revise, stamp, sendBack, refresh, followSubject, runEffect, runEffects, retryEffect, effectOf,
   };
 }

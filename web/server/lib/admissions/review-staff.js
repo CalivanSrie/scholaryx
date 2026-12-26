@@ -74,8 +74,10 @@ module.exports = function staff(svc) {
       };
     });
     if (named) await logView(user, round, [...people.keys()], round.id);
+    const courseNames = new Map();
+    for (const id of new Set(programmes.map((p) => p.curriculumId).filter(Boolean))) courseNames.set(id, ((await svc.db.getCurriculum(id)) || {}).name || null);
     return {
-      round: roundView(round, live), programmes: programmes.map((p) => ({ id: p.id, curriculumId: p.curriculumId, majorId: p.majorId, level: p.level, seats: p.seats, waitlist: p.waitlist })),
+      round: roundView(round, live), programmes: programmes.map((p) => ({ id: p.id, curriculumId: p.curriculumId, majorId: p.majorId, level: p.level, seats: p.seats, waitlist: p.waitlist, name: courseNames.get(p.curriculumId) || null })),
       items, total, limit, offset, can: { score: svc.member(user, round), rank: svc.manages(user, round) },
     };
   };
@@ -89,12 +91,13 @@ module.exports = function staff(svc) {
     const allIn = live.length > 0 && members.length === live.length;
     const names = allIn ? await svc.namesOf(members.map((s) => s.reviewerId)) : new Map();
     const details = svc.details(applicant);
+    const wanted = new Map((await adb().listRoundDocuments(round.id)).map((d) => [d.key, d.name]));
     const out = {
       application: {
         id: app.id, number: app.number, status: app.status, sentAt: app.sentAt, programmeIds: app.programmeIds, round: { id: round.id, code: round.code, scoreItems: round.scoreItems },
         applicant: { id: app.applicantId, details },
       },
-      files: files.map((f) => ({ id: f.id, docKey: f.docKey, size: f.size, at: f.at })),
+      files: files.map((f) => ({ id: f.id, docKey: f.docKey, name: wanted.get(f.docKey) || null, size: f.size, at: f.at })),
       reviews: {
         done: members.length, needed: live.length, allIn, mine: mine ? scoreView(mine, { note: true }) : null,
         others: allIn ? members.filter((s) => s.reviewerId !== user.id).map((s) => ({ ...scoreView(s, { note: true }), name: (names.get(s.reviewerId) || {}).name || '' })) : [],
@@ -227,15 +230,33 @@ module.exports = function staff(svc) {
 
   svc.rankingView = (r) => (r ? { status: r.status, caseId: r.caseId, counts: r.counts, createdAt: r.createdAt, version: r.version } : null);
 
+  const intakeOver = (round) => ['closed', 'reviewing'].includes(round.status)
+    || (round.status === 'open' && Boolean(round.closesAt) && Date.parse(round.closesAt) <= svc.clock());
+
+  const hasDecider = async (round, ranker) => {
+    const access = svc.ctx.access;
+    const unitId = svc.unitOf(round);
+    const roleIds = access.roles().filter((r) => (r.permissions || []).includes('admissions.decide')).map((r) => r.id);
+    const taken = new Set([ranker, round.createdBy, ...(round.committeeIds || [])]);
+    for (const roleId of roleIds) {
+      for (const u of await svc.db.listUsers({ roleId, roleScopeUnitIds: access.tree().ancestors(unitId), active: true, limit: 200 })) {
+        if (taken.has(u.id) || !svc.decides(u, round)) continue;
+        if (!(await adb().scoreCounts({ roundId: round.id, reviewerIds: [u.id] })).scores) return true;
+      }
+    }
+    return false;
+  };
+
   svc.rank = async (user, id, body) => {
     svc.bodyOf(body || {}, []);
     const round = await svc.roundFor(user, id, (u, r) => svc.manages(u, r));
-    if (!['closed', 'reviewing'].includes(round.status)) throw svc.fail(409, 'round_not_closed');
+    if (!intakeOver(round)) throw svc.fail(409, 'round_not_closed');
     return svc.serial(`round|${round.id}`, async () => {
       const cur = await adb().getRanking(round.id);
       if (cur && cur.status === 'pending') throw svc.fail(409, 'ranking_pending');
       if (cur && ['approved', 'published'].includes(cur.status)) throw svc.fail(409, 'results_out');
       const plan = await svc.plan(round);
+      if (!(await hasDecider(round, user.id))) throw svc.fail(409, 'no_decider');
       const e = svc.requireEngine();
       const caseId = `wf_${crypto.randomBytes(12).toString('base64url')}`;
       let saved;
@@ -256,7 +277,7 @@ module.exports = function staff(svc) {
         await adb().saveRanking({ roundId: round.id, status: 'cancelled', caseId: null }, { expectedVersion: saved.version }).catch(() => {});
         throw err;
       }
-      if (round.status === 'closed') {
+      if (round.status !== 'reviewing') {
         await adb().saveRound({ id: round.id, status: 'reviewing' }, { expectedVersion: round.version }).catch((err) => {
           if (!svc.conflict(err)) throw err;
         });
@@ -280,16 +301,19 @@ module.exports = function staff(svc) {
       const [rows, total] = await Promise.all([adb().listResults({ roundId: round.id, limit, offset }), adb().countResults({ roundId: round.id })]);
       return { ranking: svc.rankingView(ranking), rows: await numbers(rows), total, limit, offset, written: true };
     }
+    let held = null;
+    if (!intakeOver(round)) held = { blocked: 'round_not_closed', closesAt: round.closesAt };
+    else if (!(await hasDecider(round, user.id))) held = { blocked: 'no_decider' };
     let plan;
     try {
       plan = await svc.plan(round);
     } catch (err) {
-      if (err.code === 'reviews_missing' || err.code === 'committee_empty') return { ranking: svc.rankingView(ranking), rows: [], total: 0, limit, offset, missing: err.code, written: false };
+      if (err.code === 'reviews_missing' || err.code === 'committee_empty') return { ranking: svc.rankingView(ranking), rows: [], total: 0, limit, offset, missing: err.code, written: false, ...held };
       throw err;
     }
     const sorted = [...plan.rows].sort((a, b) => (a.programmeId || '￿').localeCompare(b.programmeId || '￿') || (a.outcome === b.outcome ? 0 : a.outcome === 'passed' ? -1 : b.outcome === 'passed' ? 1 : a.outcome === 'waitlist' ? -1 : 1)
       || (a.rank || 0) - (b.rank || 0) || (a.applicationId < b.applicationId ? -1 : 1));
-    return { ranking: svc.rankingView(ranking), counts: plan.counts, rows: await numbers(sorted.slice(offset, offset + limit)), total: sorted.length, limit, offset, written: false };
+    return { ranking: svc.rankingView(ranking), counts: plan.counts, rows: await numbers(sorted.slice(offset, offset + limit)), total: sorted.length, limit, offset, written: false, ...held };
   };
 };
 

@@ -18,8 +18,8 @@ const LANGS = languages.codes();
 const BUTTONS = ['news', 'programs'];
 const SOCIAL = ['facebook', 'x', 'youtube', 'instagram', 'tiktok', 'line'];
 const BANNER_FILE = /^banner-(th|en)-[0-9a-f]{16}\.webp$/;
-// Characters that have no place in a short label: control characters and markup brackets.
-const UNSAFE_TEXT = /[\u0000-\u001f\u007f<>]/g;
+// Characters that have no place in a short label: control characters.
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f]/g;
 // A path on this site: "/hub" or "/status?x=1", never "//other.site".
 const SITE_PATH = /^\/(?!\/)[\w\-./?=&#%~+]*$/;
 
@@ -64,6 +64,8 @@ function normalize(raw) {
       alt: bilingual(hero.alt, LIMITS.alt),
       link: link(hero.link),
       banner: Object.fromEntries(LANGS.map((l) => [l, bannerOf((hero.banner || {})[l])])),
+      cover: hero.cover === true,
+      aiPicture: hero.aiPicture === true,
     },
     buttons: Object.fromEntries(BUTTONS.map((key) => {
       const b = buttons[key] || {};
@@ -142,7 +144,7 @@ function publicView(landing) {
   const banner = Object.fromEntries(LANGS.map((lang) => [lang, bannerUrl(lang, l.hero.banner[lang])]));
   return {
     enabled: l.enabled,
-    hero: { title: l.hero.title, subtitle: l.hero.subtitle, alt: l.hero.alt, link: l.hero.link, banner },
+    hero: { title: l.hero.title, subtitle: l.hero.subtitle, alt: l.hero.alt, link: l.hero.link, banner, cover: l.hero.cover, aiPicture: l.hero.aiPicture },
     buttons: BUTTONS.filter((k) => l.buttons[k].enabled && l.buttons[k].url)
       .map((k) => ({ key: k, title: l.buttons[k].title, subtitle: l.buttons[k].subtitle, url: l.buttons[k].url })),
     social: SOCIAL.filter((k) => l.social[k].enabled && l.social[k].url).map((k) => ({ key: k, url: l.social[k].url })),

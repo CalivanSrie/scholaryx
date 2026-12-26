@@ -63,6 +63,11 @@ function createRateLimiter({ max, windowMinutes, maxKeys = MAX_KEYS }) {
       if (!h || h.resetAt < now) start(slot, now);
       else h.count += 1;
     },
+    waitFor(key) {
+      const h = hits.get(slotOf(key));
+      const now = Date.now();
+      return h && h.resetAt > now && h.count >= maxFor(key) ? Math.max(1, Math.ceil((h.resetAt - now) / 1000)) : 0;
+    },
     reset(key) {
       hits.delete(slotOf(key));
     },
@@ -84,6 +89,16 @@ function createRateLimiter({ max, windowMinutes, maxKeys = MAX_KEYS }) {
       return 0;
     },
   };
+}
+
+function takeAll(pairs) {
+  for (const [i, [limiter, key]] of pairs.entries()) {
+    const wait = limiter.take(key);
+    if (!wait) continue;
+    for (const [taken, takenKey] of pairs.slice(0, i)) taken.undo(takenKey);
+    return wait;
+  }
+  return 0;
 }
 
 function assertWindow(windowMinutes) {
@@ -120,7 +135,9 @@ function createSpreadLimit({ max, windowMinutes, maxKeys = MAX_KEYS }) {
         makeRoom(seen, maxKeys, now, (k, x) => x.items.size >= maxFor(k));
         seen.set(slotOf(key), e);
       }
+      const fresh = !e.items.has(item);
       e.items.add(item);
+      return fresh;
     },
     remove(key, item) {
       const e = seen.get(slotOf(key));
@@ -254,4 +271,4 @@ function createFailureLock({ settings, windowMinutes, saved = null, onChange = (
   };
 }
 
-module.exports = { createRateLimiter, createSpreadLimit, createFailureLock, windowMinutesOf };
+module.exports = { slotOf, createRateLimiter, takeAll, createSpreadLimit, createFailureLock, windowMinutesOf };

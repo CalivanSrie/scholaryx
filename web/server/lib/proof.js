@@ -5,14 +5,18 @@ const { HttpError, str } = require('./http');
 const { verifyPassword } = require('./password');
 const { codeCheckFor } = require('./second-step');
 const { createRateLimiter } = require('./rate-limit');
+const { createGuessLimiter } = require('./attempts');
+const { stepsShared, hashOf } = require('./signin-steps');
 
 const FRESH_SIGN_IN_MS = 10 * 60 * 1000;
-const wrongProofs = createRateLimiter({ max: 5, windowMinutes: 15 });
+const PROOFS = { max: 5, windowMinutes: 15 };
+const wrongProofsHere = createRateLimiter(PROOFS);
 
 const TOKEN_HEADER = 'x-scholaryx-proof-token';
 const TOKEN_MS = 2 * 60 * 1000;
 const TOKENS_PER_USER = 5;
 const MAX_HOLDERS = 10000;
+const KIND = 'proof';
 const purposes = new Map();
 const tokens = new Map();
 const proofSets = new WeakMap();
@@ -67,6 +71,7 @@ function confirmWith(user) {
 /** The proof a stolen session alone cannot give: the password, a two-step code, or a sign-in under 10 minutes old. */
 function createProof({ db, auth, mail = null, audit, access = null }) {
   const countKey = (user) => `${(db && typeof db === 'object' && proofSets.get(db)) || 'real'}|${user.id}`;
+  const wrongProofs = createGuessLimiter(db, 'proof', { ...PROOFS, memory: wrongProofsHere });
   const accessNow = () => {
     const acc = access || (db && typeof db === 'object' ? proofAccess.get(db) : null);
     return acc && typeof acc.permissions === 'function' ? acc : null;
@@ -76,7 +81,7 @@ function createProof({ db, auth, mail = null, audit, access = null }) {
     const acc = accessNow();
     return {
       id: user.id,
-      passwordHash: user.passwordHash || '',
+      password: hashOf(user.passwordHash || ''),
       place: placeOf(user),
       rights: acc ? acc.permissions(user) : null,
       held: acc ? heldOf(acc, user) : null,
@@ -87,7 +92,7 @@ function createProof({ db, auth, mail = null, audit, access = null }) {
   async function stillTheSame(before) {
     if (!db || typeof db.findUserById !== 'function') return;
     const fresh = await db.findUserById(before.id);
-    if (!fresh || fresh.active === false || (fresh.passwordHash || '') !== before.passwordHash || placeOf(fresh) !== before.place) throw new HttpError(403, 'sign_in_again');
+    if (!fresh || fresh.active === false || hashOf(fresh.passwordHash || '') !== before.password || placeOf(fresh) !== before.place) throw new HttpError(403, 'sign_in_again');
     const acc = accessNow();
     if (!acc || !before.rights) return;
     const now = new Set(acc.permissions(fresh));
@@ -109,7 +114,7 @@ function createProof({ db, auth, mail = null, audit, access = null }) {
     }
     const given = how === 'password' ? body.password : body.code;
     if (typeof given !== 'string' || !given.trim()) throw proofNeeded(how);
-    if (wrongProofs.take(countKey(user))) throw new HttpError(429, 'too_many_attempts');
+    if (await wrongProofs.take(countKey(user))) throw new HttpError(429, 'too_many_attempts');
     if (how === 'password') {
       if (!(await verifyPassword(given.slice(0, 256), user.passwordHash))) throw new HttpError(400, 'wrong_password');
     } else {
@@ -117,7 +122,7 @@ function createProof({ db, auth, mail = null, audit, access = null }) {
       if (r.lockedFor) audit(user, req, { action: 'two_factor_locked', name: `${user.studentId}: ${Math.ceil(r.lockedFor / 60)} min` });
       if (r.firstWait && mail && typeof mail.twoStepLocked === 'function') mail.twoStepLocked(user, Math.ceil(r.lockedFor / 60));
       if (r.wait) {
-        wrongProofs.undo(countKey(user));
+        await wrongProofs.undo(countKey(user));
         const err = new HttpError(429, 'two_factor_locked');
         err.retryAfter = r.wait;
         throw err;
@@ -127,7 +132,7 @@ function createProof({ db, auth, mail = null, audit, access = null }) {
         throw new HttpError(400, 'wrong_code');
       }
     }
-    wrongProofs.reset(countKey(user));
+    await wrongProofs.reset(countKey(user));
     await stillTheSame(before);
   }
 
@@ -144,8 +149,13 @@ function createProof({ db, auth, mail = null, audit, access = null }) {
     const before = snapshotOf(user);
     await proveFrom(req, user, body, before);
     const now = Date.now();
-    sweepTokens(now);
     const token = crypto.randomBytes(32).toString('base64url');
+    if (stepsShared(db)) {
+      const step = { key: hashOf(token), kind: KIND, userId: user.id, data: { session, purpose, before }, expiresAt: now + TOKEN_MS };
+      if (await db.startSignInStep(step, { max: TOKENS_PER_USER, replaceOldest: true })) throw new HttpError(429, 'too_many_attempts');
+      return { token, expiresIn: TOKEN_MS / 1000 };
+    }
+    sweepTokens(now);
     const list = liveTokens(user.id, now);
     list.push({ hash: digest(token), session, purpose, expires: now + TOKEN_MS, before });
     while (list.length > TOKENS_PER_USER) list.shift();
@@ -153,9 +163,11 @@ function createProof({ db, auth, mail = null, audit, access = null }) {
     return { token, expiresIn: TOKEN_MS / 1000 };
   }
 
-  async function proveWithToken(req, user, purpose) {
-    const raw = req.headers[TOKEN_HEADER];
-    const given = typeof raw === 'string' && raw.length >= 40 && raw.length <= 64 ? raw : '';
+  async function takeToken(user, given) {
+    if (stepsShared(db)) {
+      const step = given ? await db.useSignInStep(KIND, hashOf(given), { userId: user.id }) : null;
+      return step ? { ...step.data, expires: step.expiresAt } : null;
+    }
     const now = Date.now();
     const list = liveTokens(user.id, now);
     const hash = digest(given);
@@ -163,10 +175,18 @@ function createProof({ db, auth, mail = null, audit, access = null }) {
     for (let i = 0; i < list.length; i += 1) {
       if (crypto.timingSafeEqual(list[i].hash, hash) && given) found = i;
     }
-    if (found < 0) throw proofNeeded(confirmWith(user));
+    if (found < 0) return null;
     const [entry] = list.splice(found, 1);
     if (!list.length) tokens.delete(user.id);
-    if (entry.purpose !== purpose || entry.session !== (await sessionOf(req, user)) || entry.expires <= now) throw proofNeeded(confirmWith(user));
+    return entry;
+  }
+
+  async function proveWithToken(req, user, purpose) {
+    const raw = req.headers[TOKEN_HEADER];
+    const given = typeof raw === 'string' && raw.length >= 40 && raw.length <= 64 ? raw : '';
+    const now = Date.now();
+    const entry = await takeToken(user, given);
+    if (!entry || entry.purpose !== purpose || entry.session !== (await sessionOf(req, user)) || entry.expires <= now) throw proofNeeded(confirmWith(user));
     await stillTheSame(entry.before);
   }
 

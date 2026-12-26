@@ -8,13 +8,19 @@ const { refuseWhileRunning } = require('../server/lib/running-server');
 const { supported } = require('../server/lib/activities');
 const R = require('../server/lib/activities/rules');
 const AR = require('../server/lib/academics/rules');
+const { QUICK_TRY } = require('../server/lib/site-mode');
+const { sampleStudents } = require('./lib/demo-cast');
 
 const SAMPLES = [
-  { code: 'demo-open-day', name: { en: 'Open day volunteers', th: 'อาสาสมัครวันเปิดบ้าน' }, category: 'volunteer', in: 9, start: '08:30', end: '12:30', minutes: 240, place: 'Main hall', capacity: 30, waitlist: true, status: 'open' },
-  { code: 'demo-fun-run', name: { en: 'Campus fun run', th: 'วิ่งสร้างสุขภาพในมหาวิทยาลัย' }, category: 'sport', in: 16, start: '06:00', end: '08:00', minutes: 120, place: 'Sports field', capacity: null, waitlist: false, status: 'open' },
-  { code: 'demo-draft', name: { en: 'Study skills workshop', th: 'อบรมทักษะการเรียน' }, category: 'academic', in: 25, start: '13:00', end: '16:00', minutes: 180, place: 'Room 301', capacity: 40, waitlist: true, status: 'draft' },
-  { code: 'demo-past', name: { en: 'Tree planting day', th: 'ปลูกต้นไม้' }, category: 'volunteer', in: -14, start: '09:00', end: '12:00', minutes: 180, place: 'Riverside park', capacity: 20, waitlist: false, status: 'confirmed' },
+  { code: 'demo-open-day', name: { en: 'Open day volunteers', th: 'อาสาสมัครวันเปิดบ้าน' }, category: 'volunteer', in: 9, start: '08:30', end: '12:30', minutes: 240, place: 'หอประชุมใหญ่ (Main hall)', capacity: 30, waitlist: true, status: 'open', signed: 23, withLead: true },
+  { code: 'demo-fun-run', name: { en: 'Campus fun run', th: 'วิ่งสร้างสุขภาพในมหาวิทยาลัย' }, category: 'sport', in: 16, start: '06:00', end: '08:00', minutes: 120, place: 'สนามกีฬากลาง (Sports field)', capacity: null, waitlist: false, status: 'open', signed: 37, weekends: true },
+  { code: 'demo-draft', name: { en: 'Study skills workshop', th: 'อบรมทักษะการเรียน' }, category: 'academic', in: 25, start: '13:00', end: '16:00', minutes: 180, place: 'ห้อง 301 อาคารเรียนรวม (Room 301)', capacity: 40, waitlist: true, status: 'draft', signed: 0 },
+  { code: 'demo-past', name: { en: 'Tree planting day', th: 'ปลูกต้นไม้' }, category: 'volunteer', in: -14, start: '09:00', end: '12:00', minutes: 180, place: 'สวนริมคลอง (Riverside park)', capacity: 30, waitlist: false, status: 'confirmed', signed: 25, came: 22, withLead: true },
+  { code: 'demo-blood', name: { en: 'Blood donation drive', th: 'บริจาคโลหิตเพื่อสังคม' }, category: 'volunteer', in: 6, start: '09:00', end: '15:00', minutes: 120, place: 'โถงอาคารกิจการนักศึกษา (Student hall)', capacity: 60, waitlist: false, status: 'open', signed: 9 },
+  { code: 'demo-careers', name: { en: 'Careers talk with alumni', th: 'ฟังรุ่นพี่เล่าเส้นทางอาชีพ' }, category: 'academic', in: 12, start: '13:00', end: '15:00', minutes: 120, place: 'หอประชุมชั้น 2 (Auditorium)', capacity: 120, waitlist: false, status: 'open', signed: 31 },
 ];
+
+const weekend = (date) => [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
 
 async function main() {
   const dry = process.argv.includes('--dry');
@@ -28,7 +34,17 @@ async function main() {
   if (!top) throw new Error('No organisation: start the server once first.');
   const timezone = AR.DEFAULT_SETTINGS.timezone;
   const today = R.dayOf(Date.now(), timezone);
-  const students = (await db.listUsers({ role: 'student', active: true, limit: 5 })).filter((u) => u.id);
+  const students = await sampleStudents(db, 41, 5);
+  const lead = await db.findUserByLogin(QUICK_TRY.student);
+  const others = students.filter((u) => !lead || u.id !== lead.id);
+  const terms = await db.listTerms();
+  const holidays = (await Promise.all(terms.map((t) => db.listCalendarEvents({ termId: t.id })))).flat().filter((e) => e.kind === 'holiday');
+  const closed = (date) => ['12-31', '01-01'].includes(date.slice(5)) || holidays.some((h) => h.startsOn <= date && date <= h.endsOn);
+  const workday = (date, step, weekends) => {
+    let day = date;
+    while (closed(day) || (!weekends && weekend(day))) day = R.addDays(day, step);
+    return day;
+  };
   const roleIds = (await db.listRoles()).filter((r) => (r.permissions || []).some((p) => p === 'activities.checkin' || p === 'activities.manage')).map((r) => r.id);
   const staff = [];
   for (const roleId of roleIds) for (const u of await db.listUsers({ roleId, active: true, limit: 20 })) if (!staff.includes(u.id)) staff.push(u.id);
@@ -36,7 +52,7 @@ async function main() {
   for (const s of SAMPLES) {
     const found = (await db.listActivities({ unitIds: [top.id], q: s.name.en, limit: 5 })).find((a) => a.name.en === s.name.en);
     if (found) continue;
-    const date = R.addDays(today, s.in);
+    const date = workday(R.addDays(today, s.in), s.in < 0 ? -1 : 1, s.weekends);
     const session = { id: 's1', date, start: s.start, end: s.end, minutes: s.minutes };
     console.log(`  ${dry ? 'would add' : 'added'} ${s.status} activity ${s.name.en} on ${date}`);
     added += 1;
@@ -45,16 +61,20 @@ async function main() {
     const activity = await db.saveActivity({
       id: `act_${crypto.randomUUID()}`, ref: R.newRef(), unitId: top.id, category: s.category, name: s.name, description: { en: '', th: '' }, campusId: null, place: s.place, link: null, sessions: [session],
       ...R.spanOf([session], timezone), audience: 'students', unitIds: [], capacity: s.capacity, waitlist: s.waitlist, signUp: 'required', signUpFrom: s.in > 0 ? today : R.addDays(date, -7), signUpTo: date,
-      staffIds: staff.slice(0, 3), status: s.status, confirmedBy: s.status === 'confirmed' ? 'demo' : null, confirmedAt: s.status === 'confirmed' ? now : null, idemKey: null, idemHash: null, createdBy: 'demo', createdAt: now,
+      staffIds: staff.slice(0, 3), status: s.status === 'confirmed' ? 'open' : s.status, confirmedBy: null, confirmedAt: null, idemKey: null, idemHash: null, createdBy: 'demo', createdAt: now,
     }, { expectedVersion: 0 });
-    if (s.status === 'open') {
-      for (const u of students.slice(0, 2)) {
-        await db.signUpActivity({ activityId: activity.id, userId: u.id, capacity: activity.capacity, waitlist: activity.waitlist, at: now });
-      }
+    const signed = [...(s.withLead && lead ? [lead] : []), ...others].slice(0, students.length > 5 ? s.signed : Math.min(2, s.signed));
+    for (const u of signed) {
+      await db.signUpActivity({ activityId: activity.id, userId: u.id, capacity: activity.capacity, waitlist: activity.waitlist, at: now });
     }
-    if (s.status === 'confirmed' && students.length) {
-      await db.addCheckins(students.map((u) => ({ activityId: activity.id, sessionId: 's1', userId: u.id, method: 'import', by: 'demo', at: now })));
-      await db.saveActivityHours(students.map((u) => ({
+    if (s.status === 'confirmed') {
+      const open = await db.getActivity(activity.id);
+      await db.saveActivity({ ...open, status: 'confirmed', confirmedBy: 'demo', confirmedAt: now }, { expectedVersion: open.version });
+    }
+    const came = signed.slice(0, s.came || 0);
+    if (came.length) {
+      await db.addCheckins(came.map((u) => ({ activityId: activity.id, sessionId: 's1', userId: u.id, method: 'import', by: 'demo', at: now })));
+      await db.saveActivityHours(came.map((u) => ({
         userId: u.id, activityId: activity.id, claimId: null, category: activity.category, termId: null, on: date, minutes: s.minutes, idemKey: `hrs|${activity.id}|${u.id}`, by: 'demo', at: now, reason: '',
       })));
     }

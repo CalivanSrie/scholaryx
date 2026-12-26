@@ -1,6 +1,7 @@
 import { h } from '../core/dom.js';
 import { t, pick } from '../core/i18n.js';
 import { flatten, num, gpaText, verdict } from './graduation-summary.js';
+import { cardTable } from '../components/table-cards.js';
 
 const ATTEMPTS = 8;
 
@@ -27,11 +28,11 @@ function courseRow(c) {
 
 function table(list) {
   const head = ['graduation.col.code', 'graduation.col.course', 'graduation.col.credits', 'graduation.col.ca', 'graduation.col.pt', 'graduation.col.avg', 'graduation.col.max'].map((k) => t(k));
-  for (let i = 1; i <= ATTEMPTS; i += 1) head.push(String(i));
+  for (let i = 1; i <= ATTEMPTS; i += 1) head.push([h('span', { class: 'visually-hidden' }, `${t('graduation.col.attempt')} `), String(i)]);
   return h('div', { class: 'table-scroll gd-scroll', tabindex: '0', role: 'region', 'aria-label': t('graduation.view.courses') },
-    h('table', { class: 'data-table gd-table gd-table--courses' },
+    cardTable(h('table', { class: 'data-table gd-table gd-table--courses' },
       h('thead', {}, h('tr', {}, head.map((x) => h('th', { scope: 'col' }, x)))),
-      h('tbody', {}, list.length ? list.map(courseRow) : h('tr', {}, h('td', { colspan: head.length }, t('graduation.noCourses'))))));
+      h('tbody', {}, list.length ? list.map(courseRow) : h('tr', {}, h('td', { colspan: head.length }, t('graduation.noCourses')))))));
 }
 
 export function renderCourses(data) {

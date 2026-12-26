@@ -9,7 +9,7 @@
 .ae-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-width: 0; }
 .ae-scroll:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
 .ae-caption { padding: 0.5rem 0.75rem; text-align: start; font-size: var(--fs-xs); color: var(--c-text-3); overflow-wrap: anywhere; }
-.ae-table input[type="checkbox"] { width: 1.25rem; height: 1.25rem; }
+.ae-table input[type="checkbox"] { width: 1.5rem; height: 1.5rem; }
 .ae-ref { font-family: ui-monospace, monospace; font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .ae-empty { margin: 0; padding: 1.5rem 1rem; text-align: center; color: var(--c-text-2); background: var(--c-surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow-wrap: anywhere; }
 .ae-warn { margin: 0; padding: 0.75rem 1rem; border-radius: var(--r-md); background: var(--c-warn-bg); color: var(--c-warn-text); font-size: var(--fs-sm); overflow-wrap: anywhere; }

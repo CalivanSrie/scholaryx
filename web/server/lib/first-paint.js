@@ -99,8 +99,8 @@ function withInstitution(html, branding, lang) {
 
 const unhide = (html, id) => html.replace(new RegExp(`(<[a-z]+ [^<>]*id="${id}"[^<>]*?) hidden>`), '$1>');
 
-function loginParts(html, { passkey = false, passwordReset = false, notice = false } = {}) {
-  let out = html;
+function loginParts(html, { passkey = false, passwordReset = false, notice = false, demo = false } = {}) {
+  let out = demo ? unhide(html, 'demo-empty-hint') : html;
   if (passkey) out = unhide(unhide(out, 'btn-passkey'), 'login-or');
   if (passwordReset) out = unhide(out, 'forgot-row');
   if (notice) out = unhide(out, 'privacy-notice-link');

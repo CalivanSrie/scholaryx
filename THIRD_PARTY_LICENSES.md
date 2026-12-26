@@ -33,11 +33,18 @@ The only direct dependency is `pg`, the PostgreSQL driver. It is needed only wit
 
 | Package | Version | License | Copyright line | Where the license text is |
 |---|---|---|---|---|
-| @capacitor/android | 9.2.0 | MIT | `Copyright (c) 2017-present Drifty Co.` | `LICENSE` in the package |
-| @capacitor/app-launcher | 9.0.2 | MIT | `Copyright 2020-present Ionic` | `LICENSE` in the package |
-| @capacitor/core | 9.2.0 | MIT | `Copyright (c) 2017-present Drifty Co.` | `LICENSE` in the package |
-| @capacitor/ios | 9.2.0 | MIT | `Copyright (c) 2017-present Drifty Co.` | `LICENSE` in the package |
+| @capacitor/android | 9.2.1 | MIT | `Copyright (c) 2017-present Drifty Co.` | `LICENSE` in the package |
+| @capacitor/app-launcher | 9.0.3 | MIT | `Copyright 2020-present Ionic` | `LICENSE` in the package |
+| @capacitor/core | 9.2.1 | MIT | `Copyright (c) 2017-present Drifty Co.` | `LICENSE` in the package |
+| @capacitor/filesystem | 9.0.0 | MIT | `Copyright (c) 2025 Ionic` | `LICENSE` in the package (iOS app only) |
+| @capacitor/ios | 9.2.1 | MIT | `Copyright (c) 2017-present Drifty Co.` | `LICENSE` in the package |
+| @capacitor/share | 9.0.3 | MIT | `Copyright 2020-present Ionic` | `LICENSE` in the package (iOS app only) |
+| @capacitor/synapse | 1.0.4 | MIT | `Copyright (c) 2025 Ionic` | `LICENSE.md` in the package (its `package.json` says ISC; comes with `@capacitor/filesystem`) |
 | tslib | 2.9.1 | 0BSD | `Copyright (c) Microsoft Corporation.` | `LICENSE.txt` in the package |
+
+`app/android` and `app/ios` started from Capacitor's project templates (MIT, `Copyright (c) 2017-present Drifty Co.`),
+and `app/android/gradle/wrapper/gradle-wrapper.jar` with the `gradlew` scripts comes from Gradle (Apache-2.0,
+`Copyright © 2015 the original authors.`).
 
 Android and iOS builds also pull libraries through Gradle and Swift Package Manager or CocoaPods when an
 installer builds the app. Those libraries are not in this repository; check their licenses in the build you

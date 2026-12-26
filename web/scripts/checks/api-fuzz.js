@@ -277,11 +277,11 @@ async function runFuzz({ root, port, seed = 1, deep = false, siteFrom = '', prog
     fx.acEvent = ok(await acEvent(), 'calendar date').event.id;
     fx.throwEvent = ok(await acEvent(), 'calendar date 2').event.id;
     fx.acCurriculum = ok(await call('staff', 'POST', '/api/academics/curricula', { body: { code: 'FZ-2570', name: { en: 'Fuzz curriculum' }, year: 2570, totalCredits: 120, categories: [{ key: 'core', name: { en: 'Core' }, minCredits: 3 }], courses: [{ courseCode: 'FZ101', categoryKey: 'core', required: true }] } }), 'curriculum').curriculum.id;
-    const acSection = (section) => call('staff', 'POST', '/api/academics/sections', { body: { termId: fx.acTerm, courseCode: 'FZ101', section, teachers: ['teacher-001'], seats: 40, schedule: [{ day: 1, start: '09:00', end: '12:00', room: 'FZ-1' }] } });
+    const acSection = (section, start = '09:00', end = '12:00') => call('staff', 'POST', '/api/academics/sections', { body: { termId: fx.acTerm, courseCode: 'FZ101', section, teachers: ['teacher-001'], seats: 40, schedule: [{ day: 1, start, end, room: 'FZ-1' }] } });
     fx.acSection = ok(await acSection('01'), 'section').section.id;
     fx.teacherUser = 'u-demo-teacher-eng';
     fx.recStudent = 'u-demo-student';
-    fx.throwSection = ok(await acSection('02'), 'section 2').section.id;
+    fx.throwSection = ok(await acSection('02', '13:00', '16:00'), 'section 2').section.id;
     ok(await call('staff', 'POST', `/api/academics/sections/${encodeURIComponent(fx.acSection)}/enrollments`, { body: { studentId: DEMO.student[0] } }), 'enrol');
     const dropped = ok(await call('staff', 'POST', `/api/academics/sections/${encodeURIComponent(fx.acSection)}/enrollments`, { body: { studentId: STUDENT2.studentId } }), 'enrol 2');
     fx.acDropUser = dropped.enrollment.userId;

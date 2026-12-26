@@ -173,7 +173,7 @@ registerType('fee-invoices', {
   columns: [
     { key: 'number', type: 'text', name: name('Number', 'เลขที่') },
     { key: 'student_number', type: 'text', name: name('Student number', 'รหัสนักศึกษา') },
-    { key: 'term', type: 'text', name: name('Term', 'ภาคการศึกษา') },
+    { key: 'term', type: 'text', name: name('Term', 'ภาคเรียน') },
     { key: 'kind', type: 'text', name: name('Kind', 'ประเภท') },
     { key: 'issued_on', type: 'text', name: name('Issued on', 'วันที่ออก') },
     { key: 'due_on', type: 'text', name: name('Due on', 'ครบกำหนด') },

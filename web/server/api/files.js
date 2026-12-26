@@ -11,7 +11,8 @@
 
 const crypto = require('node:crypto');
 const { HttpError } = require('../lib/http');
-const { inspect, cleanName, sha256, READABLE_MIME, downloadHeaders } = require('../lib/uploads');
+const { cleanName, sha256, READABLE_MIME, downloadHeaders } = require('../lib/uploads');
+const { checkUpload } = require('../lib/file-checks/pool');
 const { clientIp } = require('../lib/security');
 const { createKeyedLock } = require('../lib/keyed-lock');
 const approvals = require('../lib/approvals');
@@ -32,7 +33,7 @@ function publicFile(f) {
  * owner: the account number whose folder it goes in; area: the request reference.
  */
 async function storeUpload({ body, req, uploads, purpose, owner, area }) {
-  const type = inspect(body, purpose);
+  const type = await checkUpload(body, purpose);
   const name = cleanName(req.headers['x-file-name'], type.ext);
   const storeId = await uploads.save(body, { owner, area, ext: type.ext });
   return { name, mime: type.mime, size: body.length, storeId, ext: type.ext, sha256: sha256(body) };

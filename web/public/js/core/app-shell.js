@@ -30,10 +30,25 @@ export function openOutside(href) {
 
 let ready = false;
 
+export function appHasPasskeys() {
+  const plugins = (window.Capacitor && window.Capacitor.PluginHeaders) || [];
+  return document.documentElement.hasAttribute('data-app-links') && typeof window.PublicKeyCredential === 'function' && plugins.some((p) => p && p.name === 'ScxPasskey');
+}
+
+export async function offerServerChange(row, button) {
+  const cap = window.Capacitor;
+  if (!inApp || !cap || !(cap.PluginHeaders || []).some((p) => p && p.name === 'ScxServer')) return;
+  const info = await cap.nativePromise('ScxServer', 'info', {}).catch(() => null);
+  if (!info || !info.choose) return;
+  button.addEventListener('click', () => cap.nativePromise('ScxServer', 'change', {}));
+  row.hidden = false;
+}
+
 export function setUpApp() {
   if (!inApp || ready) return;
   ready = true;
   document.documentElement.setAttribute('data-app', '');
+  if (appHasPasskeys()) document.documentElement.setAttribute('data-app-passkey', '');
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0) return;
     const link = e.target.closest && e.target.closest('a[href]');
@@ -41,4 +56,6 @@ export function setUpApp() {
     e.preventDefault();
     openOutside(link.href);
   });
+  import('./app-files.js').then((m) => m.setUpAppFiles()).catch((err) => console.error(err));
+  import('./app-touch.js').then((m) => { m.setUpSheetDrag(); m.setUpChipRows(); }).catch((err) => console.error(err));
 }

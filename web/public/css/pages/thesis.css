@@ -1,1 +1,13 @@
-.thesis .rg-pick { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); align-items: end; }
+.thesis .rg-pick { display: grid; gap: 0.5rem; grid-template-columns: minmax(0, 1fr); align-items: end; }
+.thesis .rg-pick > .btn, .thesis .rg-actions > .btn { min-height: 2.75rem; }
+.thesis .rg-actions > .btn--primary { min-width: 8rem; }
+@media (min-width: 45em) {
+  .thesis .rg-pick { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .thesis .rg-pick > .btn { min-width: 6rem; }
+}
+@media (max-width: 36em) {
+  .thesis .rg-actions > .btn--primary { width: 100%; }
+}
+@media (pointer: coarse) {
+  .thesis .rg-pick > .btn, .thesis .rg-actions > .btn { min-height: 3rem; }
+}

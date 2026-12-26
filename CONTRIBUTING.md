@@ -2,11 +2,11 @@
 
 Thank you for your interest in Scholaryx.
 
-## Pull requests are closed
+## No pull requests for now
 
-**This repository does not accept pull requests, now or later.** A bot closes and locks every pull request
-automatically. This keeps the original code free of unreviewed code, hidden bugs and anything harmful.
-Please do not take it personally.
+**The public project does not accept pull requests at the moment.** This keeps the original code free of
+unreviewed code, hidden bugs and anything harmful. Please do not take it personally. If this changes, it will
+be written here.
 
 ## Scope
 

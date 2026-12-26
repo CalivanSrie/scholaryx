@@ -50,6 +50,13 @@ Both adapters must behave the same; `scripts/checks/admissions-base.js` runs the
   opensAt, closesAt, announceAt, confirmBy, status (draft|open|closed|reviewing|announced|done), committeeIds,
   scoreItems [{ key, name, max, weight }], passScore, idemKey, idemHash, createdBy }`. A code used by another round
   (any case) → `code`.
+- `academicYear` (CE whole number or `null`; PostgreSQL column `adm_rounds.academic_year`, added to an existing
+  database by the schema upgrade): the academic year the applicants of the round start in. It gives the year of the
+  student ID and `admission.year` at enrolment; `null` = the year of the day of enrolment. A save without the field
+  keeps it.
+- `deleteRound(id, { expectedVersion })` → `true`: removes a `draft` round with its programmes and documents in one
+  step. Another version → `version`, another status → `status`, any application of the round → `applications`; on a
+  refusal nothing changes. Required (listed in `REQUIRED_METHODS`).
 
 ## Programmes and documents of a round
 

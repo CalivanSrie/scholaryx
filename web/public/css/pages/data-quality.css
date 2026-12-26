@@ -13,7 +13,7 @@
 .dq-check-row__main { display: grid; gap: 0.125rem; min-width: 0; }
 .dq-check-row__name { font-weight: 600; overflow-wrap: anywhere; }
 .dq-count { font-weight: 700; font-size: var(--fs-md); white-space: nowrap; }
-.dq-count--none { font-weight: 500; color: var(--c-text-2); }
+.dq-count--none { grid-column: 2 / -1; justify-self: end; font-weight: 500; color: var(--c-text-2); }
 .dq-severity { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.125rem 0.625rem; border: 1px solid currentColor; border-radius: 999px; font-size: var(--fs-sm); font-weight: 700; }
 .dq-severity .icon { width: 1.125rem; height: 1.125rem; flex: none; }
 .dq-severity--high { background: var(--c-danger-bg); color: var(--c-danger-text); }

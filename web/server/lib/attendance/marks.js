@@ -1,6 +1,8 @@
 'use strict';
 
 const R = require('./rules');
+const { addDays } = require('../exams/common');
+const { dutiesOutside, unitNameOf } = require('../academics/outside');
 
 const MAX_ITEMS = 200;
 const USER_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
@@ -108,19 +110,24 @@ module.exports = function marks(svc) {
     const termId = svc.termOf(query) || await svc.academics.currentTermId();
     if (!termId || !svc.rights.active(user)) return { termId: termId || '', items: [] };
     const mine = [];
-    for (const s of await db.listSections({ teacherId: user.id, termId, limit: 200 })) if (await svc.rights.teaches(user, s)) mine.push(s);
-    if (!mine.length) return { termId, items: [] };
+    const outside = [];
+    const names = new Map();
+    const nameOf = async (code) => {
+      if (!names.has(code)) names.set(code, await svc.courseName(code));
+      return names.get(code);
+    };
+    for (const s of await db.listSections({ teacherId: user.id, termId, limit: 200 })) {
+      if (await svc.rights.teaches(user, s)) mine.push(s);
+      else if (dutiesOutside(svc, user, s).includes('attendance')) outside.push({ sectionId: s.id, courseCode: s.courseCode, courseName: await nameOf(s.courseCode), section: s.section, unit: unitNameOf(svc.access, s) });
+    }
+    const told = outside.length ? { outside } : {};
+    if (!mine.length) return { termId, items: [], ...told };
     const cfg = svc.config();
     const ids = mine.map((s) => s.id);
     const plans = new Map((await db.listAttendancePlans(ids)).map((p) => [p.sectionId, p]));
     const totals = await db.attendanceTotals({ sectionIds: ids, termId });
     const items = [];
     const openBySection = new Map((await db.listAttendanceSessions({ sectionIds: ids, status: 'open', limit: ids.length })).map((o) => [o.sectionId, o]));
-    const names = new Map();
-    const nameOf = async (code) => {
-      if (!names.has(code)) names.set(code, await svc.courseName(code));
-      return names.get(code);
-    };
     for (const s of mine) {
       const enrolled = new Set((await svc.roster(s.id)).map((e) => e.userId));
       const planned = R.plannedOf(plans.get(s.id), s, cfg);
@@ -132,7 +139,7 @@ module.exports = function marks(svc) {
         warn: levels.filter((l) => l === 'warn').length, limit: levels.filter((l) => l === 'limit').length,
       });
     }
-    return { termId, items };
+    return { termId, items, ...told };
   };
 
   svc.sectionView = async (user, sectionId, query) => {
@@ -151,6 +158,7 @@ module.exports = function marks(svc) {
       section: { id: section.id, termId: section.termId, courseCode: section.courseCode, courseName: await svc.courseName(section.courseCode), section: section.section },
       readOnly,
       plan: { plannedSessions: planned, default: !plan },
+      defaults: { minutes: cfg.defaultMinutes, lateAfterMinutes: cfg.lateAfterMinutes },
       sessions: sessions.map((s) => ({ id: s.id, date: s.date, mode: s.mode, status: s.status, startsAt: s.startsAt, endsAt: s.endsAt, counts: s.counts, version: s.version })),
       students: pageRows.map((e) => {
         const u = users.get(e.userId) || {};
@@ -169,15 +177,23 @@ module.exports = function marks(svc) {
     const users = await svc.namesOf(ids);
     const changed = new Set((await db.listAttendanceChanges({ sessionId: s.id, limit: 5000 })).map((c) => c.userId));
     const rows = ids.map((userId) => ({ userId })).sort(byStudentId(users)).slice(offset, offset + limit);
+    const pending = s.status === 'open' && !readOnly ? await svc.unmarked(s, section) : [];
+    const onLeave = new Set(pending.filter((m) => m.status === 'excused').map((m) => m.userId));
+    const correctable = s.status === 'open' || (s.status === 'closed' && !readOnly && await svc.correctable(s));
+    const { correctionDays } = svc.config();
     return {
-      session: svc.pub(s),
+      session: { ...svc.pub(s), enteredLater: s.date !== svc.dayOf(s.startsAt) },
       section: { id: section.id, courseCode: section.courseCode, section: section.section },
       readOnly,
-      correctable: s.status === 'open' || (s.status === 'closed' && !readOnly && await svc.correctable(s)),
+      correctable,
+      cancellable: !readOnly && (s.status === 'open' || (s.status === 'closed' && svc.clock() <= Date.parse(s.closedAt) + R.CANCEL_MINUTES * 60000)),
+      locked: s.status === 'closed' && !readOnly && !correctable ? (svc.today() > addDays(s.date, correctionDays) ? 'late' : 'sheet') : null,
+      correctionDays,
+      closing: { absent: pending.length - onLeave.size, excused: onLeave.size },
       marks: rows.map(({ userId }) => {
         const m = current.get(userId);
         const u = users.get(userId) || {};
-        return { userId, studentId: u.studentId || '', name: u.name || '', status: m ? m.status : null, source: m ? m.source : null, at: m ? m.at : null, changed: changed.has(userId), version: m ? m.version : 0 };
+        return { userId, studentId: u.studentId || '', name: u.name || '', status: m ? m.status : null, source: m ? m.source : null, at: m ? m.at : null, changed: changed.has(userId), onLeave: onLeave.has(userId), version: m ? m.version : 0 };
       }),
       total: ids.length,
     };

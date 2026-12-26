@@ -186,12 +186,24 @@ function createTransfer({ db, settings, access, features = null, engine = () => 
     evidenceIds: r.evidenceIds || [], createdAt: r.createdAt, updatedAt: r.updatedAt, decidedAt: r.decidedAt || null, source: r.source || 'student',
   });
 
+  async function openChoices(user, curriculum, credits) {
+    const closed = new Set([...await passedCodes(user, null), ...credits.map((c) => c.courseCode)]);
+    const out = [];
+    for (const { courseCode } of curriculum.courses || []) {
+      if (closed.has(courseCode)) continue;
+      const course = await courseOf(courseCode);
+      out.push({ code: courseCode, name: course ? course.name : null });
+    }
+    return out;
+  }
+
   svc.me = async (user) => {
     if (!isStudent(user)) throw fail(403, 'forbidden');
     const curriculum = await curriculumOf(user);
     const requests = await db.listTransferRequests({ userId: user.id, limit: 50 });
     const credits = await db.listTransferCredits({ userId: user.id, status: 'current' });
     return {
+      choices: curriculum ? await openChoices(user, curriculum, credits) : [],
       settings: settingsOf(settings),
       curriculum: curriculum ? { id: curriculum.id, code: curriculum.code, name: curriculum.name, totalCredits: Number(curriculum.totalCredits) || 0, courses: (curriculum.courses || []).map((c) => c.courseCode) } : null,
       draft: (requests.find((r) => r.status === 'draft') && requestOut(requests.find((r) => r.status === 'draft'))) || null,

@@ -2,8 +2,10 @@
 
 const crypto = require('node:crypto');
 const { HttpError } = require('../http');
-const { inspect } = require('../uploads');
+const { checkUpload } = require('../file-checks/pool');
 const workflow = require('../workflow');
+const AR = require('../academics/rules');
+const { formatDate } = require('../languages');
 const gate = require('./index');
 const applicants = require('./applicants');
 const { IDS } = require('../../db/admissions/rows');
@@ -20,7 +22,7 @@ const DECIDED = ['passed', 'waitlist', 'failed', 'confirmed', 'declined', 'enrol
 const WITHDRAWABLE = ['draft', 'sent', 'reviewing'];
 const LOCKING = ['sent', 'reviewing', 'passed', 'waitlist', 'confirmed'];
 const DEFAULTS = { maxChoices: 1, codeMinutes: 10, confirmDays: 7, retentionDays: 365, publicListing: true };
-const RANGES = { maxChoices: [1, 5], codeMinutes: [5, 30], confirmDays: [1, 30], retentionDays: [90, 1825] };
+const RANGES = { maxChoices: [1, 5], codeMinutes: [5, 10], confirmDays: [1, 30], retentionDays: [90, 1825] };
 
 let caseOpener = null;
 let caseCloser = null;
@@ -287,7 +289,9 @@ async function upload(ctx, applicant, id, buffer, docKey) {
   const docs = await db.listRoundDocuments(a.roundId);
   const key = String(docKey || '');
   if (!DOC_KEY.test(key) || !docs.some((d) => d.key === key)) throw fail(400, 'bad_document');
-  inspect(buffer, 'student');
+  await checkUpload(buffer, 'student');
+  if ((await ownApplication(ctx, applicant, id)).status !== 'draft') throw fail(409, 'application_changed');
+  if (!isOpen(round)) throw fail(409, 'round_closed');
   const mine = await db.listApplicantFiles(applicant.id);
   if (mine.filter((f) => !f.used).length >= MAX_UNUSED) throw fail(409, 'too_many_files');
   const x = gate.forCtx(ctx);
@@ -383,6 +387,32 @@ async function mailResults(ctx, { roundId } = {}) {
   return sent;
 }
 
+async function mailPromoted(ctx, { applicationIds = [], confirmBy = null } = {}) {
+  const db = gate.forCtx(ctx).db();
+  if (!db || !confirmBy || !ctx.mail || typeof ctx.mail.letter !== 'function') return 0;
+  const timeZone = AR.settingsOf(ctx.settings).timezone;
+  const by = { th: formatDate(confirmBy, { lang: 'th', withTime: true, timeZone }), en: formatDate(confirmBy, { lang: 'en', withTime: true, timeZone }) };
+  let sent = 0;
+  for (const id of applicationIds) {
+    const a = await db.getApplication(id);
+    if (!a || !a.number || a.status !== 'passed') continue;
+    const applicant = await db.getApplicant(a.applicantId);
+    if (!applicant) continue;
+    const done = mailApplicant(ctx, applicant, { th: `ใบสมัคร ${a.number} ได้สิทธิ์จากรายชื่อสำรอง`, en: `Application ${a.number} has a seat from the waiting list` }, {
+      heading: { th: 'ท่านได้รับการเลื่อนจากรายชื่อสำรอง', en: 'You have been moved up from the waiting list' },
+      body: {
+        th: ['มีที่ว่างในหลักสูตรที่ท่านสมัคร กรุณายืนยันสิทธิ์ภายในกำหนด หากไม่ยืนยันภายในกำหนดจะถือว่าสละสิทธิ์'],
+        en: ['A seat in the programme you applied to is now free for you. Please confirm it in time; a seat not confirmed by then is given to the next person.'],
+      },
+      rows: [{ th: 'เลขที่ใบสมัคร', en: 'Application number', value: a.number }, { th: 'ยืนยันสิทธิ์ภายใน', en: 'Confirm by', value: by }],
+      path: `/apply/result/${a.id}`,
+      button: { th: 'ยืนยันสิทธิ์', en: 'Confirm your seat' },
+    });
+    if (done) sent += 1;
+  }
+  return sent;
+}
+
 async function send(ctx, applicant, id, body) {
   const src = body && typeof body === 'object' ? body : {};
   const a = await ownApplication(ctx, applicant, id);
@@ -463,7 +493,7 @@ async function cleanup(ctx, now = Date.now()) {
 
 module.exports = {
   CASE_TYPE, DEFAULTS, MAX_UNUSED, UNUSED_HOURS, DECIDED, WITHDRAWABLE,
-  settingsOf, useCaseOpener, useCaseCloser, mailResults, isOpen, listRounds, getRound, me, create, getOwn, update, upload, send, withdraw, cleanup, pageOf,
+  settingsOf, useCaseOpener, useCaseCloser, mailResults, mailPromoted, isOpen, listRounds, getRound, me, create, getOwn, update, upload, send, withdraw, cleanup, pageOf,
 };
 
 function registerJobs(ctx) {

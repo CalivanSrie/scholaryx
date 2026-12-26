@@ -87,6 +87,18 @@ function register(route, ctx) {
     return x.publish(user, str(params.id, 80), body);
   }, opt);
 
+  route('POST', '/api/admissions/rounds/:id/close', async ({ res, user, params, body }) => {
+    const x = ready(res);
+    take('writes', user, 'too_many_changes');
+    return x.closeNow(user, str(params.id, 80), body);
+  }, opt);
+
+  route('POST', '/api/admissions/rounds/:id/delete', async ({ res, user, params, body }) => {
+    const x = ready(res);
+    take('writes', user, 'too_many_changes');
+    return x.remove(user, str(params.id, 80), body);
+  }, opt);
+
   route('GET', '/api/admissions/options', async ({ res, user, query }) => {
     const x = ready(res);
     take('reads', user);

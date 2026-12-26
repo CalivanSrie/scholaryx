@@ -11,7 +11,7 @@ const idleOut = new WeakSet(); // requests whose session just ended for not bein
 /**
  * idleMinutes: { role: minutes } — sign out after that long without use (admins and staff by default).
  */
-function createAuth({ db, sessions, secureCookies, idleMinutes = {} }) {
+function createAuth({ db, sessions, secureCookies, idleMinutes = {}, fresh = async () => {} }) {
   const secureNow = () => Boolean(typeof secureCookies === 'function' ? secureCookies() : secureCookies);
   function tokenOf(req) {
     return readAuthCookie(req, COOKIE, secureCookies);
@@ -20,7 +20,7 @@ function createAuth({ db, sessions, secureCookies, idleMinutes = {} }) {
   async function currentUser(req) {
     if (userCache.has(req)) return userCache.get(req);
     const token = tokenOf(req);
-    const session = token ? await sessions.get(token) : null;
+    const [session] = await Promise.all(token ? [sessions.get(token), fresh()] : [null, fresh().catch(() => {})]);
     let user = session ? await db.findUserById(session.userId) : null;
     // Read fresh on every request, so a turned-off account or a new role applies at once.
     if (user && user.active === false) {

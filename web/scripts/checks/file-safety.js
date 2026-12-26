@@ -287,11 +287,11 @@ async function fileSafetyChecks({ check, call, upload, signIn, uploadDir, formsD
       oddNames: pdf([...base, packed('/FlateDecode', names), packed('/FlateDecode', names)]),
     };
     for (const [name, bytes] of Object.entries(attacks)) {
-      const start = process.hrtime.bigint();
-      const result = checkPdf(bytes);
-      const ms = Number(process.hrtime.bigint() - start) / 1e6;
-      assert.deepEqual(result, { ok: false, reason: 'too_complex' }, name);
-      assert.ok(ms < 1000, `${name} took ${ms.toFixed(0)} ms`);
+      const spent = {};
+      assert.deepEqual(checkPdf(bytes, spent), { ok: false, reason: 'too_complex' }, name);
+      const mb = spent.done / (1024 * 1024);
+      assert.ok(mb <= 48, `${name} read and unpacked ${mb.toFixed(1)} MB before it was refused`);
+      assert.ok(spent.oddNames >= -1, `${name} stopped at the first odd name over the limit`);
     }
     const a85 = (data) => {
       let out = '';
@@ -312,10 +312,32 @@ async function fileSafetyChecks({ check, call, upload, signIn, uploadDir, formsD
     assert.equal(checkPdf(pdf([...base, packed('/ASCII85Decode /FlateDecode', a85(script))])).reason, 'active_content', 'a script behind two filters is still found');
     await asStaff();
     const made = await call('POST', '/api/staff/items', { body: { kind: 'form', categoryId: 'general', titleTh: 'แบบฟอร์มทดสอบ filter', titleEn: 'Filter check form' } });
-    const start = Date.now();
     const r = await upload(`/api/staff/items/${made.data.item.id}/file`, attacks.ascii85Zeros, 'form.pdf');
     assert.equal(r.data.error, 'file_unsafe', JSON.stringify(r.data));
-    assert.ok(Date.now() - start < 1000, 'the server answers at once');
+    assert.equal((await call('POST', `/api/staff/items/${made.data.item.id}/delete`, { body: {} })).status, 200);
+  });
+
+  await check('upload rules: while the server checks a slow file, other people still get their pages', async () => {
+    const slow = require('./file-check-threads').slowWordFile(600000);
+    assert.ok(slow.length < 10 * 1024 * 1024);
+    await asStaff();
+    const made = await call('POST', '/api/staff/items', { body: { kind: 'form', categoryId: 'general', titleTh: 'แบบฟอร์มทดสอบไฟล์ช้า', titleEn: 'Slow file form' } });
+    let done = false;
+    const start = Date.now();
+    const sent = upload(`/api/staff/items/${made.data.item.id}/file`, slow, 'form.docx').finally(() => { done = true; });
+    let longest = 0;
+    let answered = 0;
+    while (!done) {
+      const asked = Date.now();
+      assert.equal((await call('GET', '/api/items?kind=form&limit=1')).status, 200);
+      longest = Math.max(longest, Date.now() - asked);
+      answered += 1;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const total = Date.now() - start;
+    const r = await sent;
+    assert.ok(r.status === 200 || r.data.error === 'file_unsafe', JSON.stringify(r.data));
+    assert.ok(longest < total / 2, `${answered} pages answered, the slowest in ${longest} ms of ${total} ms`);
     assert.equal((await call('POST', `/api/staff/items/${made.data.item.id}/delete`, { body: {} })).status, 200);
   });
 

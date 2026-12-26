@@ -1,1 +1,9 @@
 .class-lists .rg-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.class-lists .rg-form > :is(.rg-actions, .cl-more) { grid-column: 1 / -1; }
+.cl-more > summary { justify-content: flex-start; font-size: var(--fs-sm); font-weight: 600; color: var(--c-primary-strong); }
+.class-lists .rg-sort { text-align: start; }
+.class-lists .table-scroll > .data-table :is(th, td):first-child { position: static; min-width: 3.5rem; box-shadow: none; }
+@media (max-width: 959.98px) {
+  .class-lists .table-scroll > .data-table :is(th, td):nth-child(2) { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--c-surface); box-shadow: inset -1px 0 0 var(--c-line); }
+  .class-lists .table-scroll > .data-table th:nth-child(2) { background: var(--c-surface-2); }
+}

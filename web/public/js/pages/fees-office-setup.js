@@ -5,8 +5,8 @@ import * as money from '../core/money.js';
 import { withProof } from '../components/proof-dialog.js';
 import { addImportButton } from '../components/import-panel.js';
 import { field, table } from './office-tabs.js';
-import { feeError, amount, day, when, termTitle, statusBadge, busyButton, pager, enc } from './fees-invoice.js';
-import { formRunner, warnBox, submitRow, opener } from './fees-office-payments.js';
+import { feeError, formRunner, amount, day, when, termTitle, statusBadge, busyButton, pager, enc } from './fees-invoice.js';
+import { warnBox, submitRow, opener } from './fees-office-payments.js';
 
 const PAGE = 50;
 const KINDS = ['tuition', 'registration', 'graduation', 'document', 'other'];
@@ -42,12 +42,12 @@ function itemForm(opts, cur, done) {
     h('div', { class: 'fee-fields' }, field(t('fees.code'), code), field(t('fees.nameEn'), en), field(t('fees.nameTh'), th)),
     h('div', { class: 'fee-fields' }, field(t('fees.kindLabel'), kind), field(t('fees.defaultAmount'), price), field(t('fees.unit'), unit), check(t('fees.active'), active)),
     error, submitRow(t('fees.save')));
-  const run = formRunner(form, error);
+  const run = formRunner(form, error, { code, 'name.en': en, 'name.th': th, kind, defaultSatang: price, unitId: unit });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     run(async () => {
       const satang = money.parse(price.value);
-      if (satang === null) throw Object.assign(new Error('amount'), { code: 'bad_amount' });
+      if (satang === null) throw Object.assign(new Error('amount'), { code: 'bad_amount', at: 'defaultSatang' });
       const body = { code: code.value.trim(), name: { en: en.value.trim(), th: th.value.trim() }, kind: kind.value, defaultSatang: satang, unitId: unit.value, active: active.checked };
       if (cur) await api(`/fees/office/items/${enc(cur.id)}`, { method: 'PUT', body: { ...body, version: cur.version } });
       else await api('/fees/office/items', { method: 'POST', body: { ...body, idemKey } });
@@ -91,14 +91,14 @@ function ruleForm(opts, items, cur, done) {
     h('div', { class: 'fee-fields' }, field(t('fees.perLabel'), per), field(t('fees.amount'), price), field(t('fees.admitYears'), years), field(t('fees.due'), due)),
     h('fieldset', { class: 'fee-fieldset' }, h('legend', {}, t('fees.studyTypes')), h('div', { class: 'fee-actions' }, ...types.map((x, i) => check(t(`fees.study.${STUDY[i]}`), x)))),
     check(t('fees.active'), active), h('p', { class: 'fee-hint' }, t('fees.ruleHint')), error, submitRow(t('fees.save')));
-  const run = formRunner(form, error);
+  const run = formRunner(form, error, { termId: term, itemId: item, unitId: unit, per, amountSatang: price, studyTypes: form.querySelector('fieldset'), admitYears: years, dueOn: due });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     run(async () => {
       const satang = money.parse(price.value);
-      if (satang === null || satang <= 0) throw Object.assign(new Error('amount'), { code: 'bad_amount' });
+      if (satang === null || satang <= 0) throw Object.assign(new Error('amount'), { code: 'bad_amount', at: 'amountSatang' });
       const admitYears = years.value.split(/[\s,]+/).filter(Boolean).map((y) => (/^\d{4}$/.test(y) ? Number(y) : NaN));
-      if (admitYears.some((y) => Number.isNaN(y))) throw Object.assign(new Error('years'), { code: 'bad_years' });
+      if (admitYears.some((y) => Number.isNaN(y))) throw Object.assign(new Error('years'), { code: 'bad_years', at: 'admitYears' });
       const body = { termId: term.value, itemId: item.value, unitId: unit.value, per: per.value, amountSatang: satang, studyTypes: per.value === 'credit' ? types.filter((x) => x.checked).map((x) => x.value) : [],
         admitYears, dueOn: due.value || null, active: active.checked };
       if (cur) await api(`/fees/office/rules/${enc(cur.id)}`, { method: 'PUT', body: { ...body, version: cur.version } });
@@ -151,7 +151,7 @@ async function runsBlock(box, opts, say) {
   const error = warnBox();
   const form = h('form', { class: 'fee-form', novalidate: true }, h('div', { class: 'fee-fields' }, field(t('fees.term'), term), field(t('fees.unit'), unit)),
     h('p', { class: 'fee-hint' }, t('fees.runHint')), error, submitRow(t('fees.startRun')));
-  const run = formRunner(form, error);
+  const run = formRunner(form, error, { termId: term, unitId: unit });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     run(async () => {
@@ -212,12 +212,16 @@ export async function settingsView(box, opts, { say }) {
     group(t('fees.setting.installments'), check(t('fees.setting.installmentsOn'), f.instOn),
       h('div', { class: 'fee-fields' }, field(t('fees.setting.maxParts'), f.maxParts), field(t('fees.setting.minPart'), f.minPart), field(t('fees.setting.lastDueDays'), f.lastDue))),
     error, submitRow(t('fees.save')));
-  const run = formRunner(form, error);
+  const run = formRunner(form, error, {
+    currency: f.currency, 'institution.taxId': f.taxId, 'institution.address': f.address, invoiceNumber: f.invoiceNumber, receiptNumber: f.receiptNumber, receiptLang: f.receiptLang, dueDays: f.dueDays,
+    'hold.registration': f.hold, 'hold.graceDays': f.graceDays, channels: f.channels[0].closest('fieldset'), slips: f.slips, 'promptPay.enabled': f.ppOn, 'promptPay.kind': f.ppKind, 'promptPay.id': f.ppId, 'promptPay.name': f.ppName,
+    'installments.enabled': f.instOn, 'installments.maxParts': f.maxParts, 'installments.minPartSatang': f.minPart, 'installments.lastDueDays': f.lastDue, graduationItemId: f.gradItem,
+  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     run(async () => {
       const minPart = money.parse(f.minPart.value);
-      if (minPart === null) throw Object.assign(new Error('amount'), { code: 'bad_amount' });
+      if (minPart === null) throw Object.assign(new Error('amount'), { code: 'bad_amount', at: 'installments.minPartSatang' });
       const body = {
         currency: f.currency.value, institution: { taxId: f.taxId.value.trim(), address: f.address.value.trim() }, invoiceNumber: f.invoiceNumber.value.trim(), receiptNumber: f.receiptNumber.value.trim(),
         receiptLang: f.receiptLang.value, dueDays: Number(f.dueDays.value), hold: { registration: f.hold.checked, graceDays: Number(f.graceDays.value) },

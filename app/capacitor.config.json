@@ -10,12 +10,20 @@
     "allowNavigation": [
       "login.microsoftonline.com"
     ],
-    "errorPath": "offline.html"
+    "errorPath": "offline-page.html"
   },
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "includePlugins": [
+      "@capacitor/app-launcher"
+    ]
   },
   "ios": {
     "contentInset": "never"
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    }
   }
 }

@@ -114,23 +114,27 @@ module.exports = function bookingsPostgres({ rows, one, inTransaction, ConflictE
       }
     },
 
-    async createBooking(b, slotKeys, { maxActive = 0, now = new Date().toISOString() } = {}) {
+    async createBooking(b, slotKeys, { maxActive = 0, now = new Date().toISOString(), resourceVersion = null } = {}) {
       const keys = [...new Set(slotKeys)].sort();
       if (!keys.length) throw new ConflictError('slot_taken');
       let made = null;
       await inTransaction(async (q) => {
         await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`bk|${b.userId}`]);
+        if (resourceVersion !== null) {
+          const [r] = await q('SELECT version, active FROM scx_booking_resources WHERE id = $1 FOR SHARE', [String(b.resourceId)]);
+          if (!r || !r.active || Number(r.version) !== Number(resourceVersion)) throw new ConflictError('resource');
+        }
         if (maxActive > 0) {
           const [{ n }] = await q(`SELECT count(*)::int AS n FROM scx_bookings WHERE user_id = $1
             AND (status = 'checked_out' OR (status IN ('pending', 'approved') AND ends_at > $2::timestamptz))`, [String(b.userId), now]);
           if (Number(n) >= maxActive) throw new ConflictError('too_many');
         }
         [made] = await q(`INSERT INTO scx_bookings (id, resource_id, unit_id, user_id, kind, on_date, start_time, end_time, from_date, to_date, starts_at, ends_at, purpose, attendees,
-          status, case_id, note, cancelled_by, version, created_at)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, $12::timestamptz, $13, $14, $15, $16, $17, NULL, 1, $18::timestamptz) RETURNING *`, [
+          status, case_id, note, cancelled_by, version, created_at, decided_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, $12::timestamptz, $13, $14, $15, $16, $17, NULL, 1, $18::timestamptz, $19::timestamptz) RETURNING *`, [
           b.id || `bk_${crypto.randomUUID()}`, String(b.resourceId), String(b.unitId), String(b.userId), b.kind, b.date || null, b.start || null, b.end || null, b.fromDate || null, b.toDate || null,
           b.startsAt, b.endsAt, b.purpose || '', b.attendees === null || b.attendees === undefined ? null : Number(b.attendees), b.status || 'pending', b.caseId || null, b.note || '',
-          b.createdAt || now]);
+          b.createdAt || now, b.decidedAt || null]);
         const inserted = await q(`INSERT INTO scx_booking_slots (resource_id, slot, booking_id) SELECT $1, k, $3 FROM unnest($2::text[]) AS k ORDER BY k
           ON CONFLICT DO NOTHING RETURNING slot`, [String(b.resourceId), keys, made.id]);
         if (inserted.length < keys.length) throw new ConflictError('slot_taken');

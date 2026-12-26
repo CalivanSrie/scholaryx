@@ -4,6 +4,7 @@ import { t, formatDate, langLabel } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
 import { withProof } from '../components/proof-dialog.js';
 import { noticeBody, noticeTitle } from './privacy-notice-part.js';
+import { cardTable } from '../components/table-cards.js';
 
 const AUDIENCES = ['everyone', 'students', 'staff'];
 const DOCS = { privacy: 'privacy.office.doc.privacy', terms: 'privacy.office.doc.terms', cookies: 'privacy.office.doc.cookies' };
@@ -114,7 +115,7 @@ function editor(box, n, back) {
     current = out.notice;
     return current;
   };
-  const saveBtn = h('button', { type: 'submit', class: 'btn btn--primary' }, t('privacy.office.saveDraft'));
+  const saveBtn = h('button', { type: 'submit', class: 'btn btn--outline' }, t('privacy.office.saveDraft'));
   const publishBtn = h('button', { type: 'button', class: 'btn btn--primary' }, t('privacy.office.publish'));
   const form = h('form', { class: 'po-panel' },
     h('h2', { class: 'po-title' }, current ? t('privacy.office.editNotice') : t('privacy.office.newNotice')),
@@ -159,25 +160,24 @@ export async function render(box) {
     add.addEventListener('click', () => editor(box, null, () => list().catch((err) => fail(message, err))));
     const message = h('p', { class: 'po-warn', role: 'alert', hidden: true });
     const rows = data.items.map((n) => {
-      const open = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, n.status === 'draft' ? t('privacy.office.edit') : t('privacy.office.view'));
+      const label = [t(DOCS[n.kind] || DOCS.privacy), n.number ? `#${n.number}` : ''].filter(Boolean).join(' ');
+      const open = h('button', { type: 'button', class: 'po-link', 'aria-label': `${t(n.status === 'draft' ? 'privacy.office.edit' : 'privacy.office.view')} ${label}` }, label);
       open.addEventListener('click', () => editor(box, n, () => list().catch((err) => fail(message, err))));
       return h('tr', {},
-        h('td', {}, n.number ? `#${n.number}` : '-'),
-        h('td', {}, t(DOCS[n.kind] || DOCS.privacy)),
+        h('td', {}, open),
         h('td', {}, t(`privacy.audience.${n.audience}`)),
         h('td', {}, noticeTitle(n) || '-'),
         h('td', {}, t(`privacy.office.noticeStatus.${n.status}`)),
         h('td', {}, n.acked === null ? '-' : String(n.acked)),
-        h('td', {}, h('time', { datetime: n.updatedAt }, formatDate(n.updatedAt, { withTime: true }))),
-        h('td', {}, open));
+        h('td', {}, h('time', { datetime: n.updatedAt }, formatDate(n.updatedAt, { withTime: true }))));
     });
     box.replaceChildren(
       h('p', { class: 'po-hint' }, t('privacy.office.noticesNote')),
       h('div', { class: 'po-actions' }, add),
       message,
-      data.items.length ? h('div', { class: 'table-scroll po-scroll', tabindex: '0' }, h('table', { class: 'data-table po-table' },
-        h('thead', {}, h('tr', {}, ...['number', 'kind', 'audience', 'title', 'status', 'acked', 'updated', ''].map((c) => h('th', { scope: 'col' }, c ? t(`privacy.office.notCol.${c}`) : '')))),
-        h('tbody', {}, ...rows))) : h('p', { class: 'empty' }, t('privacy.office.noNotices')));
+      data.items.length ? h('div', { class: 'table-scroll po-scroll', tabindex: '0' }, cardTable(h('table', { class: 'data-table po-table' },
+        h('thead', {}, h('tr', {}, ...['kind', 'audience', 'title', 'status', 'acked', 'updated'].map((c) => h('th', { scope: 'col' }, t(`privacy.office.notCol.${c}`))))),
+        h('tbody', {}, ...rows)))) : h('p', { class: 'empty' }, t('privacy.office.noNotices')));
   };
   await list();
 }

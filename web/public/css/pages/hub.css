@@ -2,7 +2,7 @@
 .hub__cats { min-width: 0; }
 .hub__main { display: grid; gap: 1.75rem; min-width: 0; }
 
-@media (min-width: 960px) {
+@media (min-width: 60em) {
   .hub { grid-template-columns: 15.5rem minmax(0, 1fr); align-items: start; }
   .hub__cats {
     position: sticky;

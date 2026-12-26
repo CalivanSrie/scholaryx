@@ -156,6 +156,7 @@ END;
 $$;
 
 ALTER TABLE adm_rounds ADD COLUMN IF NOT EXISTS privacy_notice JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE adm_rounds ADD COLUMN IF NOT EXISTS academic_year INTEGER;
 CREATE INDEX IF NOT EXISTS adm_rounds_status_closes_idx ON adm_rounds (status, closes_at);
 CREATE INDEX IF NOT EXISTS adm_applications_round_numbered_idx ON adm_applications (round_id) WHERE number IS NOT NULL;
 CREATE TABLE IF NOT EXISTS adm_sessions (

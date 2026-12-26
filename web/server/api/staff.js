@@ -13,13 +13,24 @@ const { withFiles, messageEntry, messageText, threadRoom, changeRequest, assigne
 const { cleanFields } = require('../lib/form-fields');
 const { sendCsv } = require('../lib/csv');
 const { attachFile, STAFF_CAN_ATTACH } = require('./files');
-const { formsDirFor, inspect, cleanName } = require('../lib/uploads');
+const { formsDirFor, cleanName } = require('../lib/uploads');
+const { checkUpload } = require('../lib/file-checks/pool');
 const { createProof } = require('../lib/proof');
 const approvals = require('../lib/approvals');
 const { rejectUnknown, LANG } = require('../lib/admin-guard');
-const { nameMissing, codes: langCodes, textMissing, pick, defaultLang } = require('../lib/languages');
+const { nameMissing, codes: langCodes, textMissing, pick, defaultLang, negotiate } = require('../lib/languages');
 const { asText, cut } = require('../lib/text');
 const { facultyNames } = require('../lib/org');
+const AR = require('../lib/academics/rules');
+const BR = require('../lib/bookings/rules');
+const { createDictionaries } = require('../lib/landing-page');
+
+const dictionaries = createDictionaries(path.join(__dirname, '..', '..', 'public'));
+const REQUEST_COLUMNS = ['reference', 'document', 'studentId', 'studentName', 'faculty', 'status', 'createdAt', 'updatedAt', 'handledBy', 'note'];
+const localTime = (value, zone) => {
+  const at = Date.parse(value || '');
+  return Number.isFinite(at) ? new Date(at + BR.offsetAt(at, zone)).toISOString().slice(0, 16).replace('T', ' ') : '';
+};
 
 const NEEDS_NOTE = new Set(['attention', 'rejected']);
 const STATUSES = new Set(['submitted', 'processing', 'approved', 'attention', 'cancelled', 'rejected']);
@@ -63,7 +74,7 @@ function register(route, ctx) {
   /** Marks the staff member's own requests, which they may see but not handle. */
   const forStaff = async (user, list) => {
     const tree = access.tree();
-    return (await withFiles(db, list)).map((r, i) => ({ ...r, ...(r.student ? { student: { ...r.student, facultyName: facultyNames(r.student, tree) } } : {}), own: list[i].userId === user.id }));
+    return (await withFiles(db, list, { staff: true })).map((r, i) => ({ ...r, ...(r.student ? { student: { ...r.student, facultyName: facultyNames(r.student, tree) } } : {}), own: list[i].userId === user.id }));
   };
 
   // ---------- Requests (only the faculties this staff account covers) ----------
@@ -108,16 +119,21 @@ function register(route, ctx) {
   }, { feature: 'requests' });
 
   // The list as a spreadsheet (Excel / Google Sheets), with the filters on screen.
-  route('GET', '/api/staff/requests.csv', async ({ user, query, res }) => {
+  route('GET', '/api/staff/requests.csv', async ({ req, user, query, res }) => {
     access.require(user, 'staff.requests');
     const list = (await db.listAllRequests({ ...listFilter(user, query), limit: EXPORT_MAX })).filter((r) => access.inScope(user, r.student));
+    const lang = negotiate(req, settings, user);
+    const words = dictionaries(lang);
+    const zone = AR.settingsOf(settings).timezone;
+    const tree = access.tree();
     const rows = list.map((r) => [
-      r.reference, shown(r.item && r.item.title), r.student && r.student.studentId, r.student && r.student.name, r.student && r.student.faculty,
-      r.status, r.createdAt, r.updatedAt, (assigneeOf(r.history) || {}).name || '', r.note || '',
+      r.reference, pick(r.item && r.item.title, lang, settings), r.student && r.student.studentId, r.student && r.student.name,
+      r.student && pick(facultyNames(r.student, tree), lang, settings),
+      words[`status.step.${r.status}`] || r.status, localTime(r.createdAt, zone), localTime(r.updatedAt, zone), (assigneeOf(r.history) || {}).name || '', r.note || '',
     ]);
     log(user, { action: 'requests_exported', name: String(rows.length) });
-    sendCsv(res, `requests-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['reference', 'document', 'student_id', 'student_name', 'faculty', 'status', 'created_at', 'updated_at', 'handled_by', 'note'], rows);
+    const header = REQUEST_COLUMNS.map((key) => (words[`staff.csv.${key}`] || key).replace('{zone}', zone));
+    sendCsv(res, `requests-${BR.dayOf(Date.now(), zone)}.csv`, header, rows);
   }, { feature: 'requests' });
 
   // "I'll handle this one" (or let it go): the latest entry says who handles it.
@@ -302,7 +318,7 @@ function register(route, ctx) {
     if (!item) throw new HttpError(404, 'not_found');
     if (item.kind !== 'form') throw new HttpError(409, 'only_forms_have_files');
     // Blank forms live with the sample forms as tpl-<random>.<ext>, after the same checks as any upload.
-    const type = inspect(body, purpose);
+    const type = await checkUpload(body, purpose);
     const shownName = cleanName(req.headers['x-file-name'], type.ext);
     const fileName = `tpl-${crypto.randomBytes(12).toString('hex')}.${type.ext}`;
     await fsp.mkdir(templatesDir, { recursive: true });

@@ -219,7 +219,19 @@ module.exports = function review(svc) {
     return { pending: syncQueue.size };
   };
 
-  const withdrawOf = async (callIds, passes) => {
+  const closeCaseOf = async (e, c, studentId, by) => {
+    if (by) {
+      try {
+        await e.cancel(c.id, by, { authorised: true });
+        return;
+      } catch (err) {
+        if (err.code !== 'not_found') throw err;
+      }
+    }
+    await e.cancel(c.id, studentId, { authorised: true, inactiveSubject: true });
+  };
+
+  const withdrawOf = async (callIds, passes, by = null) => {
     const e = svc.flow();
     let n = 0;
     for (let pass = 0; pass < passes; pass += 1) {
@@ -228,9 +240,9 @@ module.exports = function review(svc) {
       for (const a of list) {
         const c = a.caseId && e && typeof db.getCase === 'function' ? await db.getCase(a.caseId) : null;
         try {
-          if (c && ['pending', 'returned'].includes(c.status)) await e.cancel(c.id, a.studentId, { authorised: true, inactiveSubject: true });
+          if (c && ['pending', 'returned'].includes(c.status)) await closeCaseOf(e, c, a.studentId, by);
           const now = await db.getScholarshipApplication(a.id);
-          if (now && ['draft', 'submitted', 'returned'].includes(now.status)) await db.saveScholarshipApplication({ ...now, status: 'withdrawn', decidedAt: svc.nowIso() }, { expectedVersion: now.version });
+          if (now && ['draft', 'submitted', 'returned'].includes(now.status)) await db.saveScholarshipApplication({ ...now, reviews: undefined, status: 'withdrawn', decidedAt: svc.nowIso() }, { expectedVersion: now.version });
           moved += 1;
         } catch (err) {
           if (!svc.conflict(err)) svc.log.warn(`[scholarships] could not close the application ${a.id}: ${err.code || err.message}`);
@@ -249,11 +261,45 @@ module.exports = function review(svc) {
       svc.forgetCalls();
       return saved;
     } catch (err) {
-      if (svc.conflict(err)) throw svc.fail(409, 'call_changed');
+      if (svc.conflict(err)) throw svc.fail(409, err.field === 'has_awards' ? 'has_awards' : 'call_changed');
       throw err;
     }
   };
   svc.setCallStatus = setStatus;
+
+  const mayEnd = async (cur, action) => {
+    if (action === 'announce') {
+      if (!['open', 'closed'].includes(cur.status)) throw svc.fail(409, 'call_changed');
+      if (await db.countScholarshipApplications({ callId: cur.id, status: ['submitted', 'returned'] })) throw svc.fail(409, 'still_pending');
+      return;
+    }
+    if (['announced', 'cancelled'].includes(cur.status)) throw svc.fail(409, 'call_changed');
+    if (await db.countScholarshipAwards({ callId: cur.id, status: 'active' })) throw svc.fail(409, 'has_awards');
+  };
+
+  const endCounts = async (user, cur, action) => {
+    const mine = { callId: cur.id, excludeStudentId: user.id };
+    const [applications, awards] = await Promise.all([
+      db.countScholarshipApplications({ ...mine, status: action === 'announce' ? ['awarded', 'not_awarded'] : ['draft', 'submitted', 'returned'] }),
+      db.countScholarshipAwards({ ...mine, status: 'active' }),
+    ]);
+    return { applications, awards };
+  };
+
+  svc.confirmedAction = async (user, id, action, body) => {
+    if (!['announce', 'cancel'].includes(action)) return svc.callAction(user, id, action, body);
+    const { confirm, ...given } = svc.bodyOf(body, ['version', 'confirm']);
+    if (confirm !== undefined && !(R.isPlain(confirm) && Number.isInteger(confirm.applications) && Number.isInteger(confirm.awards))) throw svc.invalid({ confirm: 'invalid' });
+    const cur = await svc.callOf(id);
+    mustManage(user, cur);
+    if (svc.versionOf(given) !== cur.version) throw svc.fail(409, 'call_changed');
+    await mayEnd(cur, action);
+    const counts = await endCounts(user, cur, action);
+    if (!confirm || confirm.applications !== counts.applications || confirm.awards !== counts.awards) {
+      throw svc.fail(409, 'confirm_needed', { ...counts, openUntil: cur.status === 'open' && cur.closesOn >= svc.today() ? cur.closesOn : null });
+    }
+    return svc.callAction(user, id, action, given);
+  };
 
   svc.callAction = async (user, id, action, body) => {
     const given = svc.bodyOf(body, ['version']);
@@ -269,15 +315,19 @@ module.exports = function review(svc) {
       return { call: svc.officeCall(await setStatus(user, cur, 'open')) };
     }
     if (action === 'announce') {
-      if (!['open', 'closed'].includes(cur.status)) throw svc.fail(409, 'call_changed');
-      if (await db.countScholarshipApplications({ callId: cur.id, status: ['submitted', 'returned'] })) throw svc.fail(409, 'still_pending');
-      return { call: svc.officeCall(await setStatus(user, cur, 'announced', { announcedOn: svc.today(), announcedAt: svc.nowIso(), closedAt: cur.closedAt || svc.nowIso() })) };
+      await mayEnd(cur, action);
+      const saved = await setStatus(user, cur, 'announced', { announcedOn: svc.today(), announcedAt: svc.nowIso(), closedAt: cur.closedAt || svc.nowIso() });
+      try {
+        await svc.payAnnounced({ callId: saved.id });
+      } catch (err) {
+        svc.log.warn(`[scholarships] the awards of ${saved.code} are deducted by the hourly job: ${err.code || err.message}`);
+      }
+      return { call: svc.officeCall(saved) };
     }
     if (action === 'cancel') {
-      if (['announced', 'cancelled'].includes(cur.status)) throw svc.fail(409, 'call_changed');
-      if (await db.countScholarshipAwards({ callId: cur.id, status: 'active' })) throw svc.fail(409, 'has_awards');
-      const saved = await setStatus(user, cur, 'cancelled');
-      await withdrawOf([saved.id], 1);
+      await mayEnd(cur, action);
+      const saved = await setStatus(user, cur, 'cancelled', { closedAt: svc.nowIso() });
+      await withdrawOf([saved.id], 1, user.id);
       return { call: svc.officeCall(saved) };
     }
     throw svc.fail(404, 'not_found');
@@ -310,7 +360,7 @@ module.exports = function review(svc) {
         const u = users.get(a.studentId);
         const mine = a.reviews.find((r) => r.by === user.id);
         return {
-          id: a.id, student: { userId: a.studentId, studentId: u ? u.studentId || '' : '', name: u ? u.name || '' : '', unit: svc.unitName(a.unitId) }, status: a.status,
+          id: a.id, student: { userId: a.studentId, studentId: u ? u.studentId || '' : '', name: u ? u.name || '' : '', unit: svc.unitName(a.unitId) }, status: svc.endedByCall(a, call) ? 'cancelled' : a.status,
           submittedAt: a.submittedAt, caseId: a.caseId, reviews: a.reviews.length, ...(view.full ? { meanScore: meanOf(a.reviews) } : {}), ...(view.member ? { myScore: mine ? mine.score : null } : {}),
         };
       }),
@@ -343,7 +393,7 @@ module.exports = function review(svc) {
     const docName = new Map(call.documents.map((d) => [d.key, d.name]));
     return {
       application: {
-        id: a.id, callId: a.callId, status: a.status, submittedAt: a.submittedAt, decidedAt: a.decidedAt, caseId: a.caseId, version: a.version, shareGpax: a.shareGpax,
+        id: a.id, callId: a.callId, status: svc.endedByCall(a, call) ? 'cancelled' : a.status, submittedAt: a.submittedAt, decidedAt: a.decidedAt, caseId: a.caseId, version: a.version, shareGpax: a.shareGpax,
         statement: svc.unsealed(a.sealed, 'statement'), documents: a.documents.map((d) => ({ key: d.key, fileId: d.fileId, name: docName.get(d.key) || null })),
         student: student ? { userId: student.id, studentId: student.studentId || '', name: student.name || '', unit: svc.unitName(a.unitId) } : null,
       },
@@ -418,9 +468,16 @@ module.exports = function review(svc) {
     const [list, total] = await Promise.all([db.listScholarshipCalls({ ...scope, limit, offset }), db.countScholarshipCalls(scope)]);
     const calls = new Map(list.map((c) => [c.id, c]));
     const rows = list.length ? await db.scholarshipCounts({ ...scope, callIds: list.map((c) => c.id), excludeStudentId: user.id }) : [];
-    return {
-      rows: rows.map((r) => ({ ...r, code: (calls.get(r.callId) || {}).code || '', currency: (calls.get(r.callId) || {}).currency || svc.currency() })), total, limit, offset,
-    };
+    const per = new Map();
+    for (const r of rows) {
+      if (r.status === 'draft') continue;
+      const call = calls.get(r.callId) || {};
+      const row = per.get(r.callId) || { callId: r.callId, code: call.code || '', name: call.name || null, currency: call.currency || svc.currency(), count: 0, statuses: {}, awards: r.awards, awardedSatang: r.awardedSatang };
+      row.count += r.count;
+      row.statuses[r.status] = r.count;
+      per.set(r.callId, row);
+    }
+    return { rows: list.filter((c) => per.has(c.id)).map((c) => per.get(c.id)), total, limit, offset };
   };
 
   svc.closeDue = async () => {
@@ -448,8 +505,9 @@ module.exports = function review(svc) {
     }
     if (closed) svc.forgetCalls();
     const { settled } = await svc.settleCredits();
+    const { paid } = await svc.payAnnounced();
     await svc.syncCommittees();
-    return { closed, cancelled, settled };
+    return { closed, cancelled, settled, paid };
   };
 
   svc.cleanup = async () => {
@@ -459,9 +517,8 @@ module.exports = function review(svc) {
     for (const owner of await svc.files.owners()) {
       const old = (await svc.files.list(owner)).filter((f) => Date.parse(f.at) < cutoff);
       if (!old.length) continue;
-      const own = await db.listScholarshipApplications({ studentId: owner, limit: 500 });
-      const keep = new Set(own.flatMap((a) => a.documents.map((d) => d.fileId)));
-      for (const f of old) if (!keep.has(f.id) && await svc.files.remove(owner, f.id)) removed += 1;
+      const keep = await svc.usedFiles(owner);
+      for (const f of old) if (!keep.has(f.id) && await svc.files.remove(owner, f.id, () => svc.usedFiles(owner))) removed += 1;
     }
     return { removed };
   };

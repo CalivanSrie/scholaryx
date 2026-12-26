@@ -87,6 +87,13 @@ function register(route, ctx) {
     return r.withdraw(user, params.id);
   }, opt);
 
+  route('POST', '/api/registration/requests/:id/revise', async ({ res, user, params }) => {
+    const r = reg();
+    take('writes', user, 'too_many_changes');
+    noStore(res);
+    return r.revise(user, params.id);
+  }, opt);
+
   route('POST', '/api/registration/requests/:id/confirm', async ({ res, user, params }) => {
     const r = reg();
     take('writes', user, 'too_many_changes');

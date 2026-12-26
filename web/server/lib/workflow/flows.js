@@ -52,7 +52,8 @@ function cleanSteps(list, { roleExists = () => true, settings = null } = {}) {
     const approvers = s.approvers.map((a, j) => cleanApprover(a, `${at}.approvers.${j}`, { roleExists }));
     const mode = s.mode === undefined ? 'any' : s.mode;
     if (!MODES.includes(mode)) throw invalid(`${at}.mode`);
-    const sla = s.slaHours === undefined || s.slaHours === null ? 0 : Number(s.slaHours);
+    const given = s.slaHours === undefined || s.slaHours === null ? 0 : s.slaHours;
+    const sla = typeof given === 'number' ? given : Number.NaN;
     if (!Number.isInteger(sla) || sla < 0 || sla > MAX_SLA_HOURS) throw invalid(`${at}.slaHours`);
     const escalateTo = s.escalateTo ? cleanApprover(s.escalateTo, `${at}.escalateTo`, { roleExists }) : null;
     const onlyIf = s.onlyIf === undefined || s.onlyIf === null || s.onlyIf === '' ? '' : s.onlyIf;

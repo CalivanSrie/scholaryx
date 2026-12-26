@@ -20,6 +20,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { keepOwnerOnly, makePrivateDir } = require('./owner-only');
+const { withFileLock, renameOver } = require('./file-lock');
 const crypto = require('node:crypto');
 
 // What the back office may set and remove (Admin → Secrets, and the university sign-in's client secret).
@@ -34,13 +35,18 @@ const LOADABLE_SECRETS = new Set([
   'SCX_FILES_KEY', 'SCX_2FA_KEY', 'SCX_SIGNING_KEY', 'SCX_FORM_KEY', 'SCX_AUDIT_KEY', 'SCX_RECORDS_KEY',
   'SCX_DB_URL', 'SCX_DB_TEST_URL', 'SCX_DB_VIEWER_URL', 'SCX_RESTORE_TEST_DB_URL', 'SCX_BACKUP_KEY',
   'SCX_ADMISSIONS_KEY', 'SCX_ADMISSIONS_DB_URL', 'SCX_ADMISSIONS_DB_TEST_URL',
-  'SCX_FILES_KEY_PREVIOUS', 'SCX_2FA_KEY_PREVIOUS', 'SCX_RECORDS_KEY_PREVIOUS',
+  'SCX_FILES_KEY_PREVIOUS', 'SCX_2FA_KEY_PREVIOUS', 'SCX_RECORDS_KEY_PREVIOUS', 'SCX_ADMISSIONS_KEY_PREVIOUS',
+  'SCX_SIGNING_KEY_PREVIOUS', 'SCX_AUDIT_KEY_PREVIOUS',
 ]);
-const ROTATING_SECRETS = new Set(['SCX_FILES_KEY', 'SCX_2FA_KEY', 'SCX_RECORDS_KEY', 'SCX_FILES_KEY_PREVIOUS', 'SCX_2FA_KEY_PREVIOUS', 'SCX_RECORDS_KEY_PREVIOUS']);
+const ROTATING_SECRETS = new Set([
+  'SCX_FILES_KEY', 'SCX_2FA_KEY', 'SCX_RECORDS_KEY', 'SCX_ADMISSIONS_KEY', 'SCX_FORM_KEY', 'SCX_SIGNING_KEY', 'SCX_AUDIT_KEY',
+  'SCX_FILES_KEY_PREVIOUS', 'SCX_2FA_KEY_PREVIOUS', 'SCX_RECORDS_KEY_PREVIOUS', 'SCX_ADMISSIONS_KEY_PREVIOUS', 'SCX_SIGNING_KEY_PREVIOUS', 'SCX_AUDIT_KEY_PREVIOUS',
+]);
 // Names an older version kept in secrets.env and nothing reads any more: left in the file, without a warning.
 const RETIRED_SECRETS = new Set(['SCX_CYBERMAIL_API_KEY']);
 // Keys made on first start that lock data: uploads and two-step secrets (server/lib/vault.js), signatures (signing.js).
-const LOCKED_SECRETS = new Set(['SCX_FILES_KEY', 'SCX_2FA_KEY', 'SCX_SIGNING_KEY', 'SCX_AUDIT_KEY', 'SCX_RECORDS_KEY', 'SCX_ADMISSIONS_KEY', 'SCX_FILES_KEY_PREVIOUS', 'SCX_2FA_KEY_PREVIOUS', 'SCX_RECORDS_KEY_PREVIOUS']);
+const LOCKED_SECRETS = new Set(['SCX_FILES_KEY', 'SCX_2FA_KEY', 'SCX_SIGNING_KEY', 'SCX_AUDIT_KEY', 'SCX_RECORDS_KEY', 'SCX_ADMISSIONS_KEY', 'SCX_FILES_KEY_PREVIOUS', 'SCX_2FA_KEY_PREVIOUS', 'SCX_RECORDS_KEY_PREVIOUS', 'SCX_ADMISSIONS_KEY_PREVIOUS', 'SCX_SIGNING_KEY_PREVIOUS', 'SCX_AUDIT_KEY_PREVIOUS']);
+const AUDIT_STARTS = new Set(['audit_rotated', 'audit_key_changed']);
 const AUDIT_KEY = 'SCX_AUDIT_KEY';
 const AUDIT_MAX_BYTES = 20 * 1024 * 1024;
 const AUDIT_KEEP_FILES = 25;
@@ -199,7 +205,7 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
   const secretOf = secretsOptions && typeof secretsOptions.get === 'function' ? (name) => secretsOptions.get(name) || '' : (name) => process.env[name] || '';
   const fileSecrets = sharedSecrets(envState.fileValues);
   // Lines that are not loaded stay in the file as they were when it is written again.
-  const fileOther = Object.fromEntries(Object.entries(envState.fileValues).filter(([k]) => !isSecretName(k)));
+  let fileOther = Object.fromEntries(Object.entries(envState.fileValues).filter(([k]) => !isSecretName(k)));
   const writeSecrets = () => {
     if (readOnlySecrets) throw new SettingsError('secrets_read_only');
     writePrivate(secretsFile, serializeEnv({ ...fileOther, ...fileSecrets }));
@@ -225,11 +231,14 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
   function auditKey() {
     if (keyNow() || readOnlySecrets) return keyNow();
     try {
-      const value = crypto.randomBytes(32).toString('base64url');
-      fileSecrets[AUDIT_KEY] = value;
-      writeSecrets();
-      process.env[AUDIT_KEY] = value;
-      console.log(`[settings] created ${AUDIT_KEY} in the private secrets — back up the private folder`);
+      changeSecrets(() => {
+        if (keyNow()) return;
+        const value = crypto.randomBytes(32).toString('base64url');
+        fileSecrets[AUDIT_KEY] = value;
+        writeSecrets();
+        process.env[AUDIT_KEY] = value;
+        console.log(`[settings] created ${AUDIT_KEY} in the private secrets — back up the private folder`);
+      });
     } catch (err) {
       delete fileSecrets[AUDIT_KEY];
       console.warn(`[settings] could not create ${AUDIT_KEY} (${err.code || err.message}); the change history is written without a seal`);
@@ -277,7 +286,7 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
     } else if (st.signed) {
       return broken('unsealed');
     }
-    const rotatedStart = st.lines === 1 && e.action === 'audit_rotated' && e.mac !== undefined;
+    const rotatedStart = st.lines === 1 && AUDIT_STARTS.has(e.action) && e.mac !== undefined;
     if ((e.prev !== st.prev && !rotatedStart) || auditHash(e) !== e.hash) return broken('chain');
     st.prev = e.hash;
     st.chained += 1;
@@ -434,9 +443,98 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
     writer.endsLine = true;
     if (key) writePrivate(headFile, `${JSON.stringify({ line: writer.lines, hash: line.hash, mac: headSeal(key, writer.lines, line.hash) })}\n`);
   }
+  const archiveName = () => `admin-audit.${new Date().toISOString().replace(/[-:.]/g, '')}.log`;
+  const fileHash = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const headFits = (key, st, head) => {
+    const last = st.recent[st.recent.length - 1];
+    return Boolean(head && !head.bad && key && last && last[0] === head.line && last[1] === head.hash && head.line === st.lines) && sameText(headSeal(key, head.line, head.hash), head.mac);
+  };
+  function scanWhole(file, key, { withHead = true } = {}) {
+    const st = freshScan();
+    let fd;
+    try {
+      fd = fs.openSync(file, 'r');
+    } catch (err) {
+      if (err.code === 'ENOENT') return st;
+      throw err;
+    }
+    try {
+      const partial = scanFrom(st, fd, fs.fstatSync(fd).size, key);
+      if (partial.trim()) scanLine(st, partial, key);
+    } finally {
+      fs.closeSync(fd);
+    }
+    if (withHead) checkHead(st, key);
+    return st;
+  }
+  const archives = () => fs.readdirSync(dir).filter((f) => ROTATED_AUDIT.test(f)).sort();
+
+  function auditKeyState(now, old) {
+    const head = readHead();
+    const current = scanWhole(auditFile, now);
+    if (current.signed && current.brokenAt === null) return { state: 'current', lines: current.lines };
+    const begun = scanWhole(auditFile, now, { withHead: false });
+    if (begun.lines === 1 && begun.signed && begun.brokenAt === null && begun.tail && JSON.parse(begun.tail).action === 'audit_key_changed') {
+      return { state: 'head_missing', lines: 1, hash: begun.lastHash };
+    }
+    const before = scanWhole(auditFile, old);
+    if (before.lines) return before.brokenAt === null ? { state: 'old', lines: before.lines, hash: before.lastHash } : { state: 'broken', line: before.brokenAt, reason: before.reason };
+    if (!head) return { state: 'empty', lines: 0 };
+    const name = archives().pop();
+    const moved = name ? scanWhole(path.join(dir, name), old, { withHead: false }) : freshScan();
+    if (moved.brokenAt === null && headFits(old, moved, head)) return { state: 'moved', lines: moved.lines, hash: moved.lastHash, name };
+    return { state: 'broken', line: 1, reason: 'cut' };
+  }
+
+  function changeAuditKey(now, old) {
+    const found = auditKeyState(now, old);
+    if (found.state === 'broken') return found;
+    if (found.state === 'head_missing') writePrivate(headFile, `${JSON.stringify({ line: 1, hash: found.hash, mac: headSeal(now, 1, found.hash) })}\n`);
+    if (found.state === 'old' || found.state === 'moved') {
+      const name = found.name || archiveName();
+      const file = path.join(dir, name);
+      if (found.state === 'old') fs.renameSync(auditFile, file);
+      writer = { lastHash: found.hash, lines: 0, size: 0, endsLine: true };
+      appendAudit({ action: 'audit_key_changed', name, count: found.lines, sha256: fileHash(file) }, now);
+    }
+    writer = null;
+    verified = null;
+    generation += 1;
+    return found;
+  }
+
+  function auditArchives() {
+    const key = keyNow();
+    const out = [];
+    const seen = new Set();
+    let file = auditFile;
+    for (;;) {
+      let first;
+      try {
+        first = JSON.parse(fs.readFileSync(file, 'utf8').split('\n', 1)[0]);
+      } catch {
+        return out;
+      }
+      if (!first || !AUDIT_STARTS.has(first.action) || !ROTATED_AUDIT.test(first.name) || seen.has(first.name)) return out;
+      const sealed = auditHash(first) === first.hash && Boolean(key) && sameText(sealOf(key, first.hash), first.mac);
+      seen.add(first.name);
+      file = path.join(dir, first.name);
+      if (!fs.existsSync(file)) {
+        out.push({ name: first.name, state: 'gone' });
+        return out;
+      }
+      if (first.sha256) {
+        out.push({ name: first.name, state: sealed && fileHash(file) === first.sha256 ? 'intact' : 'changed' });
+        return out;
+      }
+      const st = scanWhole(file, key, { withHead: false });
+      out.push({ name: first.name, state: sealed && st.brokenAt === null && st.lastHash === first.prev ? 'intact' : 'changed' });
+    }
+  }
+
   function rotateAudit(key) {
     const count = writer.lines;
-    const name = `admin-audit.${new Date().toISOString().replace(/[-:.]/g, '')}.log`;
+    const name = archiveName();
     fs.renameSync(auditFile, path.join(dir, name));
     const old = fs.readdirSync(dir).filter((f) => ROTATED_AUDIT.test(f)).sort();
     for (const f of old.slice(0, Math.max(0, old.length - keepFiles))) fs.rmSync(path.join(dir, f), { force: true });
@@ -489,13 +587,133 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
     makePrivateDir(dir);
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, text, { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    renameOver(tmp, file);
+  }
+
+  let following = false;
+  let seen = '';
+  let seenSecrets = '';
+  const stampOf = (file) => {
+    try {
+      const st = fs.statSync(file, { bigint: true });
+      return `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+    } catch {
+      return '';
+    }
+  };
+  const stampNow = () => stampOf(settingsFile);
+
+  function refreshSecrets() {
+    const stamp = stampOf(secretsFile);
+    if (!stamp || stamp === seenSecrets) return;
+    let values;
+    try {
+      values = parseEnv(fs.readFileSync(secretsFile, 'utf8'));
+    } catch (err) {
+      console.warn(`[settings] could not read secrets.env, the secrets stay as they were: ${err.code || err.message}`);
+      return;
+    }
+    for (const name of new Set([...Object.keys(fileSecrets), ...Object.keys(values).filter(isSecretName)])) {
+      const value = values[name];
+      if (value === undefined && LOCKED_SECRETS.has(name)) continue;
+      if (!external.has(name)) {
+        if (isEditableSecret(name) && value === undefined) delete process.env[name];
+        else if (isEditableSecret(name) || (name === AUDIT_KEY && !process.env[name])) process.env[name] = value;
+      }
+      if (value === undefined) delete fileSecrets[name];
+      else fileSecrets[name] = value;
+    }
+    fileOther = Object.fromEntries(Object.entries(values).filter(([k]) => !isSecretName(k)));
+    seenSecrets = stamp;
+  }
+
+  function changeSecrets(work) {
+    if (!following) return work();
+    makePrivateDir(dir);
+    return withFileLock(`${secretsFile}.lock`, () => {
+      refreshSecrets();
+      const out = work();
+      seenSecrets = stampOf(secretsFile);
+      return out;
+    });
+  }
+
+  function withAuditLock(work) {
+    if (!following || !fs.existsSync(dir)) return work();
+    refreshSecrets();
+    const key = keyNow();
+    scanAudit();
+    return withFileLock(`${auditFile}.lock`, () => {
+      refreshSecrets();
+      if (keyNow() !== key) {
+        verified = null;
+        generation += 1;
+      }
+      return work();
+    });
+  }
+
+  function refresh() {
+    if (!following) return false;
+    refreshSecrets();
+    const stamp = stampNow();
+    if (!stamp || stamp === seen) return false;
+    try {
+      const next = JSON.parse(fs.readFileSync(settingsFile, 'utf8'), dropUnsafe);
+      if (!next || typeof next !== 'object' || Array.isArray(next)) throw new SyntaxError('not a settings file');
+      overrides = next;
+    } catch (err) {
+      if (err instanceof SyntaxError) seen = stamp;
+      console.warn(`[settings] could not read ${settingsFile}, the settings stay as they were: ${err.message}`);
+      return false;
+    }
+    current = build();
+    seen = stamp;
+    return true;
+  }
+
+  function mergedWithFile(next) {
+    const base = overrides;
+    refresh();
+    const merged = { ...overrides };
+    for (const key of new Set([...Object.keys(base), ...Object.keys(next)])) {
+      if (JSON.stringify(base[key]) === JSON.stringify(next[key])) continue;
+      if (next[key] === undefined) delete merged[key];
+      else merged[key] = next[key];
+    }
+    return merged;
+  }
+
+  function store(clean) {
+    const text = `${JSON.stringify(clean, null, 2)}\n`;
+    let before = null;
+    try {
+      before = fs.readFileSync(settingsFile, 'utf8');
+    } catch {
+      before = null;
+    }
+    if (before !== null && before !== text) writePrivate(previousSettingsFile, before);
+    writePrivate(settingsFile, text);
+    overrides = clean;
+    current = build();
+    if (following) seen = stampNow();
   }
 
   return {
     privateDir: dir,
+    envFiles: envState.dotEnvFiles || [],
     get: () => current,
-    getOverrides: () => clone(overrides),
+    getOverrides() {
+      refresh();
+      return clone(overrides);
+    },
+
+    follow() {
+      following = true;
+      refresh();
+    },
+
+    refresh,
 
     useView(fn) {
       view = typeof fn === 'function' ? fn : (merged) => merged;
@@ -504,20 +722,19 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
 
     saveOverrides(next) {
       const clean = clone(next);
-      const text = `${JSON.stringify(clean, null, 2)}\n`;
-      let before = null;
-      try {
-        before = fs.readFileSync(settingsFile, 'utf8');
-      } catch {
-        before = null;
+      if (!following) {
+        store(clean);
+        return;
       }
-      if (before !== null && before !== text) writePrivate(previousSettingsFile, before);
-      writePrivate(settingsFile, text);
-      overrides = clean;
-      current = build();
+      makePrivateDir(dir);
+      withFileLock(`${settingsFile}.lock`, () => store(mergedWithFile(clean)));
     },
 
     secret: secretOf,
+
+    auditKeyState,
+    changeAuditKey,
+    auditArchives,
 
     auditKeyInPrivateFolder: () => Boolean(fileSecrets[AUDIT_KEY]),
 
@@ -536,11 +753,17 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
       if (readOnlySecrets) throw new SettingsError('secrets_read_only');
       if (!isSecretName(name)) throw new SettingsError('bad_secret_name');
       if (external.has(name)) throw new SettingsError('secret_from_server');
-      if (isLocked(name)) throw new SettingsError('secret_locked');
-      if (typeof value !== 'string' || !value || value.length > 4096 || /[\r\n\0]/.test(value)) throw new SettingsError('bad_secret_value');
-      fileSecrets[name] = value;
-      writeSecrets();
-      process.env[name] = value;
+      if (typeof value !== 'string' || !value || value.length > 4096 || /[\r\n\0]/.test(value)) throw new SettingsError(isLocked(name) ? 'secret_locked' : 'bad_secret_value');
+      changeSecrets(() => {
+        if (following && !isEditableSecret(name) && fileSecrets[name] && !process.env[name]) {
+          process.env[name] = fileSecrets[name];
+          return;
+        }
+        if (isLocked(name)) throw new SettingsError('secret_locked');
+        fileSecrets[name] = value;
+        writeSecrets();
+        process.env[name] = value;
+      });
     },
 
     replaceKeys(changes) {
@@ -549,11 +772,13 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
       if (!entries.length || entries.some(([name]) => !ROTATING_SECRETS.has(name))) throw new SettingsError('bad_secret_name');
       if (entries.some(([name]) => external.has(name))) throw new SettingsError('secret_from_server');
       if (entries.some(([, value]) => value !== null && (typeof value !== 'string' || !value || value.length > 4096 || /[\r\n\0]/.test(value)))) throw new SettingsError('bad_secret_value');
-      for (const [name, value] of entries) {
-        if (value === null) delete fileSecrets[name];
-        else fileSecrets[name] = value;
-      }
-      writeSecrets();
+      changeSecrets(() => {
+        for (const [name, value] of entries) {
+          if (value === null) delete fileSecrets[name];
+          else fileSecrets[name] = value;
+        }
+        writeSecrets();
+      });
       for (const [name, value] of entries) {
         if (value === null) delete process.env[name];
         else process.env[name] = value;
@@ -564,12 +789,14 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
       if (readOnlySecrets) throw new SettingsError('secrets_read_only');
       if (!isSecretName(name)) throw new SettingsError('bad_secret_name');
       if (external.has(name)) throw new SettingsError('secret_from_server');
-      if (!(name in fileSecrets)) return false;
-      if (isLocked(name)) throw new SettingsError('secret_locked');
-      delete fileSecrets[name];
-      writeSecrets();
-      delete process.env[name];
-      return true;
+      return changeSecrets(() => {
+        if (!(name in fileSecrets)) return false;
+        if (isLocked(name)) throw new SettingsError('secret_locked');
+        delete fileSecrets[name];
+        writeSecrets();
+        delete process.env[name];
+        return true;
+      });
     },
 
     /**
@@ -579,10 +806,13 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
     audit(entry) {
       try {
         makePrivateDir(dir);
-        writerState();
-        const key = auditKey();
-        if (writer.size >= maxBytes && writer.lines > 0) rotateAudit(key);
-        appendAudit(entry, key);
+        withAuditLock(() => {
+          if (following) writer = null;
+          writerState();
+          const key = auditKey();
+          if (writer.size >= maxBytes && writer.lines > 0) rotateAudit(key);
+          appendAudit(entry, key);
+        });
       } catch (err) {
         writer = null;
         console.warn(`[settings] could not write audit log: ${err.message}`);
@@ -594,11 +824,15 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
      * @returns {{ ok: boolean, lines: number, chained: number, sealed: number, legacy: number, brokenAt: number|null, reason: string }}
      */
     verifyAudit() {
-      const key = keyNow();
-      const { st, partial } = scanAudit();
-      const view = { ...st, recent: [...st.recent] };
-      if (partial.trim()) scanLine(view, partial, key);
-      checkHead(view, key);
+      refresh();
+      const view = withAuditLock(() => {
+        const key = keyNow();
+        const { st, partial } = scanAudit();
+        const all = { ...st, recent: [...st.recent] };
+        if (partial.trim()) scanLine(all, partial, key);
+        checkHead(all, key);
+        return all;
+      });
       return {
         ok: view.brokenAt === null,
         lines: view.lines,

@@ -14,6 +14,7 @@ const ROUTES = [
   ['POST', '/api/apply/applications/aa_1/confirm'], ['POST', '/api/apply/applications/aa_1/decline'],
   ['GET', '/api/admissions/settings'], ['POST', '/api/admissions/settings'], ['GET', '/api/admissions/rounds'], ['POST', '/api/admissions/rounds'],
   ['GET', '/api/admissions/rounds/ar_1'], ['POST', '/api/admissions/rounds/ar_1'], ['POST', '/api/admissions/rounds/ar_1/publish'],
+  ['POST', '/api/admissions/rounds/ar_1/close'], ['POST', '/api/admissions/rounds/ar_1/delete'],
   ['GET', '/api/admissions/rounds/ar_1/applications'], ['GET', '/api/admissions/applications/aa_1'], ['GET', '/api/admissions/applications/aa_1/files/ad_1'],
   ['POST', '/api/admissions/applications/aa_1/score'], ['POST', '/api/admissions/rounds/ar_1/rank'], ['POST', '/api/admissions/rounds/ar_1/enrol'],
   ['GET', '/api/admissions/rounds/ar_1/export.xlsx'], ['PUT', '/api/apply/me'], ['DELETE', '/api/admissions/rounds/ar_1'], ['GET', '/api/apply'], ['GET', '/api/admissions'],

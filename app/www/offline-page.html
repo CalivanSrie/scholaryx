@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Scholaryx</title>
+  <style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  font-family: "IBM Plex Sans Thai", "Noto Sans Thai", system-ui, sans-serif;
+  color: #F3F7FF;
+  background: radial-gradient(120% 80% at 80% 0%, #33287F 0%, transparent 60%),
+              linear-gradient(165deg, #17306B 0%, #0B1640 60%);
+  background-color: #0B1640;
+}
+.box { display: grid; justify-items: center; gap: 12px; max-width: 360px; text-align: center; }
+h1 { margin: 8px 0 0; font-size: 1.5rem; }
+p { margin: 0; color: rgb(214 226 255 / .8); line-height: 1.5; }
+.box .btn--quiet { margin-top: 0; border: 1px solid rgb(150 180 255 / .5); background: transparent; }
+.box .btn[hidden] { display: none; }
+.reason { font-size: .8125rem; overflow-wrap: anywhere; }
+.btn {
+  margin-top: 12px;
+  padding: 14px 24px;
+  border-radius: 14px;
+  background: #1F8FE5;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  cursor: pointer;
+}
+@media (max-height: 30em) {
+  body:has(> .box:not([hidden])) { padding-block: .5rem; }
+  .box { gap: .375rem; max-width: 32rem; }
+  .box img { width: 2.5rem; height: 2.5rem; }
+  .box h1 { margin: 0; font-size: 1.25rem; }
+  .box .btn { margin-top: 0; padding-block: .75rem; }
+}
+</style>
+</head>
+<body>
+  <!-- Shown when the server cannot be reached (capacitor.config.json → server.errorPath). -->
+  <main class="box">
+    <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlNjaG9sYXJ5eCI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9InNjeC1zIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzVFRTBDOCIvPgogICAgICA8c3RvcCBvZmZzZXQ9Ii41IiBzdG9wLWNvbG9yPSIjM0ZBMkZGIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzdCNUNGRiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0ic2N4LXgiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjOEZEOEZGIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzNCN0JGRiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICA8L2RlZnM+CiAgPCEtLSBTIC0tPgogIDxwYXRoIGQ9Ik03MCA0NmMtNi04LTM0LTktMzYgNS0yIDEzIDM0IDEyIDM0IDI3IDAgMTUtMjggMTctNDAgNiIKICAgICAgICBmaWxsPSJub25lIiBzdHJva2U9InVybCgjc2N4LXMpIiBzdHJva2Utd2lkdGg9IjE1IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8IS0tIFggLS0+CiAgPHBhdGggZD0iTTY2IDUybDQwIDUyTTEwNiA1MiA2NiAxMDQiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNzY3gteCkiIHN0cm9rZS13aWR0aD0iMTMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgogIDwhLS0gR3JhZHVhdGlvbiBjYXAgLS0+CiAgPHBhdGggZD0iTTc2IDIyIDEwNCAxMmwyMCAxMi0yOCAxMHoiIGZpbGw9IiM1RUUwQzgiLz4KICA8cGF0aCBkPSJNODYgMjh2OWM2IDQgMTYgMyAyMi0ydi05IiBmaWxsPSJub25lIiBzdHJva2U9IiM1RUUwQzgiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogIDxwYXRoIGQ9Ik0xMjAgMjR2MTMiIHN0cm9rZT0iIzVFRTBDOCIgc3Ryb2tlLXdpZHRoPSIzIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8Y2lyY2xlIGN4PSIxMjAiIGN5PSIzOSIgcj0iMyIgZmlsbD0iIzVFRTBDOCIvPgo8L3N2Zz4K" alt="" width="96" height="96">
+    <h1>Can't reach the system</h1>
+    <p>Check your internet connection and try again.</p>
+    <p lang="th">เชื่อมต่อระบบไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ต แล้วลองใหม่อีกครั้ง</p>
+    <button class="btn" type="button" id="retry">Try again · <span lang="th">ลองอีกครั้ง</span></button>
+    <button class="btn btn--quiet" type="button" id="change" hidden>Change server · <span lang="th">เปลี่ยนเซิร์ฟเวอร์</span></button>
+    <p class="reason" id="reason" hidden></p>
+  </main>
+  <script>
+// Made by scripts/server-address.js from capacitor.config.json (server.url). Do not edit: run npm run sync.
+window.SCX_SERVER_URL = "http://10.0.2.2:3000";
+</script>
+  <script>
+// This page is a file inside the app (capacitor.config.json → server.errorPath), not a page of the server.
+// When the very first start failed there is nothing to go back to, and reloading only shows this page again,
+// so "Try again" opens the server's address (www/server-address.js, written from server.url by npm run sync).
+(function () {
+  var address = window.SCX_SERVER_URL;
+  var server = typeof address === 'string' && /^https?:\/\//i.test(address) ? address : '';
+
+  function retry() {
+    if (server) location.replace(server); // replace: the back button must not return to this page
+    else if (history.length > 1) history.back();
+    else location.reload();
+  }
+
+  window.scxReason = function (text, now, choose) {
+    var line = document.getElementById('reason');
+    line.textContent = text;
+    line.hidden = !text;
+    if (/^https?:\/\//i.test(now || '')) server = now;
+    if (choose) document.getElementById('change').hidden = false;
+  };
+
+  document.getElementById('change').addEventListener('click', function () {
+    window.Capacitor.nativePromise('ScxServer', 'change', {});
+  });
+
+  document.getElementById('retry').addEventListener('click', retry);
+  // Back on the network: try at once.
+  window.addEventListener('online', retry);
+
+  // Ask the server quietly every 15 seconds and open it once it answers, so nobody has to keep pressing the
+  // button. Opening it blindly would flash this page again on every failure. (An https app page may not ask
+  // an http test server; there only the button and "back online" try again.)
+  if (typeof fetch === 'function') {
+    setInterval(function () {
+      if (!server || navigator.onLine === false) return;
+      fetch(server, { mode: 'no-cors', cache: 'no-store' }).then(retry, function () {});
+    }, 15000);
+  }
+})();
+</script>
+</body>
+</html>

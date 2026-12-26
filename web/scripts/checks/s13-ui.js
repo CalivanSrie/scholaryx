@@ -267,6 +267,11 @@ async function s13UiChecks({ check, root }) {
     assert.ok(banner, 'the banner has a rule');
     const pos = (banner.decls.find(([n]) => n === 'position') || [])[1];
     assert.ok(!/fixed|sticky/.test(pos || ''), `the banner stays in the page flow (position: ${pos})`);
+    const tops = rules.filter((r) => r.selector === '.demo-banner').flatMap((r) => r.decls).filter(([n]) => n === 'padding' || n === 'padding-block').map(([, v]) => v);
+    assert.ok(tops.length === 2 && tops.every((v) => v.startsWith('calc(env(safe-area-inset-top) + ')), `in the mobile app the banner starts under the clock (${tops.join(' | ')})`);
+    const shell = fs.readFileSync(path.join(root, 'public', 'css', 'base', 'shell.css'), 'utf8');
+    assert.doesNotMatch(shell, /safe-area-inset-top/, 'below the banner the page head leaves no second gap for the clock');
+    assert.match(fs.readFileSync(path.join(root, 'public', 'css', 'base', 'tokens.css'), 'utf8'), /--top-inset: env\(safe-area-inset-top\);/);
     const text = rules.filter((r) => r.selector.includes('.demo-banner__text')).flatMap((r) => r.decls).filter(([n]) => n === 'font-size').map(([, v]) => v);
     assert.ok(text.length && text.every((v) => /^var\(--fs-/.test(v)), `the banner text uses the type scale (${text.join(', ')})`);
   });

@@ -155,5 +155,5 @@ export async function scanView(box, { say, office }) {
     h('p', { class: 'ac-hint' }, t('activities.scan.hint')),
     h('div', { class: 'ac-bar' }, field(t('activities.col.activity'), pickActivity), field(t('activities.hours.session'), pickSession)),
     counter, h('div', { class: 'ac-actions' }, cameraButton), video, out,
-    h('h3', { class: 'ac-subtitle' }, t('activities.scan.searchTitle')), h('p', { class: 'ac-hint' }, t('activities.scan.searchHint')), field(t('activities.scan.searchLabel'), q), found);
+    h('h2', { class: 'ac-subtitle' }, t('activities.scan.searchTitle')), h('p', { class: 'ac-hint' }, t('activities.scan.searchHint')), field(t('activities.scan.searchLabel'), q), found);
 }

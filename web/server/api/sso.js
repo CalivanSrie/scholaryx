@@ -167,7 +167,7 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
   const ipOf = (req) => clientIp(req, Boolean((config.app.server || {}).trustProxy));
   const audit = (user, req, entry) => settings.audit({ ...entry, by: user.id, byName: user.name, ip: ipOf(req) });
   const proof = createProof({ db, auth, mail, audit, access });
-  const pending = createPendingStarts({ ttlMs: PENDING_MS });
+  const pending = createPendingStarts({ ttlMs: PENDING_MS, db, kind: 'sso' });
 
   const setStateCookie = (res, value, maxAge) =>
     appendCookie(res, authCookie(COOKIE, value, { maxAge, secure: secureNow(), path: '/api/auth/sso' }));
@@ -183,13 +183,13 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     }
   }
 
-  function startAt(doc, req, res, linkFor = null) {
+  async function startAt(doc, req, res, linkFor = null) {
     const sso = ssoOf(settings);
     const state = oidc.randomToken();
     const nonce = oidc.randomToken();
     const verifier = oidc.randomToken(48);
     const redirectUri = redirectUriFor(req, settings, config);
-    const wait = pending.add(state, { nonce, verifier, redirectUri, linkFor }, addressSlot(ipOf(req), network));
+    const wait = await pending.add(state, { nonce, verifier, redirectUri, linkFor }, addressSlot(ipOf(req), network));
     if (wait) throw new RateLimited('too_many_attempts', wait);
     setStateCookie(res, state, PENDING_MS / 1000);
 
@@ -211,7 +211,7 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
   route('GET', '/api/auth/sso', async ({ req, res }) => {
     if (!isSsoReady(settings)) return redirect(res, '/login?sso=off');
     const doc = await providerNow();
-    return redirect(res, doc ? startAt(doc, req, res) : '/login?sso=failed');
+    return redirect(res, doc ? await startAt(doc, req, res) : '/login?sso=failed');
   }, { feature: 'sso', public: true });
 
   route('POST', '/api/auth/sso/link', async ({ req, res, user, body }) => {
@@ -220,7 +220,7 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     await proof.prove(req, user, body);
     const doc = await providerNow();
     if (!doc) throw new HttpError(503, 'university_sign_in_down');
-    return { url: startAt(doc, req, res, user.id) };
+    return { url: await startAt(doc, req, res, user.id) };
   }, { feature: 'sso' });
 
   route('GET', '/api/auth/sso/callback', async ({ req, res, query, user: signedIn }) => {
@@ -231,7 +231,7 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     if (!isSsoReady(settings)) return fail('off');
 
     const state = query.get('state') || '';
-    const entry = state ? pending.take(state) : null;
+    const entry = state ? await pending.take(state) : null;
     if (query.get('error')) return fail(query.get('error') === 'access_denied' ? 'cancelled' : 'failed');
     const cookieState = readAuthCookie(req, COOKIE, secureNow());
     if (!entry || !cookieState || cookieState !== state) return fail('expired');
@@ -299,28 +299,33 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     if (!user && !lookup) return fail('no_account');
     if (!user) user = await db.findUserByLogin(lookup);
     if (user && user.ssoSubject !== subject) {
-      if (user.active === false) {
-        note(req, user, { ok: false, reason: 'account_disabled' });
-        return fail('account_disabled');
-      }
-      const why = linkProblem(user, subject, owner, sso.matchBy === 'studentId' ? 'studentId' : 'email',
-        (u) => access.holdsRole(u, 'student') && access.heldPermissions({ ...u, active: true }).every((p) => p === 'requests.own'),
-        access.holdsPrivileged);
-      if (why) {
-        settings.audit({ action: 'sso_account_conflict', userId: user.id, why });
-        note(req, user, { ok: false, reason: 'account_conflict' });
-        return fail(why === 'privileged_account' ? 'privileged_account' : 'account_conflict');
-      }
+      const problemOf = (u) => (u.active === false ? 'account_disabled' : linkProblem(u, subject, owner, sso.matchBy === 'studentId' ? 'studentId' : 'email',
+        (x) => access.holdsRole(x, 'student') && access.heldPermissions({ ...x, active: true }).every((p) => p === 'requests.own'),
+        access.holdsPrivileged));
+      const refuse = (u, why) => {
+        if (why !== 'account_disabled') settings.audit({ action: 'sso_account_conflict', userId: u.id, why });
+        note(req, u, { ok: false, reason: why === 'account_disabled' ? why : 'account_conflict' });
+        return fail(['account_disabled', 'privileged_account'].includes(why) ? why : 'account_conflict');
+      };
+      const why = problemOf(user);
+      if (why) return refuse(user, why);
       if (protectedHolds && !(owner && owner.id === user.id) && (await usedBefore(db, user))) {
         await protectedHolds.hold(user.id, { reason: 'sso_linked', by: null, before: user });
       }
       try {
         const found = user;
-        user = await serial(db, async () => {
-          const linked = (await db.updateUser(found.id, { ssoSubject: subject })) || found;
-          forgetResetLinks(settings, found.id);
-          return linked;
+        const done = await serial(db, async () => {
+          const fresh = await db.findUserById(found.id);
+          if (!fresh) return { user: null };
+          if (fresh.ssoSubject === subject) return { user: fresh };
+          const late = problemOf(fresh);
+          if (late) return { user: fresh, late };
+          const linked = (await db.updateUser(found.id, { ssoSubject: subject })) || fresh;
+          await forgetResetLinks(settings, found.id);
+          return { user: linked };
         });
+        if (done.late) return refuse(done.user, done.late);
+        user = done.user;
       } catch (err) {
         if (!(err instanceof ConflictError) && err.code !== 'SCX_CONFLICT') throw err;
         return fail('account_conflict');
@@ -336,7 +341,7 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     // Two-step sign-in on: ask for the code too, unless the university's own sign-in is trusted for it.
     const tf = (config.app.security || {}).twoFactor || {};
     if (user.twoFactor && user.twoFactor.enabled && tf.trustSso !== true) {
-      secondStep.begin(res, user);
+      await secondStep.begin(res, user);
       return redirect(res, '/login?step=2fa');
     }
     await auth.startSession(res, user, req);

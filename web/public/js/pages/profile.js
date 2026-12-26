@@ -8,7 +8,8 @@ import { toast } from '../core/toast.js';
 import { renderLangSwitch } from '../components/lang-switch.js';
 import { addPasskey, passkeySupported, passkeyErrorKey } from '../core/passkey.js';
 import { renderAvatar } from '../components/avatar.js';
-import { uploadErrorText } from '../components/file-dialog.js';
+import { uploadErrorText, sizeText } from '../components/file-dialog.js';
+import { inApp } from '../core/app-shell.js';
 import { UPLOAD_RULES } from '../core/upload-rules.js';
 import { setUpPasswordForm } from '../components/password-form.js';
 import { renderTimetable } from '../components/timetable-panel.js';
@@ -32,6 +33,17 @@ start(async () => {
   if (branding.supportEmail) feedback.href = `mailto:${encodeURIComponent(branding.supportEmail).replace('%40', '@')}`;
   else feedback.closest('li').hidden = true;
 
+  if (inApp) {
+    import('../core/app-cache.js').then((m) => m.offerCacheClear({
+      row: $('#app-cache-row'),
+      button: $('#app-cache-clear'),
+      size: $('#app-cache-size'),
+      sizeText,
+      onCleared: () => toast(t('profile.appCacheCleared')),
+      onFailed: () => toast(t('profile.appCacheFailed'), { tone: 'error' }),
+    })).catch((err) => console.error(err));
+  }
+
   $('#sign-out').addEventListener('click', async (event) => {
     event.currentTarget.setAttribute('aria-busy', 'true');
     // Offline: still go to the sign-in page, without an uncaught error.
@@ -39,7 +51,7 @@ start(async () => {
     location.replace('/login');
   });
 
-  const { user, canSetAvatar, canChangePassword, permissions, staffFaculties, needsTwoFactorSetup, siteOn, demoAccount, canLinkSso, records } = await api('/me');
+  const { user, canSetAvatar, canChangePassword, permissions, staffFaculties, needsTwoFactorSetup, siteOn, demoAccount, canTryPasskeys, canLinkSso, records } = await api('/me');
   renderAvatar($('#avatar'), user);
   const mustChange = user.mustChangePassword === true;
   if (canSetAvatar && !mustChange) setUpAvatar(user);
@@ -113,7 +125,7 @@ start(async () => {
   if (featureOn('timetable')) renderTimetable($('#timetable-panel'));
   renderMyDocuments($('#mydocs-panel'), user.id);
 
-  if (!demoAccount && branding.auth && branding.auth.passkey) await setUpPasskeys();
+  if ((!demoAccount || canTryPasskeys) && branding.auth && branding.auth.passkey) await setUpPasskeys();
 });
 
 /** Change or remove the profile picture. The photo becomes a small square WebP before it is sent. */

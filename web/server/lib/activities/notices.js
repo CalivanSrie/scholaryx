@@ -76,7 +76,7 @@ module.exports = function notices(svc) {
     for (const owner of await svc.files.owners()) {
       for (const f of await svc.files.list(owner)) {
         if (f.at > cutoff || (await db.claimFileUse({ fileId: f.id }))) continue;
-        if (await svc.files.remove(owner, f.id)) removed += 1;
+        if (await svc.files.remove(owner, f.id, () => db.claimFileUse({ fileId: f.id }))) removed += 1;
       }
     }
     return { removed };

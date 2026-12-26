@@ -1,12 +1,13 @@
 import { boot, start } from '../core/boot.js';
 import { api, uploadFile } from '../core/api.js';
 import { $, h } from '../core/dom.js';
-import { t } from '../core/i18n.js';
+import { t, pick } from '../core/i18n.js';
 import { formatDate } from '../core/format.js';
 import { withProof } from '../components/proof-dialog.js';
 import { reasonBox } from '../components/confirm.js';
 import { table, field, input, select, card, chip, button, errorLine, notice, tabs, caseHref } from './registry-ui.js';
 import { nothingHere } from '../components/states.js';
+import { showRefusal } from '../core/field-errors.js';
 
 const state = { me: null, tab: 'own', data: null, rows: [], evidence: [] };
 const statusText = (s) => t(`transfer.status.${s}`);
@@ -51,7 +52,7 @@ async function own(box) {
   try {
     state.data = await api('/transfer/me');
   } catch (err) {
-    box.replaceChildren(errorLine(err));
+    box.replaceChildren(errorLine(err, () => own(box)));
     return;
   }
   const d = state.data;
@@ -71,27 +72,39 @@ function draftCard(d) {
   state.evidence = [...draft.evidenceIds];
   const name = input({ maxlength: '200', value: draft.institution.name });
   const country = input({ maxlength: '2', value: draft.institution.country, autocapitalize: 'characters' });
-  const rowsBox = h('div', { class: 'rg-rows' });
+  const rowsBox = h('div', { class: 'rg-rows', role: 'group', 'aria-label': t('transfer.col.courses') });
+  const picker = h('input', { type: 'file', accept: '.pdf,application/pdf,image/jpeg,image/png,image/webp' });
   const out = h('div', { 'aria-live': 'polite' });
   const files = h('p', { class: 'rg-muted' });
-  const courses = [{ value: '', label: t('transfer.pickCourse') }, ...d.curriculum.courses.map((c) => ({ value: c, label: c }))];
+  const open = (d.choices || []).map((c) => ({ value: c.code, label: `${c.code} ${c.name ? pick(c.name) : ''}`.trim() }));
+  const kept = state.rows.map((r) => r.to).filter((code, i, all) => code && all.indexOf(code) === i && !open.some((o) => o.value === code));
+  const courses = [{ value: '', label: t('transfer.pickCourse') }, ...open, ...kept.map((code) => ({ value: code, label: code }))];
   const showFiles = () => { files.textContent = t('transfer.files', { n: String(state.evidence.length) }); };
+  const inputs = { 'institution.name': name, 'institution.country': country, items: rowsBox, evidenceIds: picker };
+  const refuse = (err) => {
+    const line = notice('', 'bad');
+    out.replaceChildren(line);
+    showRefusal({ inputs, err, box: line });
+  };
   const drawRows = () => rowsBox.replaceChildren(...state.rows.map((r, i) => {
     const f = r.from;
-    const bind = (el, set) => { el.addEventListener('input', () => set(el.value)); return el; };
+    const bind = (el, set, key) => {
+      el.addEventListener('input', () => set(el.value));
+      inputs[`items.${i}.${key}`] = el;
+      return el;
+    };
     return h('fieldset', { class: 'rg-row' },
       h('legend', {}, t('transfer.item', { n: String(i + 1) })),
-      field(t('transfer.from.code'), bind(input({ maxlength: '20', value: f.code }), (v) => { f.code = v; })),
-      field(t('transfer.from.name'), bind(input({ maxlength: '200', value: f.name }), (v) => { f.name = v; })),
-      field(t('transfer.from.credits'), bind(input({ type: 'number', min: '0.5', max: '30', step: '0.5', value: String(f.credits) }), (v) => { f.credits = Number(v); })),
-      field(t('transfer.from.letter'), bind(input({ maxlength: '4', value: f.letter }), (v) => { f.letter = v; })),
-      field(t('transfer.from.term'), bind(input({ maxlength: '40', value: f.term }), (v) => { f.term = v; })),
-      field(t('transfer.to'), bind(select(courses, r.to), (v) => { r.to = v; })),
+      field(t('transfer.from.code'), bind(input({ maxlength: '20', value: f.code }), (v) => { f.code = v; }, 'from.code')),
+      field(t('transfer.from.name'), bind(input({ maxlength: '200', value: f.name }), (v) => { f.name = v; }, 'from.name')),
+      field(t('transfer.from.credits'), bind(input({ type: 'number', min: '0.5', max: '30', step: '0.5', value: String(f.credits) }), (v) => { f.credits = Number(v); }, 'from.credits')),
+      field(t('transfer.from.letter'), bind(input({ maxlength: '4', value: f.letter }), (v) => { f.letter = v; }, 'from.letter')),
+      field(t('transfer.from.term'), bind(input({ maxlength: '40', value: f.term }), (v) => { f.term = v; }, 'from.term')),
+      field(t('transfer.to'), bind(select(courses, r.to), (v) => { r.to = v; }, 'to')),
       button(t('transfer.removeItem'), () => { state.rows.splice(i, 1); drawRows(); }));
   }));
   drawRows();
   showFiles();
-  const picker = h('input', { type: 'file', accept: '.pdf,application/pdf,image/jpeg,image/png,image/webp' });
   picker.addEventListener('change', async () => {
     const file = picker.files && picker.files[0];
     if (!file) return;
@@ -109,10 +122,14 @@ function draftCard(d) {
     try {
       const r = await api('/transfer/me/draft', { method: 'PUT', body: payload() });
       state.data.draft = r.draft;
-      out.replaceChildren(r.checks.length ? notice(r.checks.map((c) => t(`transfer.check.${c.code}`)).join(' · '), 'bad') : notice(t('transfer.saved')));
+      const about = (c) => {
+        const item = r.draft.items.find((x) => x.itemId === c.itemId);
+        return `${item ? `${item.to}: ` : ''}${t(`transfer.check.${c.code}`)}`;
+      };
+      out.replaceChildren(r.checks.length ? notice(r.checks.map(about).join(' · '), 'bad') : notice(t('transfer.saved')));
       return true;
     } catch (err) {
-      out.replaceChildren(errorLine(err));
+      refuse(err);
       return false;
     }
   };
@@ -122,7 +139,7 @@ function draftCard(d) {
       await withProof((proof) => api('/transfer/me/submit', { method: 'POST', body: { version: state.data.draft.version, ...proof } }));
       own($('#tr-root').lastChild);
     } catch (err) {
-      out.replaceChildren(errorLine(err));
+      refuse(err);
     }
   };
   return card(t('transfer.draft'),
@@ -140,7 +157,7 @@ async function office(box, caseId = '') {
   try {
     data = await api(`/transfer/office?limit=200${caseId ? `&caseId=${encodeURIComponent(caseId)}` : ''}`);
   } catch (err) {
-    box.replaceChildren(errorLine(err));
+    box.replaceChildren(errorLine(err, () => office(box, caseId)));
     return;
   }
   const detail = h('div', { 'aria-live': 'polite' });

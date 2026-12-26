@@ -3,6 +3,7 @@ import { h } from '../core/dom.js';
 import { t, pick, formatDate } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { cardTable } from '../components/table-cards.js';
 
 const PAGE = 50;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -35,7 +36,7 @@ export async function render(box) {
   const from = h('input', { type: 'date', value: state.from });
   const to = h('input', { type: 'date', value: state.to });
   const form = h('form', { class: 'pv-bar', role: 'search' }, field(t('accesslog.from'), from), field(t('accesslog.to'), to),
-    h('button', { type: 'submit', class: 'btn btn--primary' }, t('accesslog.show')));
+    h('button', { type: 'submit', class: 'btn btn--outline' }, t('accesslog.show')));
   const results = h('div', { class: 'pv-results', 'aria-live': 'polite' });
   box.replaceChildren(
     h('div', { class: 'pv-panel' },
@@ -66,10 +67,10 @@ export async function render(box) {
       h('td', {}, viewerText(v.viewer))));
     results.replaceChildren(
       h('div', { class: 'table-scroll pv-scroll', tabindex: '0' },
-        h('table', { class: 'data-table pv-table' },
+        cardTable(h('table', { class: 'data-table pv-table' },
           h('caption', { class: 'pv-caption' }, t('accesslog.views.total', { n: data.total })),
           h('thead', {}, h('tr', {}, ...['when', 'what', 'who'].map((c) => h('th', { scope: 'col' }, t(`accesslog.col.${c}`))))),
-          h('tbody', {}, ...rows))),
+          h('tbody', {}, ...rows)))),
       pager(state.offset, data.total, (offset) => {
         state.offset = offset;
         load();

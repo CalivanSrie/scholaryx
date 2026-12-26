@@ -5,20 +5,18 @@ import { t, pick } from '../core/i18n.js';
 import { formatDate, formatDateTime } from '../core/format.js';
 import { toast } from '../core/toast.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { unitLabeller } from './unit-label.js';
 
 const PAGE = 50;
 const enc = encodeURIComponent;
 const SEVERITIES = ['high', 'medium', 'low'];
 const SEVERITY_ICON = { high: 'alert', medium: 'info', low: 'minus' };
 const REASONS = ['intended', 'external', 'later'];
-const state = { unitId: '', checks: [], open: null, offset: 0, ignored: false };
+const state = { unitId: '', checks: [], scanned: false, open: null, offset: 0, ignored: false };
 
-function say(text) {
-  const box = $('#dq-message');
-  box.textContent = text || '';
-  box.hidden = !text;
-}
+const say = (text) => tell($('#dq-message'), text);
 
 const labelOf = (v) => (v && typeof v === 'object' ? pick(v) : String(v || ''));
 const detailText = (codes, names) => codes.map((c) => (names[c] ? pick(names[c]) : /^[a-z_]{2,40}$/.test(c) ? t(`quality.detail.${c}`) : c)).join(', ');
@@ -37,24 +35,30 @@ function setUrl() {
 
 function fillUnits(units) {
   const select = $('#dq-unit');
-  select.replaceChildren(...units.map((u) => h('option', { value: u.id, selected: u.id === state.unitId }, [u.code, pick(u.name)].filter(Boolean).join(' · '))));
+  const label = unitLabeller(units);
+  select.replaceChildren(...units.map((u) => h('option', { value: u.id, selected: u.id === state.unitId }, label(u))));
 }
 
 function checkRow(c) {
-  const show = h('button', { type: 'button', class: 'btn btn--outline btn--sm', disabled: c.count === 0 }, t('quality.showList'));
+  const show = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('quality.showList'));
   show.addEventListener('click', () => openCheck(c.key).catch((err) => say(errorText(err))));
   const fix = h('a', { class: 'btn btn--soft btn--sm', href: c.fix.href, 'aria-label': t('quality.fixAt', { page: pick(c.fix.label) }) }, t('quality.fix'));
   return h('li', { class: 'dq-check-row' },
     h('div', { class: 'dq-check-row__main' },
       h('span', { class: 'dq-check-row__name' }, pick(c.name)),
-      h('span', { class: 'dq-hint' }, c.live ? t('quality.liveCount') : t('quality.fromScan'))),
+      state.scanned ? h('span', { class: 'dq-hint' }, c.live ? t('quality.liveCount') : t('quality.fromScan')) : null),
     h('span', { class: `dq-count${c.count ? '' : ' dq-count--none'}` }, c.count ? t('quality.count', { n: c.count }) : t('quality.none')),
-    h('div', { class: 'dq-actions' }, show, fix));
+    c.count ? h('div', { class: 'dq-actions' }, show, fix) : null);
 }
+
+const problemsFirst = (list) => [...list].sort((a, b) => Number(b.count > 0) - Number(a.count > 0));
 
 function renderGroups() {
   const box = $('#dq-groups');
-  const groups = SEVERITIES.map((s) => ({ s, list: state.checks.filter((c) => c.severity === s) })).filter((g) => g.list.length);
+  const groups = problemsFirst(SEVERITIES.map((s) => {
+    const list = problemsFirst(state.checks.filter((c) => c.severity === s));
+    return { s, list, count: list.reduce((n, c) => n + c.count, 0) };
+  }).filter((g) => g.list.length));
   box.replaceChildren(...groups.map(({ s, list }) => h('section', { class: 'dq-panel', 'aria-labelledby': `dq-group-${s}` },
     h('h2', { class: 'dq-title dq-group-title', id: `dq-group-${s}` }, severityTag(s)),
     h('ul', { class: 'dq-list' }, ...list.map(checkRow)))));
@@ -65,6 +69,7 @@ async function load() {
   const data = await api(`/quality${state.unitId ? `?unitId=${enc(state.unitId)}` : ''}`);
   state.unitId = data.unitId;
   state.checks = data.checks;
+  state.scanned = Boolean(data.scannedAt);
   fillUnits(data.units);
   $('#dq-scanned').textContent = data.scannedAt ? t('quality.scannedAt', { when: formatDateTime(data.scannedAt) }) : t('quality.notScanned');
   renderGroups();

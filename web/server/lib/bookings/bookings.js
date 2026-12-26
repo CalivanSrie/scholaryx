@@ -46,6 +46,28 @@ module.exports = function bookings(svc) {
       svc.log.warn(`[bookings] could not cancel the approval case ${caseId}: ${err.message}`);
     }
   };
+  const closing = new Map();
+  const closeCase = async (b, byId, status, patch, opts = {}) => {
+    const e = svc.flow();
+    if (!e || !b.caseId || typeof db.getCase !== 'function') return { saved: null };
+    const mine = { status, patch, saved: null };
+    const before = await db.getCase(b.caseId);
+    if (before && before.status === 'pending') {
+      if (closing.has(b.caseId)) return null;
+      closing.set(b.caseId, mine);
+      try {
+        await e.cancel(b.caseId, byId, { authorised: true, ...opts });
+      } catch (err) {
+        if (err.code !== 'case_closed') svc.log.warn(`[bookings] could not cancel the approval case ${b.caseId}: ${err.message}`);
+      } finally {
+        closing.delete(b.caseId);
+      }
+    }
+    const c = await db.getCase(b.caseId);
+    if (!c || ['pending', 'cancelled'].includes(c.status)) return mine;
+    await svc.onDecided(c);
+    return null;
+  };
 
   function readRoom(body, r, fields) {
     const date = typeof body.date === 'string' ? body.date : '';
@@ -128,8 +150,9 @@ module.exports = function bookings(svc) {
     };
     let saved;
     try {
-      saved = await db.createBooking(row, slots, { maxActive: svc.config().maxActivePerUser, now });
+      saved = await db.createBooking(row, slots, { maxActive: svc.config().maxActivePerUser, now, resourceVersion: r.version });
     } catch (err) {
+      if (svc.conflict(err) && err.field === 'resource') throw svc.fail(409, 'resource_changed');
       if (svc.conflict(err) && err.field === 'too_many') throw svc.fail(409, 'too_many');
       if (svc.conflict(err)) throw svc.fail(409, 'slot_taken');
       throw err;
@@ -146,6 +169,11 @@ module.exports = function bookings(svc) {
         await db.setBookingStatus({ id: saved.id, expectedVersion: saved.version, status: 'cancelled', patch: { cancelledBy: 'system', cancelledAt: svc.nowIso() } }).catch(() => {});
         throw err;
       }
+      const now = await db.getBooking(saved.id);
+      if (now && now.status !== 'pending') {
+        await cancelCase(saved.caseId, user.id, { inactiveSubject: true });
+        saved = now;
+      }
     }
     return { booking: { ...svc.pubBooking(saved), resource: resourceRef(r) } };
   };
@@ -161,7 +189,10 @@ module.exports = function bookings(svc) {
     if (svc.clock() >= Date.parse(booker ? svc.cutoffOf(b) : b.endsAt)) throw svc.fail(409, 'too_late');
     const note = svc.text(body && body.note, 300);
     if (manager && !note) throw svc.invalid({ note: 'required' });
-    const saved = await setStatus(b, 'cancelled', { cancelledBy: booker ? 'booker' : 'manager', cancelledAt: svc.nowIso(), ...(manager ? { note } : {}) });
+    const patch = { cancelledBy: booker ? 'booker' : 'manager', cancelledAt: svc.nowIso(), ...(manager ? { note } : {}) };
+    const closed = b.status === 'pending' ? await closeCase(b, user.id, 'cancelled', patch) : { saved: null };
+    if (!closed) throw svc.fail(409, 'booking_changed');
+    const saved = closed.saved || await setStatus(b, 'cancelled', patch);
     if (b.status === 'pending' && b.caseId) await cancelCase(b.caseId, user.id);
     if (manager) svc.audit({ action: 'booking_cancelled_by_manager', name: `${b.id} ${r.code}` }, user);
     return { booking: { ...svc.pubBooking(saved), resource: resourceRef(r) } };
@@ -269,7 +300,7 @@ module.exports = function bookings(svc) {
   svc.guard = async (c, { action, user }) => {
     const b = await caseBooking(c);
     if (action === 'cancel') {
-      if (!b || b.status !== 'pending') return;
+      if (!b || b.status !== 'pending' || closing.has(c.id)) return;
       if (!user || b.userId !== user.id || !svc.rights.active(user)) throw svc.fail(404, 'not_found');
       if (svc.clock() >= Date.parse(svc.cutoffOf(b))) throw svc.fail(409, 'too_late');
       return;
@@ -277,7 +308,7 @@ module.exports = function bookings(svc) {
     if (!b || b.status !== 'pending' || b.version !== (c.payload || {}).version) throw svc.fail(409, 'booking_changed');
     if (action === 'approve' && svc.clock() >= Date.parse(svc.cutoffOf(b))) throw svc.fail(409, 'booking_changed');
     const r = await db.getBookingResource(b.resourceId);
-    if (!r || !r.active) throw svc.fail(409, 'booking_changed');
+    if (action === 'approve' && (!r || !r.active)) throw svc.fail(409, 'booking_changed');
     if (action === 'approve' && (await svc.clashOf(r, b))) throw svc.fail(409, 'booking_clash');
   };
 
@@ -301,7 +332,10 @@ module.exports = function bookings(svc) {
         if (c.status === 'approved') await db.setBookingStatus({ id: b.id, expectedVersion: b.version, status: 'approved', patch: { decidedAt: now } });
         else if (c.status === 'rejected' || c.status === 'returned') {
           await db.setBookingStatus({ id: b.id, expectedVersion: b.version, status: 'rejected', patch: { decidedAt: now, note: svc.text(svc.lastNote(c, c.status === 'returned' ? 'return' : 'reject'), 300) } });
-        } else if (c.status === 'cancelled') await db.setBookingStatus({ id: b.id, expectedVersion: b.version, status: 'cancelled', patch: { cancelledBy: 'booker', cancelledAt: now } });
+        } else if (c.status === 'cancelled') {
+          const by = closing.get(c.id) || { status: 'cancelled', patch: { cancelledBy: 'booker', cancelledAt: now } };
+          by.saved = await db.setBookingStatus({ id: b.id, expectedVersion: b.version, status: by.status, patch: by.patch });
+        }
         return;
       } catch (err) {
         if (!svc.conflict(err)) throw err;
@@ -317,8 +351,11 @@ module.exports = function bookings(svc) {
       ...(await db.dueBookings({ status: 'pending', kind: 'equipment', startsBefore: R.instantOf(R.addDays(svc.today(), -1), '00:00', svc.timezone()), limit: 500 })),
     ];
     for (const b of due) {
+      const patch = { cancelledBy: 'system', cancelledAt: now };
+      const closed = await closeCase(b, b.userId, 'expired', patch, { inactiveSubject: true });
+      if (!closed) continue;
       try {
-        await db.setBookingStatus({ id: b.id, expectedVersion: b.version, status: 'expired', patch: { cancelledBy: 'system', cancelledAt: now } });
+        if (!closed.saved) await db.setBookingStatus({ id: b.id, expectedVersion: b.version, status: 'expired', patch });
       } catch (err) {
         if (svc.conflict(err)) continue;
         throw err;

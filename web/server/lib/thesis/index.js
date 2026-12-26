@@ -129,7 +129,8 @@ function createThesis({ db, settings, access, features = null, engine = () => nu
     const list = await db.listTheses({ userId: user.id, limit: 20 });
     const out = [];
     for (const t of list) out.push(await thesisOut(t, 'own'));
-    return { items: out };
+    const rec = typeof db.getStudentRecord === 'function' ? await db.getStudentRecord(user.id) : null;
+    return { items: out, level: rec && rec.open && typeof rec.open.level === 'string' ? rec.open.level : '' };
   };
 
   svc.myEvents = async (user) => {

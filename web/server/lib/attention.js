@@ -38,13 +38,15 @@ function createAttention({ log = console, now = () => Date.now() } = {}) {
   const cache = new Map();
   let failedAt = 0;
 
-  function remember(userId, items) {
+  const rightsOf = (user) => JSON.stringify([user.role || '', user.orgUnitId || '', user.active !== false, Array.isArray(user.roles) ? user.roles : []]);
+
+  function remember(userId, rights, items) {
     if (cache.size >= MAX_CACHED) {
       const t = now();
       for (const [k, v] of cache) if (t - v.at >= CACHE_MS) cache.delete(k);
       if (cache.size >= MAX_CACHED) cache.delete(cache.keys().next().value);
     }
-    cache.set(userId, { at: now(), items });
+    cache.set(userId, { at: now(), rights, items });
   }
 
   async function collect(sources, user) {
@@ -78,9 +80,10 @@ function createAttention({ log = console, now = () => Date.now() } = {}) {
   async function list(sources, user) {
     if (!user || typeof user.id !== 'string') return [];
     const hit = cache.get(user.id);
-    if (hit && now() - hit.at < CACHE_MS) return hit.items;
+    const rights = rightsOf(user);
+    if (hit && hit.rights === rights && now() - hit.at < CACHE_MS) return hit.items;
     const items = await collect(sources, user);
-    remember(user.id, items);
+    remember(user.id, rights, items);
     return items;
   }
 

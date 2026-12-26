@@ -37,6 +37,15 @@ function yearOfStudy(admissionYear, term) {
   return Math.max(1, y - a + 1);
 }
 
+async function curriculaOf(db, list) {
+  const out = new Map();
+  for (const id of new Set(list.map((a) => a.curriculumId).filter(Boolean))) {
+    const c = await db.getCurriculum(id);
+    if (c) out.set(id, { code: c.code, name: c.name });
+  }
+  return out;
+}
+
 function createGraduationService({ db, settings, access, features = null, engine = () => null, log = console }) {
   const approver = createApprover({ db, access });
   const hasAdvisees = createAdviseeCheck();
@@ -335,12 +344,13 @@ function createGraduationService({ db, settings, access, features = null, engine
     const filter = { ...(status ? { status } : {}), ...(termId ? { termId } : {}), ...(unitIds ? { unitIds } : {}) };
     const list = await db.listGraduationApplications({ ...filter, limit, offset });
     const users = await namesOf([...new Set(list.map((a) => a.userId))]);
+    const curricula = await curriculaOf(db, list);
     const counts = {};
     for (const s of STATUSES) counts[s] = await db.countGraduationApplications({ ...filter, status: s });
     return {
       items: list.map((a) => {
         const u = users.get(a.userId);
-        return { id: a.id, student: u ? { id: u.id, name: u.name, studentId: u.studentId } : { id: a.userId, name: '', studentId: '' }, curriculumId: a.curriculumId, termId: a.termId, status: a.status, honours: a.honours, caseId: a.caseId, createdAt: a.createdAt, decidedAt: a.decidedAt };
+        return { id: a.id, student: u ? { id: u.id, name: u.name, studentId: u.studentId } : { id: a.userId, name: '', studentId: '' }, curriculumId: a.curriculumId, curriculum: curricula.get(a.curriculumId) || null, termId: a.termId, status: a.status, honours: a.honours, caseId: a.caseId, createdAt: a.createdAt, decidedAt: a.decidedAt };
       }),
       total: await db.countGraduationApplications(filter),
       counts,
@@ -492,4 +502,4 @@ function describe(c) {
 
 const href = (c) => `/graduation?case=${encodeURIComponent(c.id)}`;
 
-module.exports = { createGraduationService, describe, href, TYPE, STEPS, VIEW, MANAGE, yearOfStudy, termYear, FEATURE };
+module.exports = { createGraduationService, curriculaOf, describe, href, TYPE, STEPS, VIEW, MANAGE, yearOfStudy, termYear, FEATURE };

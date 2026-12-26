@@ -22,9 +22,12 @@ const { encode: encodeText, cut: cutText } = require('./text');
 const { telHref } = require('./faculty-sites');
 
 const languages = require('./languages');
-const { localPage, localFaculty } = require('./site-text');
+const { localPage, localFaculty, localText } = require('./site-text');
 const { creditHtml } = require('./credit');
+const { newsName: nameIn } = require('./news-names');
 const { clampHtml, isLong } = require('./reveal-html');
+const { RICH_TYPES } = require('./blocks');
+const { isRich, richBody, lookHero, lookClass } = require('./rich-block-html');
 
 const LANGS = languages.codes();
 const PUBLIC_PATHS = ['/', '/news', '/programs'];
@@ -64,8 +67,8 @@ function createDictionaries(publicDir) {
 }
 
 /** The language to show: ?lang=, then the visitor's saved choice (cookie), then the institution default. */
-function pickLang(url, cookies, settings, user = null) {
-  return languages.choose({ query: url.searchParams.get('lang'), cookie: cookies.scx_lang, user }, settings);
+function pickLang(url, cookies, settings, user = null, device = '') {
+  return languages.choose({ query: url.searchParams.get('lang'), cookie: cookies.scx_lang, user, device }, settings);
 }
 
 function safeHost(value) {
@@ -120,6 +123,7 @@ function context({ view, branding, lang, dict, origin, defaultLang, langs = LANG
 }
 
 const langAttr = (c, code) => (code && code !== c.lang ? ` lang="${attr(code)}"` : '');
+const otherLang = (c) => (c.lang === 'en' ? 'th' : 'en');
 const localPosts = (c, list) => list.map((p) => localPage(p, c.lang, c.defaultLang));
 
 // What a page is showing (a search, a category, a page of a list) stays when the visitor changes the language.
@@ -162,8 +166,8 @@ function copyrightText(c) {
 const LEGAL_LINKS = [['/privacy-notice', 'privacy.public.link'], ['/terms', 'legal.terms.link'], ['/cookies', 'legal.cookies.link']];
 const liveLegal = (c) => LEGAL_LINKS.filter(([href]) => c.legal.includes(href));
 
-function legalNav(c, cls) {
-  const links = liveLegal(c);
+function legalNav(c, cls, first = []) {
+  const links = [...first, ...liveLegal(c)];
   return links.length ? `<nav class="${cls}" aria-label="${attr(c.t('menu.group.legal'))}">${links.map(([href, key]) => `<a href="${attr(href)}">${esc(c.t(key))}</a>`).join('')}</nav>` : '';
 }
 
@@ -179,7 +183,7 @@ function menuExtra(c, { lang = true, cta = '', links = '' } = {}) {
 }
 
 /** The page frame: head with search-engine tags, then the body, then the footer (the short shared one unless a page brings its own). */
-function shell(c, { title: rawTitle, description, bodyClass = 'landing-page', main, jsonLd, image = '', robots = 'index, follow', footerLang = true, footer = '', styles = [], script = '' }) {
+function shell(c, { title: rawTitle, description, bodyClass = 'landing-page', main, jsonLd, image = '', robots = 'index, follow', footerLang = true, footer = '', footerLinks = [], styles = [], script = '' }) {
   // "Page · Institution", without saying the same name twice (the home page heading is often the institution).
   const title = [...new Set(rawTitle.split(' · ').map((part) => part.trim()).filter(Boolean))].join(' · ');
   const { lang, instName, appName, hrefFor, abs, origin, pagePath } = c;
@@ -190,6 +194,7 @@ function shell(c, { title: rawTitle, description, bodyClass = 'landing-page', ma
   const hasSocial = Boolean(socialList && !footer);
   // The front page must fit one screen, so its root text size may shrink on small windows (landing.css).
   const rootClass = bodyClass === 'landing-page' ? 'lp-root lp-front' : 'lp-root';
+  const own = script || (main.includes('<video data-ambient') ? '/js/core/lazy.js?page=site-public' : '');
 
   return `<!doctype html>
 <html lang="${lang}" class="${rootClass}">
@@ -223,7 +228,7 @@ function shell(c, { title: rawTitle, description, bodyClass = 'landing-page', ma
   <link rel="stylesheet" href="/css/pages/landing.css">
   ${styles.map((href) => `<link rel="stylesheet" href="${attr(href)}">`).join('\n  ')}
   ${ld}
-  ${script ? `<script type="module" src="${attr(script)}"></script>` : ''}
+  ${own ? `<script type="module" src="${attr(own)}"></script>` : ''}
 </head>
 <body class="${bodyClass}${hasSocial ? ' lp-has-social' : ''}">
   ${main}
@@ -233,7 +238,7 @@ function shell(c, { title: rawTitle, description, bodyClass = 'landing-page', ma
     ${copyright ? `<p class="lp-foot__copy">${esc(copyright)}</p>` : ''}
     ${socialList}
     <p class="lp-foot__powered">${creditHtml()}</p>
-    ${legalNav(c, 'lp-legal')}
+    ${legalNav(c, 'lp-legal', footerLinks)}
   </footer>`}
 </body>
 </html>
@@ -266,27 +271,32 @@ function renderLanding({ banners, linkLive = () => true, ...options }) {
   const banner = banners[c.lang] || Object.values(banners).find(Boolean) || null;
   const heroLink = isLinkAllowed(view.hero.link) && linkLive(view.hero.link) ? view.hero.link : '';
 
-  const hero = banner
+  const photo = banner && view.hero.cover === true;
+  const made = banner && view.hero.aiPicture === true ? `<small class="lp-hero__made">${esc(t('landing.aiPicture'))}</small>` : '';
+  const more = heroLink ? `<a class="btn btn--ghost-light btn--lg" ${linkAttrs(heroLink)}>${esc(t('landing.learnMore'))}${icon('chevron-right')}</a>` : '';
+
+  const hero = banner && !photo
     ? `<section class="lp-hero lp-hero--banner" aria-labelledby="lp-hero-title">
       <h1 class="visually-hidden" id="lp-hero-title">${esc(heroTitle)}</h1>
-      ${heroLink ? `<a class="lp-banner" ${linkAttrs(heroLink)}>` : '<div class="lp-banner">'}<img class="lp-banner__img" src="${attr(banner.url)}" alt="${attr(pick(view.hero.alt) || heroTitle)}" width="${banner.width}" height="${banner.height}" fetchpriority="high" decoding="async">${heroLink ? '</a>' : '</div>'}
+      ${heroLink ? `<a class="lp-banner" ${linkAttrs(heroLink)}>` : '<div class="lp-banner">'}<img class="lp-banner__img" src="${attr(banner.url)}" alt="${attr(pick(view.hero.alt) || heroTitle)}" width="${banner.width}" height="${banner.height}" fetchpriority="high" decoding="async">${heroLink ? '</a>' : '</div>'}${made}
     </section>`
-    : `<section class="lp-hero lp-hero--default" aria-labelledby="lp-hero-title">
+    : `<section class="lp-hero lp-hero--default${photo ? ' lp-hero--photo' : ''}" aria-labelledby="lp-hero-title">
+      ${photo ? `<img class="lp-hero__photo" src="${attr(banner.url)}" alt="${attr(pick(view.hero.alt))}" width="${banner.width}" height="${banner.height}" fetchpriority="high" decoding="async">${made}` : ''}
       <div class="lp-wrap lp-hero__inner">
         <div class="lp-hero__text">
           ${instName ? `<p class="lp-hero__eyebrow">${esc(instName)}</p>` : ''}
           <h1 class="lp-hero__title" id="lp-hero-title">${esc(heroTitle)}</h1>
           <p class="lp-hero__sub">${esc(heroSub)}</p>
-          ${heroLink ? `<div class="lp-hero__cta"><a class="btn btn--ghost-light btn--lg" ${linkAttrs(heroLink)}>${esc(t('landing.learnMore'))}${icon('chevron-right')}</a></div>` : ''}
+          <div class="lp-hero__cta">${more}<a class="btn btn--ghost-light btn--lg lp-hero__signin" href="/login">${esc(t('login.submit'))}</a></div>
         </div>
-        <div class="lp-hero__art" aria-hidden="true">
+        ${photo ? '' : `<div class="lp-hero__art" aria-hidden="true">
           <span class="lp-orbit lp-orbit--1"></span>
           <span class="lp-orbit lp-orbit--2"></span>
           <span class="lp-hero__emblem">${icon('cap')}</span>
           <span class="lp-chip lp-chip--a">${icon('building')}${esc(faculties ? t('landing.chipFaculties', { n: faculties }) : t('landing.chipPrograms'))}</span>
           <span class="lp-chip lp-chip--b">${icon('coins')}${esc(t('landing.chipScholarships'))}</span>
           <span class="lp-chip lp-chip--c">${icon('book')}${esc(t('landing.chipPractice'))}</span>
-        </div>
+        </div>`}
       </div>
     </section>`;
 
@@ -310,6 +320,7 @@ function renderLanding({ banners, linkLive = () => true, ...options }) {
   </main>`,
     jsonLd: organization(c),
     image: banner ? banner.url : '',
+    footerLinks: banner && !photo ? [['/login', 'login.submit']] : [],
   });
 }
 
@@ -317,9 +328,10 @@ function renderLanding({ banners, linkLive = () => true, ...options }) {
  * /news and /programs: with the university pages switched on they wear the same header and menu as
  * /edu/ (current page lit in the menu); otherwise a simple band that leads back to the front page.
  */
-function subPage(c, site, { heading, intro, items, title, description, jsonLd, styles = [] }) {
+function subPage(c, site, { heading, intro, items, title, description, jsonLd, styles = [], aiPictures = false }) {
   if (site) {
     return siteFrame(c, site, {
+      aiPictures,
       title,
       description,
       current: c.pagePath,
@@ -399,7 +411,7 @@ function directoryCards(c, sites) {
         ${s.cover ? `<img class="st-card__cover" src="${attr(s.cover)}" alt="" width="640" height="360" loading="lazy" decoding="async">` : `<span class="st-card__cover st-card__cover--none">${icon('building')}</span>`}
         <span class="st-card__body">
           <strong class="st-card__title">${esc(main)}</strong>
-          ${second && second !== main ? `<span class="dir-card__other">${esc(second)}</span>` : ''}
+          ${second && second !== main ? `<span class="dir-card__other" lang="${otherLang(c)}">${esc(second)}</span>` : ''}
         </span>
         <span class="dir-card__more">${esc(c.t('site.readMore'))}${icon('chevron-right')}</span>
       </a>
@@ -446,6 +458,7 @@ function renderPrograms({ site = null, facultyPages = [], linkLive = () => true,
     title: `${heading} · ${instName || appName}`,
     description: `${heading}${instName ? ` ${instName}` : ''}: ${everyone.map((p) => pick(p.name)).slice(0, 8).join(', ')}`,
     jsonLd: org,
+    aiPictures: Boolean(cards) && facultyPages.some((p) => p.aiPictures),
   });
 }
 
@@ -467,12 +480,29 @@ function renderUnits({ site, groups, ...options }) {
     title: `${heading} · ${instName || appName}`,
     description: `${heading} ${instName || appName}: ${filled.flatMap((g) => g.sites.map((s) => c.pick(s.name))).slice(0, 8).join(', ')}`,
     jsonLd: { ...organization(c), department: filled.flatMap((g) => g.sites.map((s) => ({ '@type': 'Organization', name: c.pick(s.name) }))) },
+    aiPictures: filled.some((g) => g.sites.some((s) => s.aiPictures)),
   });
 }
 
 // ---------- The university's own pages (/<folder>/, /edu/ by default) ----------
 
 const dateText = (lang, iso) => languages.formatDate(iso, { lang });
+
+const sheetScrim = '<label class="st-menu__scrim" for="st-menu-toggle" aria-hidden="true"></label>';
+const sheetHead = (c) => `<li class="st-menu__head"><strong>${esc(c.t('site.menuOpen'))}</strong><label class="btn btn--outline btn--sm" for="st-menu-toggle">${esc(c.t('common.close'))}</label></li>`;
+
+function siteTabs(c, tabs) {
+  const face = (name, label) => `<span class="app-nav__pill">${icon(name)}</span><span class="app-nav__label">${esc(label)}</span>`;
+  const tab = (x) => `<li><a class="app-nav__link" href="${attr(x.href)}"${x.here ? ' aria-current="page"' : ''}>${face(x.icon, x.label)}</a></li>`;
+  return `<nav class="st-tabs" aria-label="${attr(c.t('site.tabs'))}"><ul class="app-nav__bar">${tabs.map(tab).join('')}<li><label class="app-nav__link" for="st-menu-toggle">${face('menu', c.t('site.menuOpen'))}</label></li></ul></nav>`;
+}
+
+const mainTabs = (c, site, current) => [
+  { href: `/${site.folder}/`, icon: 'home', label: c.t('site.home') },
+  { href: '/news', icon: 'megaphone', label: c.t('landing.newsTitle') },
+  { href: '/programs', icon: 'cap', label: c.t('site.tab.programs') },
+  { href: '/contact', icon: 'phone', label: c.t('site.tab.contact') },
+].filter((x, i) => !i || c.linkLive(x.href)).map((x) => ({ ...x, here: x.href === current }));
 
 /** Header: logo and names, language, the highlighted button, then the menu with a search box. */
 function siteHeader(c, site, current) {
@@ -489,7 +519,7 @@ function siteHeader(c, site, current) {
   // A main item with a list under it: the list opens on hover or keyboard focus on wide windows (CSS only)
   // and is shown under its item inside the "Menu" panel on narrow ones. A main item without its own link
   // opens the first item of its list when clicked.
-  const menuItem = (m) => {
+  const menuItem = (m, i) => {
     const url = m.url || (m.children[0] && m.children[0].url) || '';
     // Posts, search and error pages have no menu item of their own (current is ''): nothing is lit there,
     // not even a main item that has no link of its own.
@@ -501,6 +531,7 @@ function siteHeader(c, site, current) {
       : `<button${inside ? ' class="is-current"' : ''} type="button" aria-haspopup="true">${label}</button>`;
     if (!m.children.length) return `<li class="st-menu__item">${top}</li>`;
     return `<li class="st-menu__item st-menu__item--sub">${top}${icon('chevron-down', 'icon st-menu__caret')}
+            <input class="st-sub__toggle visually-hidden" type="checkbox" id="st-sub-${i}" aria-label="${attr(t('site.subOpen', { name: pick(m.name) }))}"${here || inside ? ' checked' : ''}><label class="st-sub__open" for="st-sub-${i}">${icon('chevron-down')}</label>
             <ul class="st-sub">${m.children.map((ch) => `<li><a ${linkAttrs(ch.url)}${current && ch.url === current ? ' aria-current="page"' : ''}>${esc(pick(ch.name))}</a></li>`).join('')}</ul>
           </li>`;
   };
@@ -508,7 +539,7 @@ function siteHeader(c, site, current) {
     <div class="st-wrap st-head__row">
       <a class="st-brand" href="${attr(home)}">
         <img class="st-brand__logo" src="${attr(c.logo)}" alt="" width="56" height="56">
-        <span class="st-brand__names"><strong>${esc(first || c.appName)}</strong>${second && second !== first ? `<small>${esc(second)}</small>` : ''}</span>
+        <span class="st-brand__names"><strong>${esc(first || c.appName)}</strong>${second && second !== first ? `<small lang="${otherLang(c)}">${esc(second)}</small>` : ''}</span>
       </a>
       <div class="st-head__side">
         ${langLinks(c, 'segmented st-lang')}
@@ -517,9 +548,11 @@ function siteHeader(c, site, current) {
     </div>
     <nav class="st-menu" aria-label="${attr(t('site.menu'))}">
       <div class="st-wrap st-menu__row">
-        <input class="st-menu__toggle visually-hidden" type="checkbox" id="st-menu-toggle" aria-controls="st-menu-list">
+        <input class="st-menu__toggle visually-hidden" type="checkbox" id="st-menu-toggle" aria-controls="st-menu-list" autocomplete="off">
         <label class="st-menu__open" for="st-menu-toggle">${icon('menu')}<span>${esc(t('site.menuOpen'))}</span></label>
+        ${sheetScrim}
         <ul class="st-menu__list" id="st-menu-list">
+          ${sheetHead(c)}
           ${items.map(menuItem).join('\n          ')}
           ${menuExtra(c, { cta, links: footParts(c, site).links })}
         </ul>
@@ -532,11 +565,22 @@ function siteHeader(c, site, current) {
   </header>`;
 }
 
+function slideWords(c, slide) {
+  const line = (tag, cls, value) => {
+    const own = localText(value, c.lang, c.defaultLang);
+    return own.text ? `<${tag} class="${cls}"${langAttr(c, own.lang)}>${esc(own.text)}</${tag}>` : '';
+  };
+  const words = `${line('strong', 'st-slide__title', slide.title)}${line('span', 'st-slide__text', slide.text)}`;
+  return words && `<span class="st-slide__words">${words}</span>`;
+}
+
 /** Wide pictures that slide sideways (swipe or scroll). A small script adds arrows and turning when idle. */
 function siteSlides(c, site) {
   if (!site.slides.length) return '';
   const slides = site.slides.map((s, i) => {
     const img = `<img class="st-slide__img" src="${attr(s.url)}" alt="${attr(s.alt)}" width="${s.width}" height="${s.height}"${i === 0 ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async">`;
+    const words = slideWords(c, s);
+    if (words) return `<li class="st-slide st-slide--words">${s.link ? `<a class="st-slide__in" ${linkAttrs(s.link)}>${img}${words}</a>` : `<div class="st-slide__in">${img}${words}</div>`}</li>`;
     return `<li class="st-slide">${s.link ? `<a ${linkAttrs(s.link)}>${img}</a>` : img}</li>`;
   });
   return `<section class="st-slides" aria-label="${attr(c.t('site.slides'))}" aria-roledescription="carousel" data-prev="${attr(c.t('site.prev'))}" data-next="${attr(c.t('site.next'))}">
@@ -547,11 +591,12 @@ function siteSlides(c, site) {
 /** Cards for a list of posts, like a news board: cover, category, title, and the date at the bottom. */
 function siteFeed(c, site, posts, { summary = false } = {}) {
   if (!posts.length) return `<p class="lp-empty">${esc(c.t('site.noPosts'))}</p>`;
+  const covers = posts.some((p) => p.cover);
   return `<ul class="st-feed">${posts.map((p) => {
-    const tags = `${p.pinned ? `<span class="st-card__tag st-card__tag--pin">${esc(c.t('site.pinned'))}</span>` : ''}${p.categories[0] ? `<span class="st-card__tag">${esc(p.categories[0])}</span>` : ''}`;
+    const tags = `${p.pinned ? `<span class="st-card__tag st-card__tag--pin">${esc(c.t('site.pinned'))}</span>` : ''}${p.categories[0] ? `<span class="st-card__tag">${esc(nameIn(p.categories[0], c.lang, site))}</span>` : ''}`;
     return `<li>
       <a class="st-card" href="/${attr(site.folder)}/${attr(p.slug)}">
-        ${p.cover ? `<img class="st-card__cover" src="/media/${attr(p.cover)}" alt="" width="640" height="360" loading="lazy" decoding="async">` : `<span class="st-card__cover st-card__cover--none">${icon('docs')}</span>`}
+        ${p.cover ? `<img class="st-card__cover" src="/media/${attr(p.cover)}" alt="" width="640" height="360" loading="lazy" decoding="async">` : covers ? `<span class="st-card__cover st-card__cover--none">${icon('docs')}</span>` : ''}
         <span class="st-card__body">
           ${tags ? `<span class="st-card__tags">${tags}</span>` : ''}
           <strong class="st-card__title"${langAttr(c, p.titleLang)}>${esc(p.title)}</strong>
@@ -562,6 +607,8 @@ function siteFeed(c, site, posts, { summary = false } = {}) {
     </li>`;
   }).join('\n    ')}</ul>`;
 }
+
+const coversByAi = (posts) => posts.some((p) => p.cover && p.aiPictures);
 
 const BOARD_SIZE = 8; // two rows of four on the home page
 const POSTS_PER_PAGE = 12;
@@ -580,7 +627,7 @@ function footParts(c, site) {
   return { contact, links };
 }
 
-function siteFooter(c, site) {
+function siteFooter(c, site, aiPictures = false) {
   const { t, inst, lang, appName } = c;
   const first = lang === 'en' ? inst.name || inst.nameLocal : inst.nameLocal || inst.name;
   const second = c.langs.length > 1 ? (lang === 'en' ? inst.nameLocal : inst.name) : '';
@@ -590,7 +637,7 @@ function siteFooter(c, site) {
       <div class="st-foot__about">
         <a class="st-foot__brand" href="/${attr(site.folder)}/">
           <img class="st-foot__logo" src="${attr(c.logo)}" alt="" width="44" height="44" loading="lazy">
-          <span class="st-foot__names"><strong>${esc(first || appName)}</strong>${second && second !== first ? `<small>${esc(second)}</small>` : ''}</span>
+          <span class="st-foot__names"><strong>${esc(first || appName)}</strong>${second && second !== first ? `<small lang="${otherLang(c)}">${esc(second)}</small>` : ''}</span>
         </a>
         ${socialLinks(c, 'lp-social st-foot__social')}
       </div>
@@ -600,7 +647,7 @@ function siteFooter(c, site) {
     <div class="st-foot__bar">
       <div class="st-wrap st-foot__barrow">
         ${copyrightText(c) ? `<p>${esc(copyrightText(c))}</p>` : ''}
-        <p>${creditHtml()}</p>
+        <p>${creditHtml()}</p>${aiPictures ? `\n        <p>${esc(t('faculty.aiPictures'))}</p>` : ''}
         ${legalNav(c, 'lp-legal st-foot__legal')}
       </div>
     </div>
@@ -623,11 +670,9 @@ function siteHighlight(c, site, pinned) {
   return `<section class="st-section st-board" aria-labelledby="st-highlight">
         ${boardHead(c, 'st-highlight', c.t('site.highlights'), pinned.length > 1 ? '/news?pinned=1' : '')}
         <article class="st-feature">
-          <a class="st-feature__media" href="${attr(href)}" tabindex="-1" aria-hidden="true">${p.cover
-    ? `<img class="st-feature__img" src="/media/${attr(p.cover)}" alt="" width="1200" height="800" loading="lazy" decoding="async">`
-    : `<span class="st-feature__img st-card__cover--none">${icon('docs')}</span>`}</a>
+          ${p.cover ? `<a class="st-feature__media" href="${attr(href)}" tabindex="-1" aria-hidden="true"><img class="st-feature__img" src="/media/${attr(p.cover)}" alt="" width="1200" height="800" loading="lazy" decoding="async"></a>` : ''}
           <div class="st-feature__body">
-            ${p.categories[0] ? `<span class="st-card__tags"><span class="st-card__tag">${esc(p.categories[0])}</span></span>` : ''}
+            ${p.categories[0] ? `<span class="st-card__tags"><span class="st-card__tag">${esc(nameIn(p.categories[0], c.lang, site))}</span></span>` : ''}
             <h3 class="st-feature__title"${langAttr(c, p.titleLang)}><a href="${attr(href)}">${esc(p.title)}</a></h3>
             <p class="st-feature__date">${icon('calendar')}<time datetime="${attr(p.createdAt)}">${esc(dateText(c.lang, p.createdAt))}</time></p>
             ${p.summary ? `<p class="st-feature__summary"${langAttr(c, p.titleLang)}>${esc(p.summary)}</p>` : ''}
@@ -637,7 +682,7 @@ function siteHighlight(c, site, pinned) {
       </section>`;
 }
 
-function siteFrame(c, site, { title, description, current, content, jsonLd, image = '', robots, slides = false, styles = [], script = '' }) {
+function siteFrame(c, site, { title, description, current, content, jsonLd, image = '', robots, slides = false, styles = [], script = '', aiPictures = false }) {
   return shell(c, {
     title,
     description,
@@ -647,14 +692,15 @@ function siteFrame(c, site, { title, description, current, content, jsonLd, imag
     // (or a page that brings its own, such as the contact forms).
     script: script || (slides && site.slides.length > 1 ? '/js/core/lazy.js?page=site-public' : ''),
     footerLang: false,
-    footer: siteFooter(c, site),
+    footer: siteFooter(c, site, aiPictures),
     robots,
     image,
     jsonLd,
     main: `${siteHeader(c, site, current)}
   <main>
     ${content}
-  </main>`,
+  </main>
+  ${siteTabs(c, mainTabs(c, site, current))}`,
   });
 }
 
@@ -685,6 +731,8 @@ function renderSiteHome({ site, home: rawHome, posts: rawPosts, ...options }) {
     jsonLd: organization(c),
     image: site.slides[0] ? site.slides[0].url : '',
     slides: true,
+    styles: richStyles(home && home.blocks),
+    aiPictures: Boolean(home && home.aiPictures) || coversByAi([...pinned.slice(0, 1), ...board.slice(0, BOARD_SIZE)]),
   });
 }
 
@@ -714,8 +762,8 @@ function renderSitePost({ site, page: rawPage, views = 0, ...options }) {
   const cover = page.cover ? `/media/${page.cover}` : '';
   const meta = [
     `<li>${icon('clock')}<time datetime="${attr(page.createdAt)}">${esc(dateText(lang, page.createdAt))}</time></li>`,
-    page.author ? `<li>${icon('user')}<span>${esc(page.author)}</span></li>` : '',
-    page.categories.length ? `<li>${icon('folder')}<span>${page.categories.map((name) => `<a href="${attr(categoryHref(name))}">${esc(name)}</a>`).join(', ')}</span></li>` : '',
+    page.author ? `<li>${icon('user')}<span>${esc(nameIn(page.author, c.lang, site))}</span></li>` : '',
+    page.categories.length ? `<li>${icon('folder')}<span>${page.categories.map((name) => `<a href="${attr(categoryHref(name))}">${esc(nameIn(name, c.lang, site))}</a>`).join(', ')}</span></li>` : '',
     `<li>${icon('eye')}<span>${esc(t('site.views', { n: views.toLocaleString(lang === 'th' ? 'th-TH' : 'en-US') }))}</span></li>`,
   ].join('');
   const files = page.attachments.length ? `<ul class="st-files" aria-label="${attr(t('site.files'))}">${page.attachments.map((a) => `<li>
@@ -742,6 +790,8 @@ function renderSitePost({ site, page: rawPage, views = 0, ...options }) {
     current: `/${site.folder}/${page.slug}`, // a menu item that leads to this post is lit
     content,
     image: cover,
+    styles: richStyles(page.blocks),
+    aiPictures: page.aiPictures === true,
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'Article',
@@ -778,7 +828,7 @@ function renderBlock(c, mediaBase, s, i, { wide = false } = {}) {
   const media = (file) => `${attr(mediaBase)}${attr(file)}`;
   const head = s.title ? `<h2 class="bk__title" id="${id}-title">${esc(s.title)}</h2>` : '';
   const label = s.title ? `aria-labelledby="${id}-title"` : `aria-label="${attr(c.t(`blocks.type.${s.type}`))}"`;
-  const picture = (file, w = 960, h = 720) => (file ? `<figure class="bk__media"><img src="${media(file)}" alt="" width="${w}" height="${h}" loading="lazy" decoding="async"></figure>` : '');
+  const picture = (file, w = 960, h = 720) => (file ? `<figure class="bk__media"><img src="${media(file)}" alt="${attr(s.alt)}" width="${w}" height="${h}" loading="lazy" decoding="async"></figure>` : '');
   let body = '';
   if (s.type === 'text') {
     body = `<div class="bk-split${s.image ? ` bk-split--${s.side}` : ''}">
@@ -792,15 +842,20 @@ function renderBlock(c, mediaBase, s, i, { wide = false } = {}) {
           ${picture(s.image, 720, 960)}
         </div>`;
   } else if (s.type === 'image') {
-    body = `${head}${s.image ? `<figure class="bk-figure"><img src="${media(s.image)}" alt="${attr(s.caption)}" width="1600" height="900" loading="lazy" decoding="async">${s.caption ? `<figcaption>${esc(s.caption)}</figcaption>` : ''}</figure>` : ''}`;
+    body = `${head}${s.image ? `<figure class="bk-figure"><img src="${media(s.image)}" alt="${attr(s.alt || s.caption)}" width="1600" height="900" loading="lazy" decoding="async">${s.caption ? `<figcaption>${esc(s.caption)}</figcaption>` : ''}</figure>` : ''}`;
   } else if (s.type === 'video') {
-    body = `${head}${s.video ? `<figure class="bk-figure"><video src="${media(s.video)}" controls preload="metadata" playsinline></video>${s.caption ? `<figcaption>${esc(s.caption)}</figcaption>` : ''}</figure>` : ''}`;
+    const start = s.image ? `poster="${media(s.image)}" width="1600" height="900" preload="none"${s.alt ? ` aria-label="${attr(s.alt)}"` : ''}` : 'preload="metadata"';
+    const open = s.background ? '<figure class="bk-figure bk-figure--ambient"><video data-ambient' : '<figure class="bk-figure"><video';
+    const how = s.background ? 'muted loop disablepictureinpicture disableremoteplayback' : 'controls';
+    body = `${head}${s.video ? `${open} src="${media(s.video)}" ${how} ${start} playsinline></video>${s.caption ? `<figcaption>${esc(s.caption)}</figcaption>` : ''}</figure>` : ''}`;
   } else if (s.type === 'map') {
     const where = `${s.place ? `<strong class="bk-place">${esc(s.place)}</strong>` : ''}${s.address.length ? `<p>${s.address.map(esc).join('<br>')}</p>` : ''}`;
     body = `${head}<div class="bk-map">
           ${where ? `<div class="bk-map__card">${icon('building')}<div>${where}</div></div>` : ''}
           ${s.map ? `<iframe class="bk-map__frame" src="${attr(s.map)}" title="${attr(s.place || s.title || c.t('blocks.type.map'))}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>` : ''}
         </div>`;
+  } else if (RICH_TYPES.includes(s.type)) {
+    body = richBody(s, { esc, attr, multiline, media, head, headingId: `${id}-title`, label, linkOf: (url) => (isLinkAllowed(url) && c.linkLive(url) ? linkAttrs(url) : '') });
   } else {
     const rows = [
       s.address.length ? `<li>${icon('building')}<span>${s.address.map(esc).join('<br>')}</span></li>` : '',
@@ -820,6 +875,7 @@ function renderBlock(c, mediaBase, s, i, { wide = false } = {}) {
     : `<section class="bk bk--${s.type}" id="${id}" ${label}${own}>${body}</section>`;
 }
 
+const richStyles = (blocks) => (isRich(blocks) ? ['/css/pages/site-blocks.css'] : []);
 const renderBlocks = (c, mediaBase, blocks, options) => blocks.map((b, i) => renderBlock(c, mediaBase, b, i, options)).join('\n    ');
 /** Headings of the blocks, as a list of jumps to them. */
 const blockNav = (c, blocks) => blocks.map((b, i) => (b.title ? `<li${langAttr(c, b.lang)}><a href="#bk-${i + 1}">${esc(b.title)}</a></li>` : '')).join('');
@@ -879,15 +935,17 @@ function renderFacultySite({ site, faculty: rawSite, page: rawPage = null, previ
     <div class="st-wrap st-head__row">
       <a class="st-brand" href="${attr(base)}">
         <img class="st-brand__logo" src="${attr(c.logo)}" alt="" width="56" height="56">
-        <span class="st-brand__names"><strong>${esc(name)}</strong><small>${esc([other !== name ? other : '', instName].filter(Boolean).join(' · '))}</small></span>
+        <span class="st-brand__names"><strong>${esc(name)}</strong><small>${[other && other !== name ? `<span lang="${otherLang(c)}">${esc(other)}</span>` : '', esc(instName)].filter(Boolean).join(' · ')}</small></span>
       </a>
       ${visit ? `<div class="st-head__side">${visit}</div>` : ''}
     </div>
     <nav class="st-menu" aria-label="${attr(t('faculty.menu', { name }))}">
       <div class="st-wrap st-menu__row">
-        <input class="st-menu__toggle visually-hidden" type="checkbox" id="st-menu-toggle" aria-controls="st-menu-list">
+        <input class="st-menu__toggle visually-hidden" type="checkbox" id="st-menu-toggle" aria-controls="st-menu-list" autocomplete="off">
         <label class="st-menu__open" for="st-menu-toggle">${icon('menu')}<span>${esc(t('site.menuOpen'))}</span></label>
+        ${sheetScrim}
         <ul class="st-menu__list" id="st-menu-list">
+          ${sheetHead(c)}
           ${menu.map((m) => `<li class="st-menu__item"><a href="${attr(m.href)}"${m.here ? ' aria-current="page"' : ''}${langAttr(c, m.lang)}>${esc(m.label)}</a></li>`).join('\n          ')}
           ${menuExtra(c, { lang: false, cta: visit })}
         </ul>
@@ -908,8 +966,8 @@ function renderFacultySite({ site, faculty: rawSite, page: rawPage = null, previ
     </div>
     <div class="st-foot__bar">
       <div class="st-wrap st-foot__barrow">
-        <p>${esc(`© ${c.year} ${name} · ${instName || appName}`)}</p>
-        <p>${creditHtml()}</p>
+        ${instName && instName.toLowerCase() !== String(appName).toLowerCase() ? `<p>${esc(`© ${c.year} ${name} · ${instName}`)}</p>` : ''}
+        <p>${creditHtml()}</p>${fs.aiPictures ? `\n        <p>${esc(t('faculty.aiPictures'))}</p>` : ''}
         ${legalNav(c, 'lp-legal st-foot__legal')}
       </div>
     </div>
@@ -927,16 +985,22 @@ function renderFacultySite({ site, faculty: rawSite, page: rawPage = null, previ
     ${page.blocks.length ? renderBlocks(c, media, page.blocks, { wide: true }) : empty}`;
   } else {
     const nav = blockNav(c, fs.blocks);
-    content = `<div class="fc-hero">
+    const themed = fs.look && lookHero(fs, {
+      media: (file) => `${attr(media)}${attr(file)}`,
+      text: `<h1 class="fl-hero__name">${esc(name)}</h1>
+          ${other && other !== name ? `<p class="fl-hero__other" lang="${otherLang(c)}">${esc(other)}</p>` : ''}
+          ${fs.intro ? `<p class="fl-hero__intro"${langAttr(c, fs.introLang)}>${esc(fs.intro)}</p>` : ''}`,
+    });
+    content = `${themed || `<div class="fc-hero">
       ${fs.cover ? `<img class="fc-hero__img" src="${attr(media)}${attr(fs.cover)}" alt="" width="1920" height="600" fetchpriority="high" decoding="async">` : ''}
       <div class="st-wrap fc-hero__inner">
         <div class="fc-hero__names">
           <h1 class="fc-hero__name">${esc(name)}</h1>
-          ${other && other !== name ? `<p class="fc-hero__other">${esc(other)}</p>` : ''}
+          ${other && other !== name ? `<p class="fc-hero__other" lang="${otherLang(c)}">${esc(other)}</p>` : ''}
           ${fs.intro ? `<p class="fc-hero__intro"${langAttr(c, fs.introLang)}>${esc(fs.intro)}</p>` : ''}
         </div>
       </div>
-    </div>
+    </div>`}
     ${nav ? `<nav class="fc-nav" aria-label="${attr(t('faculty.sections'))}"><div class="st-wrap"><ul class="fc-nav__list">${nav}</ul></div></nav>` : ''}
     ${fs.blocks.length ? renderBlocks(c, media, fs.blocks, { wide: true }) : empty}`;
   }
@@ -945,8 +1009,8 @@ function renderFacultySite({ site, faculty: rawSite, page: rawPage = null, previ
   return shell(c, {
     title: `${title} · ${instName || appName}`,
     description: (page ? `${page.title} ${name}` : fs.intro || name).slice(0, 300),
-    bodyClass: 'landing-page site-page fc-page',
-    styles: ['/css/pages/site-public.css'],
+    bodyClass: `landing-page site-page fc-page${lookClass(fs.look)}`,
+    styles: ['/css/pages/site-public.css', ...richStyles(page ? page.blocks : fs.blocks), ...(fs.look ? ['/css/pages/faculty-look.css'] : [])],
     footerLang: false,
     footer,
     robots: preview ? 'noindex' : 'index, follow',
@@ -955,7 +1019,12 @@ function renderFacultySite({ site, faculty: rawSite, page: rawPage = null, previ
     main: `${header}
   <main>
     ${content}
-  </main>`,
+  </main>
+  ${siteTabs(c, [
+    { href: base, icon: 'home', label: t('site.home'), here: !page },
+    { href: `/${site.folder}/`, icon: 'building', label: t('site.tab.university') },
+    ...(c.linkLive('/programs') ? [{ href: '/programs', icon: 'cap', label: t('site.tab.programs') }] : []),
+  ])}`,
   });
 }
 
@@ -966,9 +1035,13 @@ function renderSiteSearch({ site, q, results: rawResults, ...options }) {
   const heading = q ? t('site.resultsFor', { q }) : t('site.search');
   const content = `<div class="st-wrap st-body">
       <h1 class="st-article__title">${esc(heading)}</h1>
-      ${q ? siteFeed(c, site, results, { summary: true }) : ''}
+      <form class="st-search st-search--light" action="/${attr(site.folder)}/search" method="get" role="search">
+        <input class="st-search__input" type="search" name="q" value="${attr(q)}" maxlength="80" placeholder="${attr(t('site.searchPlaceholder'))}" aria-label="${attr(t('site.search'))}">
+        <button class="st-search__go" type="submit" aria-label="${attr(t('site.search'))}">${icon('search')}</button>
+      </form>
+      ${!q ? '' : results.length ? siteFeed(c, site, results, { summary: true }) : `<p class="lp-empty">${esc(t('site.noResults'))}</p>`}
     </div>`;
-  return siteFrame(c, site, { title: `${heading} · ${instName || appName}`, description: heading, current: '', content, robots: 'noindex, follow' });
+  return siteFrame(c, site, { title: `${heading} · ${instName || appName}`, description: heading, current: '', content, robots: 'noindex, follow', aiPictures: coversByAi(results) });
 }
 
 /**
@@ -997,10 +1070,14 @@ function renderSitePosts({ site, posts: rawAll, page: asked = 1, pinnedOnly = fa
   const button = c.view.buttons.find((b) => b.key === 'news');
   const newsName = (button && c.pick(button.title)) || t('landing.newsTitle');
   const knownCategory = wanted ? all.flatMap((p) => p.categories).find((x) => x.toLowerCase() === wanted) || '' : '';
-  const heading = knownCategory || (pinnedOnly ? t('site.highlights') : newsName);
+  const heading = (knownCategory && nameIn(knownCategory, c.lang, site)) || (pinnedOnly ? t('site.highlights') : newsName);
   const filtered = pinnedOnly || category;
+  const categories = [...new Map(all.flatMap((p) => p.categories).map((x) => [x.toLowerCase(), x])).values()];
+  const chip = (href, label, here) => `<li><a class="st-cats__link" href="${attr(href)}"${here ? ' aria-current="page"' : ''}>${esc(label)}</a></li>`;
+  const categoryBar = categories.length ? `<nav class="st-cats" aria-label="${attr(t('site.categories'))}"><ul>${chip('/news', t('site.allPosts'), !filtered)}${categories.map((x) => chip(categoryHref(x), nameIn(x, c.lang, site), x.toLowerCase() === wanted)).join('')}</ul></nav>` : '';
   const content = `<div class="st-wrap st-body">
       <nav class="st-crumbs" aria-label="${attr(t('site.crumbs'))}"><a href="/${attr(site.folder)}/">${esc(t('site.home'))}</a><span aria-hidden="true">›</span>${filtered ? `<a href="/news">${esc(newsName)}</a><span aria-hidden="true">›</span>` : ''}<span aria-current="page">${esc(heading)}</span></nav>
+      ${categoryBar}
       <section class="st-section st-board" aria-labelledby="st-all">
         ${boardHead(c, 'st-all', heading, filtered ? '/news' : '', 'h1')}
         ${siteFeed(c, site, shown)}
@@ -1012,6 +1089,7 @@ function renderSitePosts({ site, posts: rawAll, page: asked = 1, pinnedOnly = fa
     description: `${heading} ${instName || appName}: ${shown.slice(0, 3).map((p) => p.title).join(', ')}`,
     current: '/news',
     content,
+    aiPictures: coversByAi(shown),
     // Later pages repeat what the first page and the posts themselves already offer.
     robots: page > 1 || filtered ? 'noindex, follow' : 'index, follow',
   });

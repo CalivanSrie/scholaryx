@@ -10,6 +10,7 @@ const { IDS, FILE_ID, newFileId } = require('../../db/admissions/rows');
 
 const FEATURE = 'admissions';
 const KEY_NAME = 'SCX_ADMISSIONS_KEY';
+const PREVIOUS_NAME = 'SCX_ADMISSIONS_KEY_PREVIOUS';
 const KEY_TEXT = /^[A-Za-z0-9_-]{43}$/;
 const API_PREFIXES = ['/api/apply', '/api/admissions'];
 const PAGE_PREFIXES = ['/apply', '/admissions-office'];
@@ -31,6 +32,10 @@ function keyProblem(raw) {
   return '';
 }
 
+const normalEmail = (email) => String(email || '').trim().toLowerCase();
+const subKeyOf = (keyBytes, label) => crypto.createHmac('sha256', keyBytes).update(`scholaryx-admissions:${label}`).digest();
+const emailHashWith = (keyBytes, email) => crypto.createHmac('sha256', subKeyOf(keyBytes, 'email')).update(normalEmail(email)).digest('base64url');
+
 const dbReady = (db) => Boolean(db) && REQUIRED_METHODS.every((m) => typeof db[m] === 'function');
 
 const cache = new WeakMap();
@@ -47,7 +52,11 @@ function forCtx(ctx) {
   const db = () => (dbReady(ctx.admissionsDb) ? ctx.admissionsDb : null);
   const ready = () => Boolean(db()) && keyState() === 'ok';
   const on = () => Boolean(ctx.features && ctx.features.on(FEATURE)) && ready();
-  const subKey = (label) => crypto.createHmac('sha256', Buffer.from(key(), 'base64url')).update(`scholaryx-admissions:${label}`).digest();
+  const previousKey = () => {
+    const raw = String(ctx.settings.secret(PREVIOUS_NAME) || '').trim();
+    return keyProblem(raw) ? '' : raw;
+  };
+  const keys = () => [key(), previousKey()].filter(Boolean);
 
   function seal(value) {
     if (Buffer.isBuffer(value)) return vault.sealWithKey(key(), value);
@@ -56,16 +65,15 @@ function forCtx(ctx) {
   function open(value) {
     if (Buffer.isBuffer(value)) {
       if (!vault.isSealed(value)) throw new Error('admissions: not sealed');
-      return vault.openWithKey(key(), value);
+      return vault.openWithKey(keys(), value);
     }
     const buf = Buffer.from(String(value || ''), 'base64');
     if (!vault.isSealed(buf)) throw new Error('admissions: not sealed');
-    return vault.openWithKey(key(), buf).toString('utf8');
+    return vault.openWithKey(keys(), buf).toString('utf8');
   }
   const sealJson = (obj) => seal(JSON.stringify(obj === undefined ? null : obj));
   const openJson = (text) => (text ? JSON.parse(open(text)) : null);
-  const normalEmail = (email) => String(email || '').trim().toLowerCase();
-  const emailHash = (email) => crypto.createHmac('sha256', subKey('email')).update(normalEmail(email)).digest('base64url');
+  const emailHash = (email) => emailHashWith(Buffer.from(keys().at(-1), 'base64url'), email);
 
   const filesRoot = () => {
     const dir = ctx.uploads && ctx.uploads.dir;
@@ -110,4 +118,4 @@ function forCtx(ctx) {
 
 const gone = (ctx) => !forCtx(ctx).on();
 
-module.exports = { FEATURE, KEY_NAME, API_PREFIXES, PAGE_PREFIXES, isAdmissionsApi, isAdmissionsPage, keyProblem, dbReady, forCtx, gone };
+module.exports = { FEATURE, KEY_NAME, API_PREFIXES, PAGE_PREFIXES, isAdmissionsApi, isAdmissionsPage, keyProblem, emailHashWith, dbReady, forCtx, gone };

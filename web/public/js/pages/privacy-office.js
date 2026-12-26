@@ -3,8 +3,10 @@ import { api } from '../core/api.js';
 import { $, h } from '../core/dom.js';
 import { t, pick, formatDate, langLabel } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { withProof } from '../components/proof-dialog.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { cardTable } from '../components/table-cards.js';
 
 const PAGE = 50;
 const KEY = /^[a-z][a-z0-9_.]{2,39}$/;
@@ -14,11 +16,7 @@ const REASONS = ['legal_duty', 'contract', 'unfounded', 'other'];
 const AUDIENCES = ['everyone', 'students', 'staff'];
 const dayText = (day) => (day ? formatDate(`${day}T12:00:00Z`) : '-');
 
-function say(text) {
-  const box = $('#po-message');
-  box.textContent = text || '';
-  box.hidden = !text;
-}
+const say = (text) => tell($('#po-message'), text);
 
 export function poField(label, input, hint = '') {
   const id = `po-${Math.random().toString(36).slice(2, 10)}`;
@@ -29,10 +27,10 @@ export function poField(label, input, hint = '') {
 
 export function poTable(columns, rows, caption = '') {
   return h('div', { class: 'table-scroll po-scroll', tabindex: '0' },
-    h('table', { class: 'data-table po-table' },
+    cardTable(h('table', { class: 'data-table po-table' },
       caption ? h('caption', { class: 'po-caption' }, caption) : '',
       h('thead', {}, h('tr', {}, ...columns.map((c) => h('th', { scope: 'col' }, c)))),
-      h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell) => h('td', {}, cell === null || cell === undefined || cell === '' ? '-' : cell)))))));
+      h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((cell) => h('td', {}, cell === null || cell === undefined || cell === '' ? '-' : cell))))))));
 }
 
 export function poError() {
@@ -222,7 +220,7 @@ async function requestsView(box) {
     ...['open', 'in_progress', 'answered', 'refused', 'withdrawn'].map((s) => h('option', { value: s, selected: requestFilter.status === s }, t(`privacy.status.${s}`))));
   const kind = h('select', {}, h('option', { value: '' }, t('privacy.office.allKinds')), ...KINDS.map((k) => h('option', { value: k, selected: requestFilter.kind === k }, t(`privacy.kind.${k}`))));
   const bar = h('form', { class: 'po-bar' }, poField(t('privacy.office.status'), status), poField(t('privacy.office.col.kind'), kind),
-    h('button', { type: 'submit', class: 'btn btn--primary' }, t('privacy.office.show')));
+    h('button', { type: 'submit', class: 'btn btn--outline' }, t('privacy.office.show')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     Object.assign(requestFilter, { status: status.value, kind: kind.value, offset: 0 });

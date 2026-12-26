@@ -129,6 +129,19 @@ module.exports = async function createAdmissionsJson(options, { ConflictError })
       return copy(row);
     },
 
+    async deleteRound(id, { expectedVersion = 0 } = {}) {
+      const cur = byId('rounds', id);
+      if (!cur || !versionOk(cur, expectedVersion)) throw new ConflictError('version');
+      if (cur.status !== 'draft') throw new ConflictError('status');
+      if (data.applications.some((a) => a.roundId === cur.id)) throw new ConflictError('applications');
+      data.rounds.splice(data.rounds.indexOf(cur), 1);
+      data.programmes = data.programmes.filter((p) => p.roundId !== cur.id);
+      data.documents = data.documents.filter((d) => d.roundId !== cur.id);
+      delete data.counters[cur.id];
+      await persist();
+      return true;
+    },
+
     async listProgrammes(roundId) {
       return data.programmes.filter((p) => p.roundId === String(roundId)).sort((a, b) => a.sort - b.sort || cmp(a.createdAt, b.createdAt) || cmp(a.id, b.id)).map(copy);
     },

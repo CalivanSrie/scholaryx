@@ -5,8 +5,10 @@ import { t, pick, hasText } from '../core/i18n.js';
 import { formatDateTime, formatNumber } from '../core/format.js';
 import { toast } from '../core/toast.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { showMore, whenNear } from '../components/reveal.js';
 import { skeletons } from '../components/states.js';
+import { lockedNote } from './view-only.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STATUS_ICON = { ok: 'check', warn: 'alert', fail: 'x', unknown: 'minus' };
@@ -20,11 +22,7 @@ const METRICS = [
 ];
 const LABELS = new Set(['data', 'uploads', 'forms', 'private', 'backups']);
 
-function say(text) {
-  const box = $('#sh-message');
-  box.textContent = text || '';
-  box.hidden = !text;
-}
+const say = (text) => tell($('#sh-message'), text);
 
 const statusTag = (status) => h('span', { class: `status-tag sh-status sh-status--${status}` }, icon(STATUS_ICON[status] || 'minus'), t(`health.status.${status}`));
 
@@ -83,6 +81,7 @@ function factsOf(p) {
         v.dirSync ? [t('health.conn.dirSync'), `${when(v.dirSync.lastRunAt)} · ${v.dirSync.lastOk === false ? t('health.job.failed') : v.dirSync.lastOk ? t('health.job.ok') : t('health.job.notRun')}`] : null,
         [t('health.conn.translator'), yes(v.translatorKey)],
         [t('health.conn.mailHost'), yes(v.mailHost)],
+        v.virusScan ? [t('health.conn.virusScan'), detailText(v.virusScan)] : null,
         v.checked ? [t('health.conn.smtp'), v.smtp ? detailText(v.smtp) : t('health.conn.notSet')] : null,
         v.checked ? [t('health.conn.ssoIssuer'), v.ssoIssuer ? detailText(v.ssoIssuer) : t('health.conn.notSet')] : null,
       ]);
@@ -91,6 +90,7 @@ function factsOf(p) {
         [t('health.rt.uptime'), t('health.unit.hours', { n: num((v.uptimeSeconds || 0) / 3600) })],
         [t('health.rt.node'), v.node || ''],
         v.app ? [t('health.rt.app'), v.app] : null,
+        v.processes ? [t('health.rt.processes'), formatNumber(v.processes)] : null,
         [t('health.rt.memory'), t('health.rt.memoryValue', { rss: num(v.rssMb), heap: num(v.heapUsedMb) })],
         [t('health.rt.loop'), metricText('ms', v.loopP99Ms)],
         Array.isArray(v.load) ? [t('health.rt.load'), v.load.map((n) => num(n, 2)).join(' · ')] : null,
@@ -108,14 +108,16 @@ function factsOf(p) {
   }
 }
 
+const roomy = matchMedia('(min-width: 45em)');
+const needsLook = (p) => p.status !== 'ok' || p.detail.length > 0;
+
 function card(p) {
   const detail = p.detail.length ? h('ul', { class: 'sh-detail' }, ...p.detail.map((c) => h('li', {}, detailText(c)))) : null;
-  return h('section', { class: 'sh-card', 'aria-labelledby': `sh-card-${p.key}` },
-    h('div', { class: 'sh-card__head' },
+  return h('details', { class: 'sh-card', open: needsLook(p) || roomy.matches },
+    h('summary', { class: 'sh-card__head' },
       h('h3', { class: 'sh-card__title', id: `sh-card-${p.key}` }, pick(p.name)),
       statusTag(p.status)),
-    factsOf(p),
-    detail);
+    h('div', { class: 'sh-card__body' }, factsOf(p), detail));
 }
 
 const JOB_NAMES = { 'dirsync.run': 'health.conn.dirSync' };
@@ -145,14 +147,47 @@ function renderJobs(probe) {
     h('td', { 'data-label': t('health.job.result') }, statusTag(j.status), ' ', jobResult(j)),
     h('td', { 'data-label': t('health.job.nextRun') }, j.on && j.nextRunAt ? formatDateTime(j.nextRunAt) : '—'))));
   showMore(body, { keep: (tr) => tr.dataset.status !== 'ok', after: body.closest('.table-scroll') });
+  $('#sh-jobs-more').open = roomy.matches || rows.some((j) => j.status !== 'ok');
 }
 
 function render(data) {
   const overall = $('#sh-overall');
   overall.replaceChildren(statusTag(data.overall), ' ', t(`health.overall.${data.overall}`));
   $('#sh-at').textContent = t(data.deep ? 'health.checkedDeepAt' : 'health.checkedAt', { when: formatDateTime(data.at) });
-  $('#sh-cards').replaceChildren(...data.probes.map(card));
+  $('#sh-cards').replaceChildren(...[...data.probes].sort((a, b) => Number(needsLook(b)) - Number(needsLook(a))).map(card));
   renderJobs(data.probes.find((p) => p.key === 'jobs'));
+}
+
+function readyItem(item) {
+  const how = `health.readyHow.${item.code}`;
+  return h('li', { class: 'sh-ready__item' },
+    h('p', { class: 'sh-ready__text' }, t(`health.ready.${item.code}`, item.data)),
+    hasText(how) ? h('p', { class: 'sh-hint' }, t(how, item.data)) : null);
+}
+
+function readyGroup(state, items) {
+  const list = h('ul', { class: 'sh-ready__list' }, ...items.map(readyItem));
+  const title = t(`health.readyGroup.${state}`, { n: items.length });
+  if (state === 'fix' || state === 'warn') return h('section', { class: `sh-ready__group sh-ready__group--${state}` }, h('h3', { class: 'sh-card__title' }, title), list);
+  return h('details', { class: 'sh-details' }, h('summary', {}, title), list);
+}
+
+function renderReadiness(data) {
+  const of = (state) => data.items.filter((i) => i.state === state);
+  const status = of('fix').length ? 'fail' : of('warn').length ? 'warn' : 'ok';
+  const n = of(status === 'fail' ? 'fix' : status).length;
+  $('#sh-ready-summary').replaceChildren(statusTag(status), ' ', t(`health.readySummary.${status}`, { n }));
+  $('#sh-ready').replaceChildren(...['fix', 'warn', 'confirm', 'ok'].filter((s) => of(s).length).map((s) => readyGroup(s, of(s))));
+  $('#sh-ready-panel').hidden = false;
+}
+
+async function loadReadiness() {
+  try {
+    renderReadiness(await api('/admin/health/readiness'));
+  } catch (err) {
+    $('#sh-ready-panel').hidden = true;
+    if (err.status !== 404) say(errorText(err));
+  }
 }
 
 function svg(tag, attrs) {
@@ -238,6 +273,7 @@ async function checkNow() {
   button.setAttribute('aria-busy', 'true');
   try {
     render(await api('/admin/health/check', { method: 'POST', body: {} }));
+    await loadReadiness();
     toast(t('health.checked'));
   } catch (err) {
     say(errorText(err));
@@ -252,8 +288,17 @@ start(async () => {
   $('#sh-reload').addEventListener('click', () => {
     say('');
     load().catch((err) => say(errorText(err)));
+    loadReadiness();
   });
-  await load();
+  try {
+    await load();
+  } catch (err) {
+    if (err.code !== 'demo_locked') throw err;
+    document.querySelectorAll('.sh-page > :not(#sh-message)').forEach((part) => { part.hidden = true; });
+    lockedNote($('#sh-message'));
+    return;
+  }
+  loadReadiness();
   $('#sh-sparks').replaceChildren(...skeletons(METRICS.length, 'spark'));
   whenNear($('#sh-sparks'), () => {
     historyNear = true;

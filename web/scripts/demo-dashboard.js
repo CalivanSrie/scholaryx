@@ -1,7 +1,12 @@
 'use strict';
 
 const { loadConfig, ROOT } = require('../server/lib/config');
-const { loadSecretsEnv } = require('../server/lib/settings');
+const { loadSecretsEnv, createSettings } = require('../server/lib/settings');
+const { createFeatures } = require('../server/lib/features');
+const { createAccess } = require('../server/lib/access');
+const { initVault } = require('../server/lib/vault');
+const { createAdvisors, supported: advisorsSupported } = require('../server/lib/advisors');
+const { forCtx: attendanceFor, supported: attendanceSupported } = require('../server/lib/attendance');
 const { createDb } = require('../server/db');
 const { refuseWhileRunning } = require('../server/lib/running-server');
 const { supported } = require('../server/lib/metrics');
@@ -10,7 +15,11 @@ const L = require('../server/lib/academics/legacy');
 const AR = require('../server/lib/academics/rules');
 const BR = require('../server/lib/bookings/rules');
 
+const clock = require('./lib/demo-clock');
+
 const SNAP_KINDS = new Set(['campus', 'faculty']);
+const EARLIER = [4, 3, 2, 1];
+const lessThen = (row, weeksAgo) => (row.of !== undefined || !Number.isInteger(row.value) ? row : { ...row, value: Math.round(row.value * (1 - 0.03 * weeksAgo)) });
 
 function treeOf(units) {
   const children = new Map();
@@ -32,9 +41,27 @@ function treeOf(units) {
   return { children, below };
 }
 
+async function flagStudents(db, config, envState, termId) {
+  const settings = createSettings({ appConfig: config.app, envState });
+  initVault(settings);
+  const features = createFeatures({ settings });
+  const access = createAccess(config.app, { features });
+  await access.reload(db);
+  const attendance = attendanceSupported(db) ? attendanceFor({ db, settings, access, features, mail: null }) : null;
+  if (attendance && attendance.on() && termId) {
+    let warned = 0;
+    for (const section of await db.listSections({ termId, limit: 500 })) warned += (await attendance.recompute(section)).length;
+    console.log(`  added ${warned} absence warning(s)`);
+  }
+  const advisors = createAdvisors({ db, settings, access, features });
+  if (!advisorsSupported(db) || !advisors.on()) return;
+  const run = await advisors.riskRun();
+  console.log(`  checked ${run.checked || 0} advisee(s) for low results and absence`);
+}
+
 async function main() {
   const dry = process.argv.includes('--dry');
-  loadSecretsEnv(ROOT);
+  const envState = loadSecretsEnv(ROOT);
   const config = loadConfig();
   if (!dry) refuseWhileRunning(config.database, config.root, 'the demo dashboard snapshots');
   const db = await createDb(config.database, { root: config.root });
@@ -46,6 +73,7 @@ async function main() {
   const today = BR.dayOf(Date.now(), AR.DEFAULT_SETTINGS.timezone);
   const terms = (await db.listTerms()).sort(L.compareTerms);
   const termId = terms.length ? AR.currentTermOf(terms, { today }) : '';
+  if (!dry) await flagStudents(db, config, envState, termId);
   const term = terms.find((t) => t.id === termId);
   const year = term && Number(term.year) ? (Number(term.year) > 2400 ? Number(term.year) - 543 : Number(term.year)) : Number(today.slice(0, 4));
   const targets = [top.id, ...units.filter((u) => u.active !== false && SNAP_KINDS.has(u.kind)).map((u) => u.id)];
@@ -70,6 +98,11 @@ async function main() {
       if (!dry) {
         await db.saveMetricSnapshot({ metric: def.key, unitId, termId: hasTerm && termId ? termId : null, byKey, day: today, rows, computedAt: new Date().toISOString() });
         saved += 1;
+        for (const weeksAgo of clock.live() ? EARLIER : []) {
+          const day = clock.plus(today, -7 * weeksAgo);
+          await db.saveMetricSnapshot({ metric: def.key, unitId, termId: hasTerm && termId ? termId : null, byKey, day, rows: rows.map((r) => lessThen(r, weeksAgo)), computedAt: `${day}T03:00:00.000Z` });
+          saved += 1;
+        }
       }
     }
   }

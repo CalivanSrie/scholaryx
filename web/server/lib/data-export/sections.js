@@ -129,7 +129,7 @@ defineSection({ key: 'exams', name: { en: 'Exam timetable', th: 'ตาราง
 defineSection({ key: 'attendance', name: { en: 'Attendance', th: 'การเข้าเรียน' }, ...service('attendance', own('attendance'), (x, user, ctx) => perTerm(ctx, user, (termId) => x.me(user, q({ termId })))) });
 defineSection({ key: 'assignments', name: { en: 'Assignments', th: 'งานที่มอบหมาย' }, ...service('assignments', own('assignments'), (x, user, ctx) => perTerm(ctx, user, (termId) => pages((p) => x.me(user, p), { termId, status: 'all' }))) });
 defineSection({ key: 'advisors', name: { en: 'Advisor appointments', th: 'การนัดพบอาจารย์ที่ปรึกษา' }, ...service('advisors', own('advisors'), (x, user) => x.me(user)) });
-defineSection({ key: 'feedback', name: { en: 'Feedback with your name', th: 'ข้อเสนอแนะที่ส่งในนามของคุณ' }, ...service('feedback', own('feedback'), (x, user) => pages((p) => x.me(user, p))) });
+defineSection({ key: 'feedback', name: { en: 'Feedback with your name', th: 'ข้อเสนอแนะที่ส่งในนามของท่าน' }, ...service('feedback', own('feedback'), (x, user) => pages((p) => x.me(user, p))) });
 defineSection({ key: 'issues', name: { en: 'Problem reports', th: 'การแจ้งปัญหา' }, ...service('issues', own('issues'), (x, user) => pages((p) => x.me(user, p), { status: 'all' })) });
 defineSection({ key: 'bookings', name: { en: 'Room and equipment bookings', th: 'การจองห้องและอุปกรณ์' }, ...service('bookings', own('bookings'), (x, user) => pages((p) => x.me(user, p), { status: 'all' })) });
 defineSection({ key: 'fees', name: { en: 'Fees, payments and receipts', th: 'ค่าธรรมเนียม การชำระเงิน และใบเสร็จ' }, ...service('fees', own('fees'), (x, user) => x.me(user, q({}))) });

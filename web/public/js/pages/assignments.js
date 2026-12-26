@@ -4,7 +4,8 @@ import { h } from '../core/dom.js';
 import { t, pick } from '../core/i18n.js';
 import { setUpTabs, table, field, say } from './office-tabs.js';
 import { teachView } from './assignments-teach.js';
-import { P, enc, fail, btn, when, statusText, fileLink, filePicker } from './assignments-common.js';
+import { showRefusal, clearRefusal } from '../core/field-errors.js';
+import { P, enc, asgError, btn, when, statusText, fileLink, filePicker } from './assignments-common.js';
 
 const PAGE = 50;
 const LOCK = '-LOCK-';
@@ -44,7 +45,7 @@ async function list(box, state) {
     h('div', { class: 'asg-bar' }, field(t('assignments.term'), term), field(t('assignments.show'), status)),
     data.lockLink ? lockBox(data.lockLink) : '',
     rows.length ? table(P, [t('assignments.col.title'), t('assignments.col.course'), t('assignments.col.due'), t('assignments.col.late'), t('assignments.col.status'),
-      t('assignments.col.score')], rows) : h('p', { class: 'asg-message' }, t('assignments.noneHere')),
+      t('assignments.col.score')], rows) : h('p', { class: 'empty' }, t('assignments.noneHere')),
     pager,
   );
 }
@@ -54,25 +55,27 @@ function submitForm(box, data, reload) {
   const s = data.submission;
   const parts = [];
   let fileIds = (s.files || []).map((f) => f.id);
-  if (a.maxFiles > 0) {
-    const picker = filePicker({ sectionId: a.sectionId, max: a.maxFiles, initial: s.files || [], onChange: (l) => { fileIds = l.map((f) => f.id); } });
-    parts.push(picker.box);
-  }
+  const error = h('p', { class: 'asg-warn', role: 'alert', hidden: true });
+  const picker = a.maxFiles > 0 ? filePicker({ sectionId: a.sectionId, max: a.maxFiles, initial: s.files || [], onChange: (l) => { fileIds = l.map((f) => f.id); } }) : null;
+  if (picker) parts.push(picker.box);
   const text = a.allowText ? h('textarea', { rows: '8', maxlength: '10000' }) : null;
   if (text) {
     text.value = s.text || '';
     parts.push(field(t('assignments.answerText'), text));
   }
   const form = h('form', { class: 'asg-form' }, h('h2', { class: 'asg-subtitle' }, s.attempt ? t('assignments.resubmit') : t('assignments.submit')), ...parts,
-    h('div', { class: 'asg-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, t('assignments.send'))));
+    error, h('div', { class: 'asg-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, t('assignments.send'))));
+  const inputs = { fileIds: picker && picker.input, text: text || (picker && picker.input) };
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    clearRefusal(inputs, error);
     try {
       await api(`/assignments/${enc(a.id)}/me`, { method: 'PUT', body: { version: s.version, fileIds, ...(text ? { text: text.value } : {}) } });
       say(P, t('assignments.sent'));
       reload();
     } catch (err) {
-      fail(err);
+      const nothing = err && err.data && err.data.fields && err.data.fields.text === 'empty';
+      showRefusal(nothing ? { inputs, err: { at: 'text' }, box: error, text: () => t(text && picker ? 'assignments.needEither' : text ? 'assignments.needText' : 'files.needOne') } : { inputs, err, box: error, text: asgError });
     }
   });
   return form;
@@ -95,7 +98,7 @@ async function detail(box, id) {
     [t('assignments.maxScore'), Number(a.maxScore) > 0 ? String(a.maxScore) : t('assignments.notScored')],
     [t('assignments.col.status'), statusText(s.status, s.late)],
     s.submittedAt ? [t('assignments.submittedAt'), `${when(s.submittedAt)} · ${t('assignments.attempt', { n: String(s.attempt) })}`] : null,
-    s.resubmitUntil ? [t('assignments.resubmitUntil'), when(s.resubmitUntil)] : null,
+    s.resubmitUntil ? [t('assignments.resubmitUntil'), when(Date.parse(s.resubmitUntil) < Date.parse(a.dueAt) ? a.dueAt : s.resubmitUntil)] : null,
     Number(a.maxScore) > 0 ? [t('assignments.col.score'), scoreCell(s, a.maxScore)] : null,
   ].filter(Boolean);
   box.replaceChildren(
@@ -119,7 +122,7 @@ start(async () => {
   const params = new URLSearchParams(location.search);
   const id = params.get('id') || '';
   const sectionId = params.get('section') || '';
-  const show = setUpTabs(P, 'assignments', [a.own ? 'mine' : '', a.teaching ? 'teach' : ''], {
+  const show = setUpTabs(P, 'assignments', [a.own ? 'mine' : '', a.teaching || a.outside ? 'teach' : ''], {
     mine: (box) => (id && location.hash !== '#mine' ? detail(box, id) : list(box, { status: 'open', offset: 0, termId: '' })),
     teach: (box) => teachView(box, { sectionId, assignmentId: id }),
   });

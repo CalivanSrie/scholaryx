@@ -25,7 +25,7 @@ export function toast(message, { tone = 'info', action = null, duration = 4500, 
   region().append(el);
   if (stays) {
     close.addEventListener('click', () => el.remove());
-    return;
+    return el;
   }
   let timer = setTimeout(() => el.remove(), duration);
   const hold = () => clearTimeout(timer);
@@ -34,4 +34,5 @@ export function toast(message, { tone = 'info', action = null, duration = 4500, 
   el.addEventListener('pointerleave', resume);
   el.addEventListener('focusin', hold);
   el.addEventListener('focusout', resume);
+  return el;
 }

@@ -46,7 +46,7 @@ function register(route, ctx) {
     const x = manager(user);
     take('reads', user.id);
     res.setHeader('Cache-Control', 'no-store');
-    return x.view(user, query);
+    return { ...(await x.view(user, query)), runWait: limits.runs.waitFor('all') };
   }, opt);
 
   route('POST', '/api/admin/backups/run', async ({ req, user, body }) => {

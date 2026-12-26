@@ -126,7 +126,8 @@ module.exports = function gradesPostgres({ rows, one, inTransaction, ConflictErr
       const me = `$${params.push(String(mine.userId))}`;
       const taught = `$${params.push((Array.isArray(mine.sectionIds) ? mine.sectionIds : []).map(String))}::text[]`;
       reach.push(`(scx_grade_changes.created_by = ${me} AND (COALESCE(scx_grade_changes.section_id = ANY(${taught}), FALSE)
-        OR (scx_grade_changes.kind = 'appeal' AND scx_grade_changes.user_ids @> ARRAY[${me}]::text[])))`);
+        OR (scx_grade_changes.kind = 'appeal' AND scx_grade_changes.user_ids @> ARRAY[${me}]::text[])))
+        OR (scx_grade_changes.kind = 'appeal' AND COALESCE(scx_grade_changes.section_id = ANY(${taught}), FALSE))`);
     }
     if (reach.length) where.push(`(${reach.join(' OR ')})`);
     if (kind) where.push(`kind = $${params.push(kind)}`);

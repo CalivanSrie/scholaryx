@@ -62,7 +62,7 @@ function build() {
   )));
 
   $('#lp-hero-texts').replaceChildren(...pair('hero.title', 'admin.landing.heroTitle', 80), ...pair('hero.subtitle', 'admin.landing.heroSubtitle', 200),
-    ...pair('hero.alt', 'admin.landing.heroAlt', 200));
+    ...pair('hero.alt', 'admin.landing.heroAlt', 200), toggle('hero.cover', t('admin.landing.heroCover')), toggle('hero.aiPicture', t('admin.landing.heroAiPicture')));
 
   $('#lp-buttons').replaceChildren(...BUTTONS.map((key) => h('div', { class: 'landing__button' },
     h('div', { class: 'landing__button-head' },

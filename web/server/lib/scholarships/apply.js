@@ -2,8 +2,9 @@
 
 const crypto = require('node:crypto');
 const R = require('./rules');
+const { holdOwnFiles } = require('../keyed-lock');
 
-const OWN_STATUSES = ['draft', 'submitted', 'returned', 'in_review', 'awarded', 'not_awarded', 'withdrawn'];
+const OWN_STATUSES = ['draft', 'submitted', 'returned', 'in_review', 'awarded', 'not_awarded', 'withdrawn', 'cancelled'];
 const APPLY_KEYS = ['callId', 'statement', 'documents', 'shareGpax', 'idemKey'];
 const EDIT_KEYS = ['version', 'statement', 'documents', 'shareGpax'];
 
@@ -87,17 +88,25 @@ module.exports = function apply(svc) {
     return { call: svc.pubCall(call, { eligible: svc.rights.isStudent(user) && reason === null, reason, statement: svc.statementOn() }) };
   };
 
-  svc.shownStatus = (a, call) => (['awarded', 'not_awarded'].includes(a.status) && !svc.announced(call) ? 'in_review' : a.status);
+  svc.endedByCall = (a, call) => {
+    if (!call || call.status !== 'cancelled') return false;
+    if (['draft', 'submitted', 'returned'].includes(a.status)) return true;
+    return a.status === 'withdrawn' && Boolean(a.decidedAt) && Date.parse(a.decidedAt) >= Date.parse(call.closedAt || call.updatedAt);
+  };
+  svc.shownStatus = (a, call) => {
+    if (svc.endedByCall(a, call)) return 'cancelled';
+    return ['awarded', 'not_awarded'].includes(a.status) && !svc.announced(call) ? 'in_review' : a.status;
+  };
 
-  const usedFiles = async (user) => {
-    const own = await db.listScholarshipApplications({ studentId: user.id, limit: 500 });
+  svc.usedFiles = async (studentId) => {
+    const own = await db.listScholarshipApplications({ studentId, limit: 500 });
     return new Set(own.flatMap((a) => a.documents.map((d) => d.fileId)));
   };
 
   svc.upload = async (user, buffer) => {
     if (!svc.rights.active(user) || !svc.rights.isStudent(user) || !svc.files || !svc.hasKey()) throw svc.fail(404, 'not_found');
     try {
-      return { file: await svc.files.save(user.id, buffer, await usedFiles(user)) };
+      return { file: await svc.files.save(user.id, buffer, () => svc.usedFiles(user.id)) };
     } catch (err) {
       if (err.code === 'records_key_missing') throw svc.fail(404, 'not_found');
       if (err.code === 'too_many_files') throw svc.fail(409, 'too_many_files');
@@ -167,8 +176,9 @@ module.exports = function apply(svc) {
       idemKey: idem.key, idemHash: idem.hash, createdAt: svc.nowIso(), submittedAt: null, decidedAt: null,
     };
     try {
-      return { application: svc.ownApp(await db.saveScholarshipApplication(row, { expectedVersion: 0 }), call) };
+      return { application: svc.ownApp(await db.saveScholarshipApplication(row, { expectedVersion: 0, today: svc.today() }), call) };
     } catch (err) {
+      if (svc.conflict(err) && err.field === 'call_closed') throw svc.fail(409, 'call_closed');
       if (svc.conflict(err) && err.field === 'idem') {
         const [again] = await db.listScholarshipApplications({ idemKey: idem.key, limit: 1 });
         if (again && again.studentId === user.id && again.idemHash === idem.hash) return { application: svc.ownApp(again, call) };
@@ -195,11 +205,18 @@ module.exports = function apply(svc) {
     if (version !== a.version || !['draft', 'returned'].includes(a.status)) throw svc.fail(409, 'application_changed');
     const draft = await readDraft(user, call, given, a);
     try {
-      return { application: svc.ownApp(await db.saveScholarshipApplication({ ...a, ...draft }, { expectedVersion: a.version }), call) };
+      return { application: svc.ownApp(await db.saveScholarshipApplication({ ...a, ...draft, reviews: undefined }, { expectedVersion: a.version }), call) };
     } catch (err) {
       if (svc.conflict(err)) throw svc.fail(409, 'application_changed');
       throw err;
     }
+  };
+
+  const closeCase = async (caseId, byId) => {
+    const e = svc.flow();
+    const c = caseId && e && typeof db.getCase === 'function' ? await db.getCase(caseId) : null;
+    if (c && ['pending', 'returned'].includes(c.status)) await e.cancel(c.id, byId, { authorised: true });
+    return Boolean(c);
   };
 
   svc.submit = async (user, id, body) => {
@@ -212,6 +229,7 @@ module.exports = function apply(svc) {
     if (reason) throw svc.fail(409, 'not_eligible');
     const have = new Set(a.documents.map((d) => d.key));
     if (call.documents.some((d) => d.required && !have.has(d.key))) throw svc.fail(409, 'documents_missing');
+    for (const d of a.documents) if (!svc.files || !(await svc.files.meta(user.id, d.fileId))) throw svc.fail(409, 'documents_missing');
     if (call.eligibility.showGpax && !a.shareGpax) throw svc.fail(400, 'consent_needed');
     const e = svc.requireEngine();
     const advisor = call.advisorStep ? await svc.advisorOf(user) : null;
@@ -219,8 +237,9 @@ module.exports = function apply(svc) {
     const caseId = reopen ? a.caseId : `wf_${crypto.randomBytes(12).toString('base64url')}`;
     let saved;
     try {
-      saved = await db.submitScholarshipApplication({ id: a.id, expectedVersion: a.version, maxOpen: svc.config().maxOpen, at: svc.nowIso(), unitId: user.orgUnitId || null, caseId });
+      saved = await db.submitScholarshipApplication({ id: a.id, expectedVersion: a.version, maxOpen: svc.config().maxOpen, at: svc.nowIso(), unitId: user.orgUnitId || null, caseId, today: svc.today() });
     } catch (err) {
+      if (svc.conflict(err) && err.field === 'call_closed') throw svc.fail(409, 'call_closed');
       if (svc.conflict(err) && err.field === 'too_many') throw svc.fail(409, 'too_many');
       if (svc.conflict(err)) throw svc.fail(409, 'application_changed');
       throw err;
@@ -232,12 +251,17 @@ module.exports = function apply(svc) {
       else {
         await e.start({
           id: caseId, type: svc.TYPE, subjectUserId: user.id, createdBy: user.id, unitId: call.unitId,
-          title: { en: `Scholarship application ${call.code}`, th: `ใบสมัครทุน ${call.code}` }, payload, context,
+          title: { en: `Scholarship application: ${(call.name && call.name.en) || call.code}`, th: `ใบสมัคร ${(call.name && call.name.th) || `ทุน ${call.code}`}` }, payload, context,
         });
       }
     } catch (err) {
-      await db.saveScholarshipApplication({ ...saved, status: a.status, caseId: a.caseId, submittedAt: a.submittedAt }, { expectedVersion: saved.version }).catch(() => {});
+      await db.saveScholarshipApplication({ ...saved, reviews: undefined, status: a.status, caseId: a.caseId, submittedAt: a.submittedAt }, { expectedVersion: saved.version }).catch(() => {});
       throw err;
+    }
+    const now = await db.getScholarshipApplication(saved.id);
+    if (now && now.status === 'withdrawn') {
+      await closeCase(caseId, user.id);
+      saved = now;
     }
     svc.forgetCalls();
     return { application: svc.ownApp(saved, call) };
@@ -247,17 +271,14 @@ module.exports = function apply(svc) {
     const given = svc.bodyOf(body, ['version']);
     const { a, call } = await ownOr404(user, id);
     if (svc.versionOf(given) !== a.version || !['draft', 'submitted', 'returned'].includes(a.status)) throw svc.fail(409, 'application_changed');
-    if (a.caseId) {
-      const e = svc.flow();
-      const c = e && typeof db.getCase === 'function' ? await db.getCase(a.caseId) : null;
-      if (c && ['pending', 'returned'].includes(c.status)) await e.cancel(c.id, user.id, { authorised: true });
-    }
+    const closed = await closeCase(a.caseId, user.id);
     for (let i = 0; i < 3; i += 1) {
       const now = await db.getScholarshipApplication(a.id);
       if (now.status === 'withdrawn') return { application: svc.ownApp(now, call) };
-      if (!['draft', 'submitted', 'returned'].includes(now.status)) throw svc.fail(409, 'application_changed');
+      if (!['draft', 'submitted', 'returned'].includes(now.status) || (!a.caseId && now.version !== a.version)) throw svc.fail(409, 'application_changed');
       try {
-        const saved = await db.saveScholarshipApplication({ ...now, status: 'withdrawn', decidedAt: svc.nowIso() }, { expectedVersion: now.version });
+        const saved = await db.saveScholarshipApplication({ ...now, reviews: undefined, status: 'withdrawn', decidedAt: svc.nowIso() }, { expectedVersion: now.version });
+        if (!closed) await closeCase(a.caseId, user.id);
         return { application: svc.ownApp(saved, call) };
       } catch (err) {
         if (!svc.conflict(err)) throw err;
@@ -283,7 +304,7 @@ module.exports = function apply(svc) {
           ...svc.ownApp(a, call),
           call: call ? { id: call.id, code: call.code, name: call.name, documents: svc.pubDocs(call), showGpax: call.eligibility.showGpax, closesOn: call.closesOn, announcedOn: call.announcedOn } : null,
           award: w ? {
-            id: w.id, amountSatang: w.amountSatang, currency: w.currency, termId: w.termId, payout: w.payout, creditStatus: w.creditStatus, status: w.status, version: w.version,
+            id: w.id, amountSatang: w.amountSatang, currency: w.currency, termId: w.termId, ...svc.shownPayout(w), status: w.status, version: w.version,
             declineUntil: w.status === 'active' && call.announcedOn ? require('../exams/common').addDays(call.announcedOn, cfg.declineDays) : null,
           } : null,
         };
@@ -299,4 +320,6 @@ module.exports = function apply(svc) {
     if (!file) throw svc.fail(404, 'not_found');
     return file;
   };
+
+  holdOwnFiles(svc, ['createApplication', 'updateApplication']);
 };

@@ -2,6 +2,7 @@
 
 const { HttpError } = require('../http');
 const { createAcademics } = require('../academics');
+const { dutiesOutside, unitNameOf } = require('../academics/outside');
 const AR = require('../academics/rules');
 const S = require('./scale');
 const { createRights } = require('./rights');
@@ -12,6 +13,7 @@ const { createPublish } = require('./publish');
 const { createChanges } = require('./changes');
 const { createAppeals } = require('./appeals');
 const { createReminders } = require('./jobs');
+const { createNotices } = require('./notices');
 const { studentView, resultsFor, rowsFor } = require('./summary');
 const { lockedSections } = require('./lock');
 
@@ -23,6 +25,7 @@ const DB_METHODS = [
 const SECTION_ID = /^[A-Za-z0-9|_.:-]{1,80}$/;
 const TERM = /^[0-9]{4}-[a-z0-9]{1,8}$/;
 const PAGE_MAX = 200;
+const OTHER_TERMS = 6;
 const supported = (db) => DB_METHODS.every((m) => typeof db[m] === 'function');
 
 function createGradeService({ db, settings, access, features = null, engine = () => null, mail = null, privateDir = '', log = console }) {
@@ -97,7 +100,7 @@ function createGradeService({ db, settings, access, features = null, engine = ()
     const whereTh = [info.courseCode, info.section ? `กลุ่ม ${info.section}` : '', info.termId].filter(Boolean).join(' ');
     if (kind === 'sheet') return { en: `Grade sheet ${where}`, th: `ใบส่งเกรด ${whereTh}` };
     if (kind === 'change') return { en: `Grade change ${where} (${info.count})`, th: `แก้ไขเกรด ${whereTh} (${info.count})` };
-    if (kind === 'appeal') return { en: `Grade appeal ${where}`, th: `คำร้องทบทวนเกรด ${whereTh}` };
+    if (kind === 'appeal') return { en: `Grade appeal ${where}`, th: `คำขอตรวจสอบเกรด ${whereTh}` };
     return { en: `Earlier results import (${info.count})`, th: `นำเข้าผลการเรียนเดิม (${info.count})` };
   };
 
@@ -107,6 +110,7 @@ function createGradeService({ db, settings, access, features = null, engine = ()
   Object.assign(svc, createChanges(svc));
   Object.assign(svc, createAppeals(svc));
   Object.assign(svc, createReminders(svc, { privateDir }));
+  Object.assign(svc, createNotices(svc));
 
   const ctxOf = () => ({ db, settings, features, log });
   const get = (query, k) => (query && typeof query.get === 'function' ? query.get(k) || '' : '');
@@ -184,12 +188,16 @@ function createGradeService({ db, settings, access, features = null, engine = ()
 
   svc.myViews = async (user) => {
     if (!svc.isStudent(user)) throw svc.fail(403, 'forbidden');
-    const list = await db.listGradeViews({ studentId: user.id, limit: 200 });
+    const list = (await db.listGradeViews({ studentId: user.id, limit: 1000 })).filter((v) => v.viewerId !== user.id).slice(0, 200);
     const users = await svc.namesOf([...new Set(list.map((v) => v.viewerId))]);
+    const roleOf = (u) => {
+      const role = u ? access.role(access.is.student(u) ? 'student' : access.roleIdsOf(u)[0] || '') : null;
+      return role ? role.name : null;
+    };
     return {
       items: list.map((v) => {
         const u = users.get(v.viewerId);
-        return { viewer: { name: u ? u.name : '', role: u ? access.is.student(u) ? 'student' : (access.roleIdsOf(u)[0] || '') : '' }, at: v.at, what: v.what };
+        return { viewer: { name: u ? u.name : '', role: roleOf(u) }, at: v.at, what: v.what };
       }),
     };
   };
@@ -218,12 +226,14 @@ function createGradeService({ db, settings, access, features = null, engine = ()
   };
 
   svc.mySections = async (user, query) => {
-    const termId = termOf(query) || await svc.academics.currentTermId();
+    const status = get(query, 'status');
+    if (status && status !== 'published') throw svc.invalid({ status: 'invalid' });
+    const termId = termOf(query) || (status ? '' : await svc.academics.currentTermId());
     if (!svc.rights.can(user, 'grades.enter')) return { items: [] };
     const list = (await db.listSections({ teacherId: user.id, ...(termId ? { termId } : {}), limit: 1000 }));
+    const sheets = new Map((list.length ? await db.listGradeSheets({ sectionIds: list.map((s) => s.id), ...(status ? { status } : {}), limit: 1000 }) : []).map((s) => [s.sectionId, s]));
     const mine = [];
-    for (const s of list) if (await svc.rights.canEnter(user, s)) mine.push(s);
-    const sheets = new Map((mine.length ? await db.listGradeSheets({ sectionIds: mine.map((s) => s.id), limit: 1000 }) : []).map((s) => [s.sectionId, s]));
+    for (const s of list) if ((!status || sheets.has(s.id)) && await svc.rights.canEnter(user, s)) mine.push(s);
     const items = [];
     for (const s of mine) {
       const course = await db.getCourse(s.courseCode);
@@ -233,9 +243,16 @@ function createGradeService({ db, settings, access, features = null, engine = ()
       items.push({
         sectionId: s.id, courseCode: s.courseCode, courseName: course ? course.name : null, section: s.section, termId: s.termId, status: sheet ? sheet.status : 'open',
         students: [...roster.values()].filter((e) => e.status === 'enrolled').length, due: win ? win.endsOn : null, returned: sheet ? sheet.returned : null,
+        releaseOn: sheet && sheet.status === 'approved' ? sheet.releaseOn || null : null,
       });
     }
-    return { items };
+    const outside = [];
+    for (const s of status ? [] : list) {
+      if (!dutiesOutside(svc, user, s).includes('grades')) continue;
+      const course = await db.getCourse(s.courseCode);
+      outside.push({ sectionId: s.id, courseCode: s.courseCode, courseName: course ? course.name : null, section: s.section, unit: unitNameOf(access, s) });
+    }
+    return { items, outside };
   };
 
   svc.distribution = async (user, query) => {
@@ -244,7 +261,17 @@ function createGradeService({ db, settings, access, features = null, engine = ()
     const courseCode = get(query, 'courseCode');
     if (courseCode && !AR.COURSE_CODE.test(courseCode)) throw svc.invalid({ courseCode: 'invalid' });
     const unitIds = svc.unitScope(user, ['grades.view'], get(query, 'unitId'));
-    if (!termId) return { termId: null, sections: [], overall: { counts: {}, total: 0, mean: null } };
+    const names = new Map((await db.listTerms()).map((x) => [x.id, x.name]));
+    const elsewhere = async () => {
+      const seen = new Set();
+      for (let offset = 0; ; offset += 1000) {
+        const list = await db.listGradeSheets({ status: 'published', ...(unitIds ? { unitIds } : {}), limit: 1000, offset });
+        for (const s of list) if (s.termId !== termId && (!courseCode || s.courseCode === courseCode)) seen.add(s.termId);
+        if (list.length < 1000) break;
+      }
+      return [...seen].sort().reverse().slice(0, OTHER_TERMS).map((id) => ({ id, name: names.get(id) || null }));
+    };
+    if (!termId) return { termId: null, sections: [], overall: { counts: {}, total: 0, mean: null }, otherTerms: await elsewhere() };
     const rows = await db.countGrades({ termId, unitIds: unitIds || undefined, courseCode: courseCode || undefined });
     const scale = svc.config();
     const bySection = new Map();
@@ -277,7 +304,10 @@ function createGradeService({ db, settings, access, features = null, engine = ()
       sections.push({ sectionId, courseCode: s ? s.courseCode : '', section: s ? s.section : '', counts, total: Object.values(counts).reduce((a, b) => a + b, 0), mean: meanOf(sums.get(sectionId)) });
     }
     sections.sort((a, b) => a.courseCode.localeCompare(b.courseCode) || a.section.localeCompare(b.section));
-    return { termId, sections, overall: { counts: overall, total: Object.values(overall).reduce((a, b) => a + b, 0), mean: meanOf(all) } };
+    return {
+      termId, termName: names.get(termId) || null, sections, overall: { counts: overall, total: Object.values(overall).reduce((a, b) => a + b, 0), mean: meanOf(all) },
+      otherTerms: sections.length ? [] : await elsewhere(),
+    };
   };
 
   svc.unitScope = (user, rights, unitId = '') => {
@@ -313,6 +343,9 @@ function createGradeService({ db, settings, access, features = null, engine = ()
     const total = await db.countGradeAudit(filter);
     const users = await svc.namesOf([...new Set(rows.flatMap((r) => [r.by, r.userId]).filter((x) => x && x !== 'system'))]);
     const sections = new Map();
+    const scored = [...new Set(rows.filter((r) => r.what === 'score' && r.sectionId).map((r) => r.sectionId))];
+    const parts = new Map((scored.length ? await db.listGradeSheets({ sectionIds: scored, limit: scored.length }) : []).flatMap((s) => (s.components || []).map((c) => [`${s.sectionId}:${c.id}`, c.name])));
+    const partOf = (r) => (r.what === 'score' ? parts.get(`${r.sectionId}:${String(r.to || r.from || '').split(':')[0]}`) || null : null);
     const items = [];
     for (const r of rows) {
       if (r.sectionId && !sections.has(r.sectionId)) sections.set(r.sectionId, await db.getSection(r.sectionId));
@@ -322,6 +355,7 @@ function createGradeService({ db, settings, access, features = null, engine = ()
       items.push({
         at: r.at, by: { name: r.by === 'system' ? 'system' : by ? by.name : '' }, sectionId: r.sectionId, courseCode: s ? s.courseCode : null,
         student: st ? { id: st.id, name: st.name, studentId: st.studentId } : null, what: r.what, from: r.from, to: r.to, reason: r.reason, caseId: r.caseId,
+        part: partOf(r),
       });
     }
     return { items, total };

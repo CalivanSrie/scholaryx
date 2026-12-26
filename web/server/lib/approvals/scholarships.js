@@ -1,6 +1,7 @@
 'use strict';
 
 const { createScholarships, TYPE } = require('../scholarships');
+const F = require('./facts');
 
 const STEPS = [
   {
@@ -22,7 +23,7 @@ function describe(c) {
   const h = [...(c.history || [])].reverse().find((x) => x && (x.action === 'started' || x.action === 'revised'));
   return [
     { key: 'applicationId', label: { en: 'Application', th: 'ใบสมัคร' }, value: String(p.applicationId || '') },
-    { key: 'callCode', label: { en: 'Scholarship', th: 'ทุน' }, value: String(c.title && c.title.en ? c.title.en.replace(/^Scholarship application /, '') : '') },
+    { key: 'callCode', label: { en: 'Scholarship', th: 'ทุน' }, value: String(c.title && c.title.en ? c.title.en.replace(/^Scholarship application:? /, '') : '') },
     { label: { en: 'Submitted on', th: 'วันที่ส่ง' }, value: typeof p.submittedOn === 'string' ? p.submittedOn : h && h.at ? String(h.at).slice(0, 10) : '' },
   ];
 }
@@ -34,6 +35,7 @@ function registerTypes(registry, flowFor) {
     name: { en: 'Scholarship application', th: 'ใบสมัครทุนการศึกษา' },
     defaultSteps: STEPS,
     describe,
+    facts: F.scholarship,
     href: (c, user, { db }) => x(db).caseHref(c, user),
     actions: ['approve', 'reject', 'return'],
     requiredSteps: ['committee', 'finance'],

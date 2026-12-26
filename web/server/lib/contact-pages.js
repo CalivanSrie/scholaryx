@@ -79,12 +79,14 @@ function field(c, kind, f, o) {
 /** Wait time in words ("5 นาที"). */
 const waitText = (c, seconds) => (seconds < 90 ? c.t('common.seconds', { n: seconds }) : c.t('common.minutes', { n: Math.ceil(seconds / 60) }));
 
+const sentText = (c, kind, f) => (f.demo ? c.t('contact.sentDemo') : c.t(`${kind}.sentText`));
+
 /** The box above a form: "sent, thank you", or what to fix. */
 function notice(c, kind, f, labels) {
   if (f.sent) {
     return `<div class="ct-alert ct-alert--ok" role="status" id="ct-${kind}-done" tabindex="-1">
         ${icon('check', 'icon ct-alert__icon')}
-        <div><p class="ct-alert__title">${esc(c.t(`${kind}.sentTitle`))}</p><p>${esc(c.t(`${kind}.sentText`))}</p></div>
+        <div><p class="ct-alert__title">${esc(c.t(`${kind}.sentTitle`))}</p><p>${esc(sentText(c, kind, f))}</p></div>
       </div>`;
   }
   if (f.wait) {
@@ -109,7 +111,7 @@ function notice(c, kind, f, labels) {
 
 /** The parts every form shares: its signed time stamp, the hidden field robots fill, the privacy note and the button. */
 function formOpen(c, kind, f, labelledBy) {
-  return `<form class="ct-form" id="ct-${kind}-form" action="${attr(actionFor(c))}" method="post" enctype="application/x-www-form-urlencoded" accept-charset="utf-8" aria-labelledby="${labelledBy}" data-kind="${kind}" data-sent-title="${attr(c.t(`${kind}.sentTitle`))}" data-sent-text="${attr(c.t(`${kind}.sentText`))}" data-sending="${attr(c.t('contact.sending'))}">
+  return `<form class="ct-form" id="ct-${kind}-form" action="${attr(actionFor(c))}" method="post" enctype="application/x-www-form-urlencoded" accept-charset="utf-8" aria-labelledby="${labelledBy}" data-kind="${kind}" data-sent-title="${attr(c.t(`${kind}.sentTitle`))}" data-sent-text="${attr(sentText(c, kind, f))}" data-sending="${attr(c.t('contact.sending'))}">
       <input type="hidden" name="_t" value="${attr(f.token)}">
       <div class="ct-hp" aria-hidden="true">
         <label for="ct-${kind}-website">${esc(c.t('contact.honeypot'))}</label>
@@ -169,7 +171,7 @@ function unitCard(c, u) {
   ].join('');
   return `<li class="ct-unit">
           <h4 class="ct-unit__name"><a href="${attr(u.url)}">${esc(main)}</a></h4>
-          ${second && second !== main ? `<p class="ct-unit__other">${esc(second)}</p>` : ''}
+          ${second && second !== main ? `<p class="ct-unit__other" lang="${c.lang === 'en' ? 'th' : 'en'}">${esc(second)}</p>` : ''}
           <ul class="ct-unit__list">${rows}</ul>
         </li>`;
 }

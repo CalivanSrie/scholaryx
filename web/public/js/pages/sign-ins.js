@@ -7,7 +7,7 @@ import { skeletons, errorState } from '../components/states.js';
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const offsetMinutes = () => -new Date().getTimezoneOffset();
 
-const state = { month: '', months: [], rows: [], retentionDays: 0 };
+const state = { month: '', months: [], rows: [], retentionDays: 0, bare: false };
 
 function formatter(options) {
   const entry = enabledLanguages().find((l) => l.code === getLang()) || {};
@@ -56,7 +56,8 @@ async function load(month) {
   body.replaceChildren(h('ul', { class: 'staff-list' }, skeletons(3)));
   try {
     const data = await api(`/me/sign-ins?offset=${offsetMinutes()}${month ? `&month=${month}` : ''}`);
-    Object.assign(state, { month: data.month || month, months: data.months, rows: data.signIns, retentionDays: data.retentionDays });
+    Object.assign(state, { month: data.month || month, months: data.months, rows: data.signIns, retentionDays: data.retentionDays, bare: data.bare === true });
+    if (state.bare) $('.signins__intro').textContent = t('signins.introBare');
   } catch (err) {
     body.replaceChildren(h('ul', { class: 'staff-list' }, errorState(() => load(month), err)));
     return;
@@ -82,24 +83,19 @@ function draw() {
   }
   const dayOf = formatter({ day: 'numeric', month: 'short', year: 'numeric' });
   const timeOf = formatter({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
-  const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-  let lastDay = '';
   const total = state.rows.length;
+  const columns = ['no', 'date', 'time', 'result', ...(state.bare ? [] : ['from', 'device'])];
   const rows = state.rows.map((row, i) => {
     const at = new Date(row.at);
-    const key = dayKey(at);
-    const dayCell = key === lastDay ? '' : dayOf.format(at);
-    lastDay = key;
     return h('tr', {},
       h('td', {}, String(total - i)),
-      h('td', {}, dayCell),
+      h('td', {}, dayOf.format(at)),
       h('td', {}, timeOf.format(at)),
       h('td', { 'data-ok': String(row.ok) }, resultText(row)),
-      h('td', {}, row.ip || ''),
-      h('td', {}, row.device || ''));
+      ...(state.bare ? [] : [h('td', {}, row.ip || ''), h('td', {}, row.device || '')]));
   });
   body.replaceChildren(h('div', { class: 'signins__wrap', role: 'region', tabindex: '0', 'aria-label': t('signins.pageTitle') },
     h('table', { class: 'signins__table' },
-      h('thead', {}, h('tr', {}, ...['no', 'date', 'time', 'result', 'from', 'device'].map((c) => h('th', { scope: 'col' }, t(`signins.col.${c}`))))),
+      h('thead', {}, h('tr', {}, ...columns.map((c) => h('th', { scope: 'col' }, t(`signins.col.${c}`))))),
       h('tbody', {}, ...rows))));
 }

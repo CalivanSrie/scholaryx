@@ -7,11 +7,13 @@ const DAY = 864e5;
 module.exports = function notices(svc) {
   const { db } = svc;
 
-  const title = (kind, code) => ({
-    assignment_new: { en: `New assignment: ${code}`, th: `งานใหม่: ${code}` },
-    assignment_due: { en: `Assignment due within 24 hours: ${code}`, th: `งานใกล้ครบกำหนดส่งภายใน 24 ชั่วโมง: ${code}` },
-    assignment_returned: { en: `Assignment returned for revision: ${code}`, th: `งานถูกส่งคืนให้แก้ไข: ${code}` },
-    assignment_scores: { en: `Assignment scores released: ${code}`, th: `ประกาศคะแนนงาน: ${code}` },
+  const title = (kind, code, name) => Object.fromEntries(Object.entries(words(kind)).map(([lang, text]) => [lang, `${text}: ${[name, code].filter(Boolean).join(' · ')}`]));
+
+  const words = (kind) => ({
+    assignment_new: { en: 'New assignment', th: 'งานใหม่' },
+    assignment_due: { en: 'Assignment due within 24 hours', th: 'งานใกล้ครบกำหนดส่งภายใน 24 ชั่วโมง' },
+    assignment_returned: { en: 'Assignment returned for revision', th: 'งานถูกส่งคืนให้แก้ไข' },
+    assignment_scores: { en: 'Assignment scores released', th: 'ประกาศคะแนนงาน' },
   })[kind];
 
   svc.noticesFor = async (user, since) => {
@@ -33,7 +35,7 @@ module.exports = function notices(svc) {
       codes.set(id, s ? s.courseCode : '');
     }
     const out = [];
-    const push = (kind, a, at) => out.push({ kind, at: new Date(at).toISOString(), href: `/assignments?id=${encodeURIComponent(a.id)}`, title: title(kind, codes.get(a.sectionId) || '') });
+    const push = (kind, a, at) => out.push({ kind, at: new Date(at).toISOString(), href: `/assignments?id=${encodeURIComponent(a.id)}`, title: title(kind, codes.get(a.sectionId) || '', a.title) });
     for (const a of list) {
       const s = subs.get(a.id) || null;
       const shown = Math.max(Date.parse(a.publishedAt || a.createdAt), a.opensAt ? Date.parse(a.opensAt) : 0);

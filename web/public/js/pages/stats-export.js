@@ -7,20 +7,19 @@ import { formatDateTime, formatNumber } from '../core/format.js';
 import { format as formatMoney, isCurrency } from '../core/money.js';
 import { toast } from '../core/toast.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { withProof } from '../components/proof-dialog.js';
 import { openEditor, closeEditor } from './stats-export-editor.js';
 import { pager as pagerBar } from '../components/pager.js';
+import { cardTable } from '../components/table-cards.js';
+import { unitLabeller } from './unit-label.js';
 
 const enc = encodeURIComponent;
 const RUNS = 20;
 const MAX_IMPORT = 64 * 1024;
 const state = { me: null, data: null, status: '', runsOffset: 0 };
 
-function say(text) {
-  const box = $('#sx-message');
-  box.textContent = text || '';
-  box.hidden = !text;
-}
+const say = (text) => tell($('#sx-message'), text);
 
 const FIELD_LABELS = {
   code: 'stats.editor.code', name: 'stats.editor.name', agency: 'stats.editor.agency', description: 'stats.editor.desc', rows: 'stats.editor.rows', 'rows.by': 'stats.editor.rows',
@@ -54,7 +53,7 @@ export function problemText(err) {
   return errorText(err);
 }
 
-const unitText = (u) => (u ? [u.code, pick(u.name)].filter(Boolean).join(' · ') : '');
+const unitText = (u) => (u ? unitLabeller((state.data && state.data.units) || [])(u) : '');
 const templateOf = (id) => (state.data ? state.data.templates.find((x) => x.id === id) : null);
 
 function valueText(cell, column, minCell, currency) {
@@ -115,7 +114,7 @@ function previewTable(p) {
   if (p.overLimit) notes.push(t('stats.overLimit', { cells: formatNumber(p.cells), max: formatNumber(p.maxCells) }));
   return [
     h('p', { class: p.overLimit ? 'sx-hint sx-hint--warn' : 'sx-hint' }, notes.join(' ')),
-    h('div', { class: 'sx-table-wrap', tabindex: '0', role: 'region', 'aria-label': t('stats.previewCaption') }, h('table', { class: 'data-table sx-table' }, h('caption', { class: 'visually-hidden' }, t('stats.previewCaption')), h('thead', {}, head), h('tbody', {}, ...rows))),
+    h('div', { class: 'sx-table-wrap', tabindex: '0', role: 'region', 'aria-label': t('stats.previewCaption') }, cardTable(h('table', { class: 'data-table sx-table' }, h('caption', { class: 'visually-hidden' }, t('stats.previewCaption')), h('thead', {}, head), h('tbody', {}, ...rows)))),
   ];
 }
 
@@ -187,7 +186,7 @@ function renderList() {
     $('#sx-list').replaceChildren(h('p', { class: 'sx-hint' }, t('stats.noTemplates')));
     return;
   }
-  const head = h('tr', {}, ...['stats.col.code', 'stats.col.name', 'stats.col.rows', 'stats.col.columns', 'stats.col.format', 'stats.col.status', 'stats.col.actions'].map((k) => h('th', { scope: 'col' }, t(k))));
+  const head = h('tr', {}, ...['stats.col.name', 'stats.col.rows', 'stats.col.columns', 'stats.col.format', 'stats.col.status', 'stats.col.actions'].map((k) => h('th', { scope: 'col' }, t(k))));
   const rowsLabel = (x) => (x.rows.by === 'unit' ? t(`stats.unitKind.${x.rows.unitKind}`) : t(`stats.rowBy.${x.rows.by}`));
   const rows = d.templates.map((x) => {
     const actions = [];
@@ -196,15 +195,14 @@ function renderList() {
     actions.push(h('a', { class: 'btn btn--outline btn--sm', href: `/api/stats/templates/${enc(x.id)}/file`, download: `${x.code}.json` }, t('stats.json')));
     const missing = x.unavailable && x.unavailable.length ? h('span', { class: 'sx-badge' }, t('stats.unavailable')) : null;
     return h('tr', {},
-      h('th', { scope: 'row' }, x.code),
-      h('td', {}, pick(x.name), x.agency ? h('span', { class: 'sx-sub' }, x.agency) : null),
+      h('th', { scope: 'row' }, pick(x.name), h('span', { class: 'sx-sub' }, [x.code, x.agency].filter(Boolean).join(' · '))),
       h('td', {}, rowsLabel(x)),
       h('td', { class: 'sx-num' }, formatNumber(x.columns.length)),
       h('td', {}, x.format.toUpperCase()),
       h('td', {}, t(`stats.status.${x.status}`), missing),
       h('td', {}, h('div', { class: 'sx-row-actions' }, ...actions)));
   });
-  $('#sx-list').replaceChildren(h('table', { class: 'data-table sx-table' }, h('caption', { class: 'visually-hidden' }, t('stats.templatesTitle')), h('thead', {}, head), h('tbody', {}, ...rows)));
+  $('#sx-list').replaceChildren(cardTable(h('table', { class: 'data-table sx-table sx-table--templates' }, h('caption', { class: 'visually-hidden' }, t('stats.templatesTitle')), h('thead', {}, head), h('tbody', {}, ...rows))));
 }
 
 async function load() {
@@ -286,7 +284,7 @@ async function loadRuns() {
     h('td', { class: 'sx-num' }, formatNumber(r.rows)),
     h('td', { class: 'sx-num' }, formatNumber(r.cells)),
     h('td', {}, r.mine ? t('stats.byYou') : t('stats.byOther'))));
-  $('#sx-runs-list').replaceChildren(h('table', { class: 'data-table sx-table' }, h('caption', { class: 'visually-hidden' }, t('stats.runsTitle')), h('thead', {}, head), h('tbody', {}, ...rows)));
+  $('#sx-runs-list').replaceChildren(cardTable(h('table', { class: 'data-table sx-table' }, h('caption', { class: 'visually-hidden' }, t('stats.runsTitle')), h('thead', {}, head), h('tbody', {}, ...rows))));
   $('#sx-runs-pager').replaceChildren(pagerBar({ offset: state.runsOffset, size: RUNS, total: out.total, shown: out.runs.length, keys: { prev: 'stats.previous', next: 'stats.next', of: 'stats.pageOf' },
     go: (to) => { state.runsOffset = to; return loadRuns().catch((err) => say(problemText(err))); } }));
 }

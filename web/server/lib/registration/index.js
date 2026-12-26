@@ -11,9 +11,9 @@ const { createRights } = require('./rights');
 const { createRegistrationMail } = require('./mail');
 const { blocksFor, linkFor } = require('./blocks');
 const { batchesOf } = require('./history');
-const { createRequests } = require('./requests');
+const { createRequests, TYPES, reviewersOf } = require('./requests');
 const { createWaitlist } = require('./waitlist');
-const { COUNTED } = require('./rules');
+const { COUNTED, OPEN_TERMS, evaluate } = require('./rules');
 
 const DB_METHODS = [
   'getRegRequest', 'listRegRequests', 'countRegRequests', 'regRequestCounts', 'saveRegRequest', 'holdSeats', 'releaseSeats', 'listSeatHolds', 'seatCounts', 'applyRegistration',
@@ -194,12 +194,48 @@ function createRegistrationService({ db, settings, access, features = null, engi
     return { rows, total };
   };
 
+  svc.takingRegistrations = async (terms, unitId, current) => {
+    const today = svc.today();
+    const open = [];
+    for (const t of terms.filter((x) => OPEN_TERMS.includes(x.status))) {
+      const w = await svc.academics.window(t.id, 'registration', unitId || null).catch(() => null);
+      if (w && w.startsOn <= today && today <= w.endsOn) open.push(t.id);
+    }
+    return open.includes(current) ? current : open[0] || '';
+  };
+
   svc.pickTerm = async (student, asked) => {
     const terms = await svc.termsFor(student);
     const current = await svc.academics.currentTermId();
     const want = TERM.test(asked || '') ? asked : '';
-    const termId = terms.some((t) => t.id === want) ? want : terms.some((t) => t.id === current) ? current : terms.length ? terms[terms.length - 1].id : '';
+    const termId = terms.some((t) => t.id === want) ? want : (await svc.takingRegistrations(terms, student.orgUnitId, current)) || (terms.some((t) => t.id === current) ? current : terms.length ? terms[terms.length - 1].id : '');
     return { terms: terms.map((t) => ({ id: t.id, year: t.year, code: t.code, name: t.name, kind: t.kind, status: t.status })), termId, pattern: AR.settingsOf(settings).pattern };
+  };
+
+  svc.reasonFor = async (user, r) => {
+    const flow = svc.flow();
+    if (!flow || !r.caseId || !['returned', 'rejected'].includes(r.status)) return '';
+    try {
+      const seen = await flow.view(r.caseId, user);
+      const last = [...seen.history].reverse().find((x) => x.note && (x.action === 'return' || x.action === 'reject'));
+      return last ? last.note : '';
+    } catch (err) {
+      svc.log.warn(`[registration] the reason of a request could not be read (${err && (err.code || err.message)})`);
+      return '';
+    }
+  };
+
+  svc.reviewers = async () => {
+    const flow = svc.flow();
+    if (!flow) return [];
+    const type = (await flow.typeList()).find((x) => x.type === TYPES.request);
+    return type ? reviewersOf(type.steps) : [];
+  };
+
+  svc.reviewersFor = async (r) => {
+    if (r.status !== 'pending' || !r.caseId || !r.exceptions.length || typeof db.getCase !== 'function') return [];
+    const c = await db.getCase(r.caseId);
+    return c ? reviewersOf(c.steps) : [];
   };
 
   svc.viewFor = async (viewer, student, query, { own }) => {
@@ -209,14 +245,26 @@ function createRegistrationService({ db, settings, access, features = null, engi
     if (!termId) return own ? { ...empty, cart: null } : empty;
     const { rows, total } = await svc.enrolledRows(student, termId, { viewer });
     const list = await db.listRegRequests({ userId: student.id, termId, limit: 50 });
-    const requests = list.filter((r) => r.status !== 'draft').map(svc.requestOut);
+    const requests = await Promise.all(list.filter((r) => r.status !== 'draft').map(async (r) => {
+      const note = own ? await svc.reasonFor(viewer, r) : '';
+      const reviewers = await svc.reviewersFor(r);
+      return { ...svc.requestOut(r), ...(note ? { note } : {}), ...(reviewers.length ? { reviewers } : {}) };
+    }));
     const out = {
       terms, termId, pattern, windows: await svc.windowsFor(termId, student.orgUnitId || null), enrolled: rows, totalCredits: total, requests,
       blocks: (await blocksFor(ctx, { studentId: student.id, termId })).map((b) => ({ code: b.code, link: b.link })),
       invoiceLink: await linkFor(ctx, { studentId: student.id, termId }),
       classroomGuide: rows.some((r) => r.classCode),
     };
-    if (own) out.cart = svc.requestOut(list.find((r) => r.status === 'draft') || null);
+    if (own) {
+      const draft = list.find((r) => r.status === 'draft') || (await db.listRegRequests({ userId: student.id, termId, status: 'draft', limit: 1 }))[0] || null;
+      out.cart = svc.requestOut(draft);
+      out.reviewers = await svc.reviewers();
+      out.checks = draft &&draft.items.length ? await evaluate(svc, { student, termId, items: draft.items }).then((ev) => ev.checks, (err) => {
+        svc.log.warn(`[registration] the cart could not be checked (${err && (err.code || err.message)})`);
+        return [];
+      }) : [];
+    }
     return out;
   };
 

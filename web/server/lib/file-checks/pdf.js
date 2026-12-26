@@ -210,7 +210,9 @@ function unpackStream(data, filters, left) {
   for (const f of filters) {
     const limit = Math.min(MAX_STREAM_UNPACKED - unpacked, left.unpacked - unpacked);
     work += out.length;
+    left.done += out.length;
     if (limit <= 0 || work > left.work) return fail('too_complex');
+    left.done += limit;
     try {
       if (f === 'FlateDecode' || f === 'Fl') {
         out = zlib.inflateSync(out, { finishFlush: zlib.constants.Z_SYNC_FLUSH, maxOutputLength: limit });
@@ -221,6 +223,7 @@ function unpackStream(data, filters, left) {
       if (err instanceof TooLarge || (err && err.code === 'ERR_BUFFER_TOO_LARGE')) return fail('too_complex');
       return fail('broken_stream');
     }
+    left.done += out.length - limit;
     unpacked += out.length;
     work += out.length;
     if (unpacked >= MAX_STREAM_UNPACKED || unpacked >= left.unpacked || work > left.work) return fail('too_complex');
@@ -232,7 +235,7 @@ function unpackStream(data, filters, left) {
  * @param {Buffer} buf
  * @returns {{ ok: true } | { ok: false, reason: string }}
  */
-function checkPdf(buf) {
+function checkPdf(buf, meter = {}) {
   const head = buf.toString('latin1', 0, 8);
   if (!/^%PDF-(1\.[0-7]|2\.0)/.test(head)) return fail('not_pdf');
 
@@ -246,7 +249,7 @@ function checkPdf(buf) {
   const streamRe = /stream(\r\n|\n|\r)/g;
   let outside = ''; // everything that is not stream data: the objects and dictionaries
   let from = 0;
-  const left = { unpacked: MAX_UNPACKED, work: MAX_FILTER_WORK, oddNames: MAX_ODD_NAMES };
+  const left = Object.assign(meter, { unpacked: MAX_UNPACKED, work: MAX_FILTER_WORK, oddNames: MAX_ODD_NAMES, done: 0 });
   let objectStreams = 0;
   let m;
   while ((m = streamRe.exec(text))) {

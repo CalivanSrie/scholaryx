@@ -13,7 +13,7 @@ async function cleanup(svc) {
     for (const owner of await svc.files.owners(sectionId)) {
       for (const f of await svc.files.list(sectionId, owner)) {
         if (used.has(f.id) || !(Date.parse(f.at) < cutoff)) continue;
-        if (await svc.files.remove(sectionId, owner, f.id)) removed += 1;
+        if (await svc.files.remove(sectionId, owner, f.id, async () => (await svc.usedFiles(sectionId)).has(f.id))) removed += 1;
       }
     }
   }

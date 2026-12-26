@@ -19,6 +19,8 @@
 .sheet__title { font-size: var(--fs-lg); font-weight: 600; line-height: 1.35; }
 .sheet__intro { font-size: var(--fs-sm); color: var(--c-text-2); }
 .sheet__actions { display: flex; justify-content: flex-end; gap: .625rem; flex-wrap: wrap; }
+.sheet .tf-setup { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; }
+.sheet .tf-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .625rem; }
 
 .file-pick {
   display: flex;

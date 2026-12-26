@@ -3,7 +3,8 @@
 import { api } from '../core/api.js';
 import { h, icon } from '../core/dom.js';
 import { t, pick } from '../core/i18n.js';
-import { formatDateTime } from '../core/format.js';
+import { formatDate, formatDateTime } from '../core/format.js';
+import { MENU_ITEMS } from '../core/menus.js';
 
 const REFRESH_MS = 2 * 60 * 1000;
 
@@ -11,11 +12,20 @@ const ICON = {
   status: 'clock', message: 'message', signed: 'pen', to_sign: 'pen',
   student_message: 'message', new_request: 'docs', resubmitted: 'send', announcement: 'megaphone',
   case_task: 'check-square', case_overdue: 'alert', case_decided: 'check', case_stuck: 'alert', case_effect_stuck: 'alert',
-  hold: 'alert', hold_source: 'alert', hold_source_paused: 'alert',
+  hold: 'alert', hold_source: 'alert', hold_source_paused: 'alert', case_step: 'check', case_delegated: 'users',
 };
 
+export const plainDates = (text, format = formatDate) => String(text).replace(/\b(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?![\d-])/g, (day) => (format(`${day}T12:00:00`) || day).replaceAll(' ', '\u00a0'));
+
+export function iconFor(n) {
+  if (ICON[n.kind]) return ICON[n.kind];
+  const page = String(n.href || '').split(/[?#]/)[0];
+  const item = page && MENU_ITEMS.find((x) => x.href.split('#')[0] === page);
+  return item ? item.icon : 'bell';
+}
+
 function words(n) {
-  const title = n.title ? pick(n.title) : n.reference || '';
+  const title = n.title ? plainDates(pick(n.title)) : n.reference || '';
   switch (n.kind) {
     case 'status': return t('notice.status', { title, status: t(`status.step.${n.status}`) });
     case 'message': return t('notice.message', { who: n.who || t('msg.staff'), title });
@@ -103,7 +113,7 @@ function open(items) {
       items.length
         ? h('ul', { class: 'notices' }, items.map((n) => h('li', {},
           h('a', { class: `notice${n.unread ? ' notice--unread' : ''}`, href: n.href || '#' },
-            h('span', { class: `notice__icon notice__icon--${n.kind}` }, icon(ICON[n.kind] || 'bell')),
+            h('span', { class: `notice__icon notice__icon--${n.kind}` }, icon(iconFor(n))),
             h('span', { class: 'notice__body' },
               h('span', { class: 'notice__text' }, words(n)),
               n.text ? h('span', { class: 'notice__quote' }, n.text) : null,

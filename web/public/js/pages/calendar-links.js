@@ -3,6 +3,7 @@ import { api } from '../core/api.js';
 import { $, h, icon } from '../core/dom.js';
 import { t, hasText, formatDate, enabledLanguages, getLang, languageName } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
+import { tell } from '../core/page-message.js';
 import { toast } from '../core/toast.js';
 import { skeletons, errorState } from '../components/states.js';
 import { confirmBox } from '../components/confirm.js';
@@ -14,11 +15,7 @@ const state = { items: [], sources: [], max: 0, languages: [] };
 
 const sourceName = (key) => t(`calendar.source.${key}`);
 const calError = (err) => (err && err.code && hasText(`calendar.error.${err.code}`) ? t(`calendar.error.${err.code}`) : errorText(err));
-const say = (text) => {
-  const el = $('#cal-message');
-  el.textContent = text;
-  el.hidden = !text;
-};
+const say = (text) => tell($('#cal-message'), text);
 
 start(async () => {
   const { me } = await boot({ page: 'calendar-links', titleKey: 'calendar.pageTitle' });
@@ -28,8 +25,10 @@ start(async () => {
   });
   $('#cal-copy').addEventListener('click', copyLink);
   $('#cal-new-done').addEventListener('click', hideLink);
+  state.locked = Boolean(me && me.calendarLocked);
+  for (const id of ['#cal-create-title', '#cal-help-title']) if (state.locked) $(id).closest('section').hidden = true;
   const perms = new Set((me && me.permissions) || []);
-  if (perms.has('admin.settings')) setUpAdmin();
+  if (perms.has('admin.settings') && document.documentElement.dataset.siteMode !== 'demo') setUpAdmin();
   await load();
 });
 
@@ -49,7 +48,7 @@ async function load() {
 function drawList() {
   const list = $('#cal-list');
   if (!state.items.length) {
-    list.replaceChildren(h('li', { class: 'cal-empty' }, t('calendar.none')));
+    list.replaceChildren(h('li', { class: 'cal-empty' }, t(state.locked ? 'calendar.demoLocked' : 'calendar.none')));
     return;
   }
   list.replaceChildren(...state.items.map((f) => h('li', { class: 'cal-card' },
@@ -59,9 +58,9 @@ function drawList() {
     h('p', { class: 'cal-card__text' }, f.sources.map(sourceName).join(' · ')),
     h('p', { class: 'cal-card__meta' }, t('calendar.created', { date: formatDate(f.createdAt) }), ' · ',
       f.lastFetchedAt ? t('calendar.lastUsed', { date: formatDate(f.lastFetchedAt, { withTime: true }) }) : t('calendar.neverUsed')),
-    h('div', { class: 'cal-actions' },
+    state.locked ? null : h('div', { class: 'cal-actions' },
       h('button', { class: 'btn btn--outline btn--sm', type: 'button', onClick: () => rotate(f) }, icon('refresh'), h('span', {}, t('calendar.rotate'))),
-      h('button', { class: 'btn btn--danger btn--sm', type: 'button', onClick: () => revoke(f) }, icon('x'), h('span', {}, t('calendar.stop')))))));
+      h('button', { class: 'btn btn--danger-soft btn--sm', type: 'button', onClick: () => revoke(f) }, icon('x'), h('span', {}, t('calendar.stop')))))));
 }
 
 function drawForm() {

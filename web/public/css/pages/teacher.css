@@ -57,10 +57,13 @@
 }
 
 #teaching { scroll-margin-top: 1rem; }
+#tc-timetable { border-radius: var(--r-lg); background: var(--c-surface); box-shadow: var(--shadow-1); }
+#tc-timetable .field__hint { font-size: var(--fs-xs); color: var(--c-text-3); }
+
+.home__col { display: contents; }
+.home #teaching { order: 1; }
+.home #announcements { order: 2; }
 
 @media (min-width: 960px) {
-  .home > section:has(> .quick-grid) { grid-column: 1; grid-row: 2 / span 2; }
-  .home > section:has(#tc-waiting) { grid-column: 2; grid-row: 2; }
-  .home > #announcements { grid-column: 2; grid-row: 3 / span 2; }
-  .home > #teaching { grid-column: 1; grid-row: 4; }
+  .home__col { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1.75rem; min-width: 0; }
 }

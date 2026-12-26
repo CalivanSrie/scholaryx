@@ -3,9 +3,12 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { inspect, cleanName, sha256 } = require('../uploads');
+const { cleanName, sha256 } = require('../uploads');
+const { checkUpload } = require('../file-checks/pool');
 const { sealData, sealJson, openData, readJson } = require('../sealed-files');
+const { createKeyedLock } = require('../keyed-lock');
 
+const onePerOwner = createKeyedLock();
 const OWNER = /^[A-Za-z0-9_-]{3,80}$/;
 const ID = /^af_([a-f0-9]{32})$/;
 const FILE = /^([a-f0-9]{32})\.(pdf|docx|webp)$/;
@@ -89,23 +92,28 @@ function createFileArea(dir) {
     return out;
   }
 
-  async function save(sectionId, owner, buffer, rawName) {
-    const type = inspect(buffer, 'submission');
-    const id = `af_${crypto.randomBytes(16).toString('hex')}`;
-    const p = pathsOf(sectionId, owner, id);
-    const info = { name: cleanName(rawName, type.ext), size: buffer.length, ext: type.ext, sha256: sha256(buffer), at: new Date().toISOString() };
-    const sealed = { file: sealData(buffer), meta: sealJson(info) };
-    await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
-    const file = path.join(p.folder, `${p.hex}.${type.ext}`);
-    try {
-      await fsp.writeFile(file, sealed.file, { mode: 0o600, flag: 'wx' });
-      await fsp.writeFile(p.meta, sealed.meta, { mode: 0o600, flag: 'wx' });
-    } catch (err) {
-      await fsp.rm(file, { force: true }).catch(() => {});
-      await fsp.rm(p.meta, { force: true }).catch(() => {});
-      throw err;
-    }
-    return { id, name: info.name, size: info.size, type: info.ext };
+  const hold = (owner, fn) => onePerOwner(path.join(root, String(owner)), fn);
+
+  async function save(sectionId, owner, buffer, rawName, { room = async () => {} } = {}) {
+    const type = await checkUpload(buffer, 'submission');
+    return hold(owner, async () => {
+      await room();
+      const id = `af_${crypto.randomBytes(16).toString('hex')}`;
+      const p = pathsOf(sectionId, owner, id);
+      const info = { name: cleanName(rawName, type.ext), size: buffer.length, ext: type.ext, sha256: sha256(buffer), at: new Date().toISOString() };
+      const sealed = { file: sealData(buffer), meta: sealJson(info) };
+      await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
+      const file = path.join(p.folder, `${p.hex}.${type.ext}`);
+      try {
+        await fsp.writeFile(file, sealed.file, { mode: 0o600, flag: 'wx' });
+        await fsp.writeFile(p.meta, sealed.meta, { mode: 0o600, flag: 'wx' });
+      } catch (err) {
+        await fsp.rm(file, { force: true }).catch(() => {});
+        await fsp.rm(p.meta, { force: true }).catch(() => {});
+        throw err;
+      }
+      return { id, name: info.name, size: info.size, type: info.ext };
+    });
   }
 
   async function read(sectionId, owner, id) {
@@ -117,17 +125,20 @@ function createFileArea(dir) {
     return { buffer, mime: MIME[info.type], name: info.name };
   }
 
-  async function remove(sectionId, owner, id) {
+  async function remove(sectionId, owner, id, isUsed = async () => false) {
     const info = await meta(sectionId, owner, id);
     if (!info) return false;
     const p = pathsOf(sectionId, owner, id);
-    await fsp.rm(path.join(p.folder, `${p.hex}.${info.type}`), { force: true }).catch(() => {});
-    await fsp.rm(p.meta, { force: true }).catch(() => {});
-    if (!(await fsp.readdir(p.folder).catch(() => [])).length) await fsp.rmdir(p.folder).catch(() => {});
-    return true;
+    return hold(owner, async () => {
+      if (await isUsed()) return false;
+      await fsp.rm(path.join(p.folder, `${p.hex}.${info.type}`), { force: true }).catch(() => {});
+      await fsp.rm(p.meta, { force: true }).catch(() => {});
+      if (!(await fsp.readdir(p.folder).catch(() => [])).length) await fsp.rmdir(p.folder).catch(() => {});
+      return true;
+    });
   }
 
-  return { save, read, meta, list, owners, sections, remove, ID };
+  return { save, read, meta, list, owners, sections, remove, hold, ID };
 }
 
 module.exports = { createFileArea, ID };

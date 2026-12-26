@@ -10,7 +10,7 @@ module.exports = function attention(svc) {
     return [{
       kind: 'privacy_notice',
       id: n.id,
-      title: { en: 'Please read the privacy notice', th: 'โปรดอ่านประกาศความเป็นส่วนตัว' },
+      title: { en: 'Please read the privacy notice', th: 'กรุณาอ่านประกาศความเป็นส่วนตัว' },
       href: '/privacy#notice',
       since: n.publishedAt,
     }];

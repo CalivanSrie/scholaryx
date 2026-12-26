@@ -81,7 +81,21 @@
 .field__input[aria-invalid="true"] { border-color: var(--c-danger); }
 .field__req { color: var(--c-danger-text); }
 
+select.field__input:not([multiple], [size]),
+html[data-app] .field__input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]) {
+  appearance: none;
+  padding-inline-end: 2.5rem;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right .75rem center;
+  background-size: 1.25rem;
+  text-overflow: ellipsis;
+}
+html[data-app] .field:has(> .field__input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"])) { min-width: 0; }
 .field:has(> select.field__input) { min-width: min(9rem, 100%); }
+@media (max-width: 36em) {
+  :is(.ac-bar, .al-bar, .ao-bar, .bk-bar, .fbo-bar, .fee-bar, .go-filters):has(> .field > select):has(> .field ~ .field) > .field:has(> select, > input[type="search"]) { flex-basis: 100%; max-width: none; }
+}
 
 input[type="file"] { max-width: 100%; font-size: var(--fs-sm); color: var(--c-text-2); }
 .field__input[type="file"] { padding: .3125rem .375rem; line-height: 2rem; }

@@ -243,7 +243,7 @@ function changedFields(before, after, prefix = '') {
   return out;
 }
 
-function register(route, { db, auth, config, settings, access, features, network, mail = null, protectedHolds = null }) {
+function register(route, { db, auth, config, settings, access, features, network, mail = null, protectedHolds = null, siteHost = null }) {
   const requireAdmin = (user) => access.require(user, 'admin.settings');
   const requireSecretChange = (user, name) => {
     if (!ORDINARY_SECRETS.has(name)) assertHoldsEveryRight(access, user);
@@ -255,6 +255,7 @@ function register(route, { db, auth, config, settings, access, features, network
   function snapshot(req, user) {
     return {
       canSave: holdsEveryRight(access, user),
+      siteModeSwitch: Boolean(siteHost) && !siteHost.locked() && access.can(user, 'system.mode'),
       settings: editable(settings.get()),
       secretsSet: { ssoClientSecret: Boolean(settings.secret(SECRET_NAME)) },
       status: { ssoReady: isSsoReady(settings), passkeyReady: isPasskeyReady(db, settings) },

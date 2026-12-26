@@ -3,7 +3,7 @@ import { boot, start } from '../core/boot.js';
 import { api } from '../core/api.js';
 import { $, h, icon, debounce } from '../core/dom.js';
 import { t, pick } from '../core/i18n.js';
-import { docCard } from '../components/doc-card.js';
+import { itemCard } from '../components/item-card.js';
 import { skeletons, emptyState, errorState } from '../components/states.js';
 
 const state = { q: '', category: new URLSearchParams(location.search).get('category') || '' };
@@ -59,7 +59,7 @@ async function loadPopular() {
   list.replaceChildren(...skeletons(3, 'card'));
   try {
     const { items } = await api('/items?sort=popular&limit=3');
-    list.replaceChildren(...items.map((item) => docCard(item)));
+    list.replaceChildren(...items.map((item) => itemCard(item, { allowSubmit: true })));
     return new Set(items.map((i) => i.id));
   } catch (err) {
     list.replaceChildren(errorState(() => { popular = loadPopular(); }, err));
@@ -80,7 +80,7 @@ async function loadList() {
     const items = $('#popular-section').hidden ? all : all.filter((i) => !top.has(i.id));
     list.replaceChildren(
       ...(items.length
-        ? items.map((item) => docCard(item))
+        ? items.map((item) => itemCard(item, { allowSubmit: true }))
         : [emptyState(state.q ? t('common.noResults', { q: state.q }) : t('common.empty'))]),
     );
   } catch (err) {

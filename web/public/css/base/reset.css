@@ -9,6 +9,8 @@ h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
 [hidden] { display: none !important; }
 html[data-app] [data-web-only] { display: none !important; }
+html[data-app]:not([data-app-passkey]) [data-passkey] { display: none !important; }
+html[data-no-print] [data-print] { display: none !important; }
 
 .visually-hidden {
   position: absolute !important;
@@ -31,6 +33,17 @@ html[data-app] [data-web-only] { display: none !important; }
   transform: translateY(-200%);
 }
 .skip-link:focus { transform: none; }
+
+@media (forced-colors: active) {
+  [aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], [data-holds-current="true"], .is-current { outline: .1875rem solid Highlight; outline-offset: -.1875rem; }
+  :is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], [data-holds-current="true"], .is-current):focus-visible { outline: .1875rem dashed Highlight; outline-offset: .125rem; }
+  :is(.stat-card, .quick-tile, .ann, .doc-card, .search, .hub__cats, .panel, .status-card, .tc-item, #tc-timetable),
+  :is(.gd-card, .gd-summary, .certs__card, .rec-id, .rec-group, .signins__wrap, .signins__empty, .job, .toast),
+  :is(.go-report__item, .go-facts, .go-settings, .ge-details, .ge-distribution, .ae-empty, .po-empty, .pv-empty),
+  :is(.lp-card, .lp-news__item, .lp-programs__card, .ct-card, .ct-mapbox, .ct-qa__item > article, .st-feature, .st-download, .bk-map__card, .sm-group) { border: 1px solid CanvasText; }
+  .wk-item:not(.wk-item--clash), .wk-list__item { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .wk-item--clash { outline-color: CanvasText; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

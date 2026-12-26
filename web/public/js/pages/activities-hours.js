@@ -5,6 +5,7 @@ import { $, h } from '../core/dom.js';
 import { t, pick, getLang } from '../core/i18n.js';
 import { toast } from '../core/toast.js';
 import { confirmBox } from '../components/confirm.js';
+import { emptyState } from '../components/states.js';
 import { table } from './office-tabs.js';
 import { enc, newKey, acError, dayText, categoryName, statusBadge, pager, field, btn } from './activities-common.js';
 
@@ -57,13 +58,17 @@ export function showHours({ say, categories }) {
       select.dataset.filled = '1';
       select.replaceChildren(h('option', { value: '' }, t('activities.categoryAll')), ...categories().filter((c) => c.active).map((c) => h('option', { value: c.key }, pick(c.name) || c.key)));
     }
+    const counted = Boolean(select.value || data.items.length || data.totals.byCategory.length || data.totals.byTerm.length);
     $('#ac-hours-total').textContent = t('activities.hoursTotal', { time: data.totals.time });
+    $('#ac-hours-total').hidden = !counted;
+    $('#ac-hours-tools').hidden = !counted;
+    $('#ac-hours-totals').hidden = !counted;
     $('#ac-hours-totals').replaceChildren(...totalsBox(data.totals, categories()));
     const rows = data.items.map((i) => [
       dayText(i.on), i.kind === 'claim' ? [i.title, i.organiser].filter(Boolean).join(' · ') : `${pick(i.name) || ''} ${i.ref || ''}`.trim(), pick(i.categoryName) || i.category, i.termId || '-', i.time]);
     $('#ac-hours-table').replaceChildren(data.items.length
       ? table('ac', [t('activities.col.date'), t('activities.col.activity'), t('activities.category'), t('activities.col.term'), t('activities.col.time')], rows)
-      : h('p', { class: 'ac-hint' }, t('activities.noHours')));
+      : h('p', { class: 'empty' }, t('activities.noHours')));
     $('#ac-hours-pager').replaceChildren(pager('ac', offset, PAGE, data.total, (o) => load(o).catch((err) => say(acError(err)))));
   };
   select.addEventListener('change', () => load(0).catch((err) => say(acError(err))));
@@ -144,7 +149,7 @@ export function showClaims({ say, categories, today }) {
         await api(`/activities/claims/${enc(c.id)}/withdraw`, { method: 'POST', body: { version: c.version } });
         await load(offset);
       }, say)) : null)));
-    if (!data.items.length) list.append(h('li', { class: 'ac-hint' }, t('activities.claim.none')));
+    if (!data.items.length) list.append(emptyState(t('activities.claim.none')));
     $('#ac-claims-pager').replaceChildren(pager('ac', offset, PAGE, data.total, (o) => load(o).catch((err) => say(acError(err)))));
   };
   build();

@@ -128,7 +128,7 @@ function createAccountRules({ db, auth, settings, access, mail = null }) {
       if (err.code === 'SCX_CONFLICT') throw new HttpError(409, err.field === 'email' ? 'email_taken' : 'student_id_taken');
       throw err;
     }
-    if (!invite && created) noteSecret(settings, created.id, user, passwordHash);
+    if (!invite && created) await noteSecret(settings, created.id, user, passwordHash);
     settings.audit({ action: 'user_created', name: `${account.studentId} (${account.role})`, by: user.id, byName: user.name });
     if (created) appEvents.emit('account.created', { userId: created.id, kind: appEvents.accountKind(created) });
     const grant = session ? null : await own.finish();

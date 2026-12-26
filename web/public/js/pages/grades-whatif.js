@@ -93,7 +93,7 @@ function groupTable(group, list, letters, choices, onChange) {
         h('td', { 'data-label': t('gradepage.col.term') }, c.group === 'remaining' ? t('gradepage.whatif.later') : c.termLabel),
         h('td', { class: 'gp-code', 'data-label': t('gradepage.col.code') }, c.courseCode || ''),
         h('td', { class: 'gp-course', 'data-label': t('gradepage.col.course') }, pick(c.name), c.required ? h('span', { class: 'status-tag gp-tag' }, t('gradepage.whatif.required')) : null),
-        h('td', { class: 'gp-credits', 'data-label': t('gradepage.col.credits') }, creditText(c.credits)),
+        h('td', { class: 'gp-credits', 'data-label': t('gradepage.col.credits') }, Number(c.credits) > 0 ? creditText(c.credits) : '–'),
         h('td', { class: 'gp-wi__pick', 'data-label': t('gradepage.whatif.try') }, letterSelect(c, letters, choices, onChange)))))));
 }
 
@@ -106,6 +106,7 @@ export function setUpWhatIf(section, data, plan) {
   const d = decimalsOf(data);
   const result = section.querySelector('#gp-whatif-result');
   const listBox = section.querySelector('#gp-whatif-list');
+  const clear = h('button', { type: 'button', class: 'btn btn--soft', onclick: () => { Object.keys(choices).forEach((k) => delete choices[k]); drawList(); update(); } }, t('gradepage.whatif.clear'));
   const update = () => {
     let simulated = null;
     try {
@@ -114,10 +115,10 @@ export function setUpWhatIf(section, data, plan) {
       simulated = null;
     }
     const count = Object.keys(choices).length;
+    clear.hidden = !count;
     result.replaceChildren(
       sumTable([[t('gradepage.whatif.now'), data.overall], [t('gradepage.whatif.with'), simulated || data.overall]], d, t('gradepage.whatif.resultCaption')),
-      h('p', { class: 'gp-note' }, count ? t('gradepage.whatif.count', { n: count }) : t('gradepage.whatif.pickSome')),
-      h('p', { class: 'gp-note gp-note--small' }, t('gradepage.whatif.notSent')));
+      h('p', { class: 'gp-note' }, count ? t('gradepage.whatif.count', { n: count }) : t('gradepage.whatif.pickSome')));
   };
   const drawList = () => {
     listBox.replaceChildren(...GROUPS.map((g) => [g, list.filter((c) => c.group === g)]).filter(([, l]) => l.length).map(([g, l]) => groupTable(g, l, letters, choices, update)));
@@ -127,7 +128,7 @@ export function setUpWhatIf(section, data, plan) {
   tools.replaceChildren(
     h('div', { class: 'field gp-wi__fill' }, h('label', { class: 'field__label', for: 'gp-wi-fill' }, t('gradepage.whatif.fillLabel')), fill),
     h('button', { type: 'button', class: 'btn btn--outline', onclick: () => { list.forEach((c) => { if (!choices[c.key]) choices[c.key] = fill.value; }); drawList(); update(); } }, t('gradepage.whatif.fill')),
-    h('button', { type: 'button', class: 'btn btn--soft', onclick: () => { Object.keys(choices).forEach((k) => delete choices[k]); drawList(); update(); } }, t('gradepage.whatif.clear')));
+    clear);
   drawList();
   update();
 }

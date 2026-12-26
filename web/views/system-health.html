@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="/css/components/status-tag.css">
   <link rel="stylesheet" href="/css/components/field.css">
   <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
   <link rel="stylesheet" href="/css/components/table.css">
   <link rel="stylesheet" href="/css/components/reveal.css">
   <link rel="stylesheet" href="/css/pages/system-health.css">
@@ -50,8 +51,16 @@
           <p class="sh-hint" data-i18n="health.checkNowHint"></p>
         </section>
         <div class="sh-cards" id="sh-cards" aria-live="polite"></div>
+        <section class="sh-panel" id="sh-ready-panel" aria-labelledby="sh-ready-title" hidden>
+          <h2 class="sh-title" id="sh-ready-title" data-i18n="health.readyTitle"></h2>
+          <p class="sh-overall" id="sh-ready-summary"></p>
+          <p class="sh-hint" data-i18n="health.readyHint"></p>
+          <div class="sh-ready" id="sh-ready"></div>
+        </section>
         <section class="sh-panel" id="sh-jobs-panel" aria-labelledby="sh-jobs-title" hidden>
           <h2 class="sh-title" id="sh-jobs-title" data-i18n="health.jobsTitle"></h2>
+          <details class="sh-details" id="sh-jobs-more">
+          <summary data-i18n="health.trendsTable"></summary>
           <div class="table-scroll sh-table-wrap" tabindex="0">
             <table class="data-table sh-table" id="sh-jobs">
               <thead>
@@ -66,6 +75,7 @@
               <tbody></tbody>
             </table>
           </div>
+          </details>
         </section>
         <section class="sh-panel" aria-labelledby="sh-trends-title">
           <h2 class="sh-title" id="sh-trends-title" data-i18n="health.trendsTitle"></h2>

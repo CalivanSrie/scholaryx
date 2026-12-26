@@ -7,6 +7,7 @@ const { RateLimited } = require('../lib/rate-limits');
 const { downloadHeaders } = require('../lib/uploads');
 const languages = require('../lib/languages');
 const approvals = require('../lib/approvals');
+const AR = require('../lib/academics/rules');
 
 require('../lib/exams/imports');
 
@@ -63,14 +64,14 @@ function register(route, ctx) {
     const at = new Date().toISOString();
     const blocks = [
       { type: 'heading', text: th ? `ตารางสอบ ${view.termId}` : `Exam timetable ${view.termId}`, level: 1, align: 'center' },
-      { type: 'fields', rows: [{ label: th ? 'ชื่อ' : 'Name', value: user.name || '' }, { label: th ? 'รหัสนักศึกษา' : 'Student ID', value: user.studentId || '' }, { label: th ? 'พิมพ์เมื่อ' : 'Printed at', value: at.slice(0, 16).replace('T', ' ') }] },
+      { type: 'fields', rows: [{ label: th ? 'ชื่อ' : 'Name', value: user.name || '' }, { label: th ? 'รหัสนักศึกษา' : 'Student ID', value: user.studentId || '' }, { label: th ? 'พิมพ์เมื่อ' : 'Printed at', value: languages.printedTime(at, lang, AR.settingsOf(settings).timezone) }] },
       {
         type: 'table',
         columns: [{ label: th ? 'รหัสวิชา' : 'Code', width: 1.3, align: 'left' }, { label: th ? 'ชื่อรายวิชา' : 'Course', width: 4, align: 'left' }, { label: th ? 'กลุ่ม' : 'Section', width: 0.9, align: 'center' },
           { label: th ? 'สอบกลางภาค' : 'Midterm', width: 3, align: 'left' }, { label: th ? 'สอบปลายภาค' : 'Final', width: 3, align: 'left' }],
         rows,
       },
-      { type: 'paragraph', text: th ? 'ตารางสอบอาจเปลี่ยนแปลง โปรดตรวจสอบอีกครั้งก่อนวันสอบ 1 วัน' : 'The exam timetable may change. Check it again one day before each exam.', align: 'left' },
+      { type: 'paragraph', text: th ? 'ตารางสอบอาจเปลี่ยนแปลง กรุณาตรวจสอบอีกครั้งก่อนวันสอบ 1 วัน' : 'The exam timetable may change. Check it again one day before each exam.', align: 'left' },
     ];
     const { pdf } = await ctx.docgen.render({ page: PAGE, blocks, title: { en: 'Exam timetable', th: 'ตารางสอบ' }, lang, issuedAt: at, code: '', verifyUrl: '', fingerprint: `exams-${user.id}-${at}` });
     res.writeHead(200, downloadHeaders({ mime: 'application/pdf', size: pdf.length, name: `exam-timetable-${view.termId}.pdf`, inline: query.get('inline') === '1' }));
@@ -82,6 +83,12 @@ function register(route, ctx) {
     const x = exams();
     take(reads, user, 'too_many_requests');
     return x.office(user, query);
+  }, opt);
+
+  route('GET', '/api/exams/sections', async ({ user, query }) => {
+    const x = exams();
+    take(reads, user, 'too_many_requests');
+    return x.sectionChoices(user, query);
   }, opt);
 
   route('POST', '/api/exams/slots', async ({ res, user, body }) => {

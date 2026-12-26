@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { pathToFileURL } = require('node:url');
 const { testPort, waitForServer } = require('../lib/ports');
 const { SAMPLE_SEED, useSampleConfig } = require('../lib/fixtures');
 
@@ -112,7 +113,7 @@ async function unitChecks({ check }) {
       const t = setUp();
       const req = t.waiting('u-staff', true);
       const typed = await t.routes['POST /api/auth/2fa']({ req, res: fakeRes(), body: { code: '123456' } }).then(() => 'ok', (e) => e.code);
-      assert.equal(typed, 'two_factor_expired');
+      assert.equal(typed, 'wrong_code');
       assert.deepEqual(t.sessions, []);
       assert.equal(people.get('u-staff').twoFactor && people.get('u-staff').twoFactor.secret, undefined, 'no two-step secret is written to the sample account');
     });
@@ -160,7 +161,6 @@ const STUBS = {
 };
 
 async function loadComponents(root, dir) {
-  const { pathToFileURL } = require('node:url');
   fs.mkdirSync(path.join(dir, 'core'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'components'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}\n');
@@ -206,22 +206,37 @@ async function pageChecks({ check, root }) {
     });
 
     await check('demo two-step: a try button answered with the second step hands it to the sign-in page instead of going home', async () => {
-      const box = m.dom.h('div', {});
-      const list = m.dom.h('div', {});
-      m.dom.found.set('#demo-try', box);
-      m.dom.found.set('#demo-try-buttons', list);
-      const seen = { done: [], step: [], errors: [] };
-      const shown = m.tryIt.renderDemoTry({ siteMode: 'demo', demoTry: ['student', 'staff'] }, {
-        onError: (text) => seen.errors.push(text), onDone: (home) => seen.done.push(home), onTwoFactor: (res) => seen.step.push(res),
-      });
-      assert.equal(shown, true);
-      const [student, staff] = list.children;
-      m.api.answerWith(async (url) => (url === '/auth/demo/staff' ? { twoFactor: true, demoPass: true } : { user: {}, home: '/home' }));
-      await staff.props.onclick({ currentTarget: staff });
-      await student.props.onclick({ currentTarget: student });
-      assert.deepEqual(seen.step, [{ twoFactor: true, demoPass: true }]);
-      assert.deepEqual(seen.done, ['/home']);
-      assert.deepEqual(seen.errors, []);
+      const kept = Object.getOwnPropertyDescriptor(globalThis, 'document');
+      const page = [];
+      Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: { body: { append: (node) => { node.showModal = () => { node.open = true; }; node.close = () => { node.open = false; node.listeners.close(); }; page.push(node); } } } });
+      try {
+        const seen = { done: [], step: [] };
+        const handlers = { onDone: (home) => seen.done.push(home), onTwoFactor: (res) => seen.step.push(res) };
+        for (const branding of [null, {}, { siteMode: 'real', demoTry: ['student'] }, { siteMode: 'demo', demoTry: [] }]) assert.equal(m.tryIt.demoTry(branding, handlers), null, 'only a demo site offers accounts');
+        const open = m.tryIt.demoTry({ siteMode: 'demo', demoTry: ['student', 'staff'] }, handlers);
+        assert.equal(page.length, 0, 'nothing is on the page until it is asked for');
+        const dialog = open();
+        assert.equal(dialog.open, true);
+        const [student, staff] = walk(dialog).find((n) => n.props.id === 'demo-try-buttons').children;
+        const error = walk(dialog).find((n) => n.props.role === 'alert');
+        m.api.answerWith(async (url) => (url === '/auth/demo/staff' ? { twoFactor: true, demoPass: true } : { user: {}, home: '/home' }));
+        await student.props.onclick({ currentTarget: student });
+        assert.deepEqual(seen.done, ['/home']);
+        assert.equal(error.hidden, true);
+        await staff.props.onclick({ currentTarget: staff });
+        assert.deepEqual(seen.step, [{ twoFactor: true, demoPass: true }]);
+        assert.equal(dialog.open, false, 'the window makes room for the code step');
+        assert.equal(dialog.removed, true);
+        m.api.answerWith(async () => { throw Object.assign(new Error('x'), { code: 'too_many_attempts' }); });
+        const again = open();
+        const button = walk(again).find((n) => n.props.id === 'demo-try-buttons').children[0];
+        await button.props.onclick({ currentTarget: button });
+        const said = walk(again).find((n) => n.props.role === 'alert');
+        assert.deepEqual([said.hidden, said.textContent, again.open], [false, 'too_many_attempts', true], 'a problem is said in the window');
+      } finally {
+        if (kept) Object.defineProperty(globalThis, 'document', kept);
+        else delete globalThis.document;
+      }
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -383,6 +398,38 @@ async function serverChecks({ check, root }) {
       assert.equal(student.data.user.studentId, '64000001');
       const staffLogin = await login('staff-001', 'scholaryx-staff');
       assert.deepEqual(staffLogin.data, { twoFactor: true, demoPass: true }, 'the staff password asks for the step too');
+    });
+
+    await check('demo news: the sample staff member still reads announcements but is not offered "Manage news", which a demo keeps locked', async () => {
+      const { menuFor } = await import(pathToFileURL(path.join(root, 'public', 'js', 'core', 'menus.js')).href);
+      assert.equal((await quickTry('staff')).status, 200);
+      assert.equal((await call('POST', '/api/auth/2fa/demo-pass', { body: {}, address: from() })).status, 200);
+      const me = await call('GET', '/api/me');
+      assert.equal(me.status, 200, JSON.stringify(me.data));
+      const items = menuFor(me.data).items.map((x) => x.id);
+      assert.ok(items.includes('staff-requests') && items.includes('announcements'), items.join(' '));
+      assert.ok(!items.includes('staff-news'), 'no entry for a page that cannot be used');
+      assert.equal(me.data.announcements.read, true);
+      assert.equal(me.data.announcements.post, false, 'the news tab of the staff page follows this');
+      const refused = await call('GET', '/api/staff/announcements');
+      assert.deepEqual([refused.status, refused.data.error], [403, 'demo_locked'], 'the route itself stays locked');
+    });
+
+    await check('demo try buttons: sixty people behind one address get in within ten minutes, the step after the button included, and the next one waits', async () => {
+      const address = '198.18.21.1';
+      const press = () => {
+        clear();
+        return call('POST', '/api/auth/demo/staff', { body: {}, address });
+      };
+      for (let i = 1; i <= 60; i++) {
+        const r = await press();
+        assert.equal(r.status, 200, `press ${i}: ${JSON.stringify(r.data)}`);
+        const passed = await call('POST', '/api/auth/2fa/demo-pass', { body: {}, address });
+        assert.equal(passed.status, 200, `step ${i}: ${JSON.stringify(passed.data)}`);
+      }
+      const over = await press();
+      assert.deepEqual([over.status, over.data.error], [429, 'too_many_attempts']);
+      assert.equal((await quickTry('student')).status, 200, 'another address is not held up');
     });
 
     await startServer('real');

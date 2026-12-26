@@ -38,6 +38,7 @@
   --c-on-dark-fill-1: rgb(255 255 255 / .07);
   --c-on-dark-fill-2: rgb(255 255 255 / .13);
   --c-focus: #1C86D9;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234A5878' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
   --grad-hero: radial-gradient(120% 80% at 80% 0%, var(--c-violet) 0%, transparent 60%),
                linear-gradient(165deg, var(--c-navy-soft) 0%, var(--c-navy) 60%);
@@ -81,6 +82,7 @@
   --dur-2: 200ms;
 
   --tabbar-h: 4.5rem;
+  --top-inset: env(safe-area-inset-top);
   --sidebar-w: 16rem;
   --ease: cubic-bezier(.2, .7, .2, 1);
 }

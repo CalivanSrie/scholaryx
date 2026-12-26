@@ -38,7 +38,7 @@ async function setUpForgot(siteKey) {
     error.hidden = true;
     const identifier = $('#identifier').value.trim();
     if (!identifier) {
-      error.textContent = t('login.error.missing');
+      error.textContent = t('forgot.missing');
       error.hidden = false;
       return;
     }
@@ -92,7 +92,7 @@ function setUpReset(token, inviting) {
     submit.setAttribute('aria-busy', 'true');
     try {
       await api('/auth/reset', { method: 'POST', body: { token, password: next } });
-      location.replace('/login?reason=reset');
+      location.replace(`/login?reason=${inviting ? 'invited' : 'reset'}`);
     } catch (err) {
       if (err.code === 'weak_password') show(t(`password.error.${(err.data && err.data.detail) || 'too_short'}`, { n: MIN }));
       else if (err.code === 'reset_link_expired') show(t(inviting ? 'invite.expired' : 'forgot.expired'));

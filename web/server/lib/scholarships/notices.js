@@ -9,12 +9,18 @@ module.exports = function notices(svc) {
     const from = new Date(since).toISOString();
     const out = [];
     if (svc.rights.isStudent(user)) {
-      const own = await db.listScholarshipApplications({ studentId: user.id, status: ['returned', 'awarded', 'not_awarded'], limit: 100 });
+      const own = await db.listScholarshipApplications({ studentId: user.id, status: ['returned', 'awarded', 'not_awarded', 'withdrawn'], limit: 200 });
       const calls = await svc.callsOf(own.map((a) => a.callId));
       for (const a of own) {
         const call = calls.get(a.callId);
         if (!call) continue;
         const href = `/scholarships?id=${encodeURIComponent(a.id)}`;
+        if (a.status === 'withdrawn') {
+          if (svc.endedByCall(a, call) && after(a.decidedAt, from)) {
+            out.push({ kind: 'scholarship_cancelled', at: a.decidedAt, href, title: { en: `Scholarship ${call.code}: cancelled by the university`, th: `ทุน ${call.code}: มหาวิทยาลัยยกเลิกทุนนี้` } });
+          }
+          continue;
+        }
         if (a.status === 'returned' && after(a.decidedAt, from)) {
           out.push({ kind: 'scholarship_returned', at: a.decidedAt, href, title: { en: `Scholarship ${call.code}: application returned to you`, th: `ทุน ${call.code}: ใบสมัครถูกส่งกลับให้แก้ไข` } });
         }

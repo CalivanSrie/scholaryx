@@ -1,6 +1,7 @@
 'use strict';
 
 const G = require('../graduation');
+const F = require('./facts');
 
 const step = (id, name, approvers, requireProof = true) => ({ id, name, approvers, mode: 'any', parallel: false, slaHours: 72, escalateTo: null, requireProof });
 
@@ -16,6 +17,7 @@ function registerTypes(registry, flowFor) {
     name: { en: 'Graduation application', th: 'คำขอสำเร็จการศึกษา' },
     defaultSteps: STEPS,
     describe: G.describe,
+    facts: F.graduation,
     href: G.href,
     actions: ['approve', 'return', 'reject'],
     forceProof: true,

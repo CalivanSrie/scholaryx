@@ -44,6 +44,7 @@ function register(route, ctx) {
   const formOf = () => ({ token: ctx.messages ? ctx.messages.formToken(codes.FORM) : '', turnstile: ctx.turnstile ? ctx.turnstile.siteKey : '' });
   apply.registerJobs(ctx);
   require('../lib/admissions/results').onPublished(apply.mailResults);
+  require('../lib/admissions/confirm').onOffered(apply.mailPromoted);
 
   route('GET', '/api/apply/rounds', async ({ res, query }) => {
     ready(res);
@@ -57,7 +58,7 @@ function register(route, ctx) {
 
   route('POST', '/api/apply/code', async ({ req, res, body }) => {
     ready(res);
-    return codes.requestCode(ctx, body, { ip: ipOf(req) });
+    return codes.requestCode(ctx, body, { ip: ipOf(req), res });
   }, opt);
 
   route('POST', '/api/apply/sign-in', async ({ req, res, body }) => {

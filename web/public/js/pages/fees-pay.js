@@ -3,30 +3,13 @@ import { h } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import * as money from '../core/money.js';
 import { field } from './office-tabs.js';
-import { feeError, amount } from './fees-invoice.js';
+import { formRunner, amount } from './fees-invoice.js';
 
 const todayIso = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const addDaysIso = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
-
-function sending(form, error) {
-  const submit = form.querySelector('button[type="submit"]');
-  return async (work) => {
-    if (submit.getAttribute('aria-busy') === 'true') return;
-    submit.setAttribute('aria-busy', 'true');
-    error.hidden = true;
-    try {
-      await work();
-    } catch (err) {
-      error.textContent = feeError(err);
-      error.hidden = false;
-    } finally {
-      submit.removeAttribute('aria-busy');
-    }
-  };
-}
 
 export function slipForm({ invoice, amountSatang, say, done }) {
   let idemKey = crypto.randomUUID();
@@ -40,7 +23,7 @@ export function slipForm({ invoice, amountSatang, say, done }) {
     h('div', { class: 'fee-fields' }, field(t('fees.slipFile'), file), field(t('fees.paidOn'), paidOn)),
     error,
     h('div', { class: 'fee-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, t('fees.slipSend'))));
-  const run = sending(form, error);
+  const run = formRunner(form, error, { fileId: file, paidOn });
   const fresh = () => {
     idemKey = crypto.randomUUID();
   };
@@ -49,8 +32,8 @@ export function slipForm({ invoice, amountSatang, say, done }) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     run(async () => {
-      if (!file.files || !file.files[0]) throw Object.assign(new Error('file'), { code: 'slip_required' });
-      if (!paidOn.value) throw Object.assign(new Error('date'), { code: 'date_required' });
+      if (!file.files || !file.files[0]) throw Object.assign(new Error('file'), { code: 'slip_required', at: 'fileId' });
+      if (!paidOn.value) throw Object.assign(new Error('date'), { code: 'date_required', at: 'paidOn' });
       const chosen = file.files[0];
       if (!sent || sent.file !== chosen) sent = { file: chosen, id: (await uploadFile('/fees/me/uploads', chosen, 'student')).file.id };
       await api('/fees/me/slips', { method: 'POST', body: { invoiceId: invoice.id, amountSatang, paidOn: paidOn.value, fileId: sent.id, idemKey } });
@@ -90,7 +73,7 @@ export function planForm({ invoice, rules, say, done }) {
     h('div', { class: 'fee-fields' }, field(t('fees.planParts'), count), field(t('fees.planReasonLabel'), reason)),
     rows, error,
     h('div', { class: 'fee-actions' }, h('button', { type: 'submit', class: 'btn btn--primary' }, t('fees.planSend'))));
-  const run = sending(form, error);
+  const run = formRunner(form, error);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     run(async () => {

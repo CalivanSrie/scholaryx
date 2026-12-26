@@ -8,6 +8,7 @@ const { refuseWhileRunning } = require('../server/lib/running-server');
 const { supported } = require('../server/lib/bookings');
 const R = require('../server/lib/bookings/rules');
 const AR = require('../server/lib/academics/rules');
+const { sampleStudents } = require('./lib/demo-cast');
 
 const ROOM_RULES = { days: [1, 2, 3, 4, 5], opensAt: '08:00', closesAt: '20:00', minMinutes: 30, maxMinutes: 240, maxDays: 7, leadDays: 60, noticeHours: 2 };
 const KIT_RULES = { days: [1, 2, 3, 4, 5], opensAt: '08:00', closesAt: '18:00', minMinutes: 30, maxMinutes: 240, maxDays: 5, leadDays: 30, noticeHours: 0 };
@@ -18,6 +19,11 @@ const RESOURCES = [
   { kind: 'equipment', code: 'PROJ-01', name: { en: 'Portable projector 1', th: 'โปรเจกเตอร์พกพา 1' }, approval: true, rules: KIT_RULES },
   { kind: 'equipment', code: 'PROJ-02', name: { en: 'Portable projector 2', th: 'โปรเจกเตอร์พกพา 2' }, approval: true, rules: KIT_RULES },
   { kind: 'equipment', code: 'CAM-01', name: { en: 'Video camera', th: 'กล้องวิดีโอ' }, approval: true, rules: KIT_RULES },
+];
+
+const PURPOSES = [
+  'ประชุมกลุ่มโครงงานฐานข้อมูล', 'ซ้อมนำเสนอโครงงาน', 'ติวก่อนสอบกลางภาค วิชา CS2101', 'ทำการบ้านกลุ่มวิชาวงจรไฟฟ้า', 'เตรียมแผนการตลาดส่งอาจารย์',
+  'ประชุมชมรมหุ่นยนต์', 'อ่านหนังสือร่วมกันก่อนสอบ', 'คุยแบ่งงานรายงานกลุ่ม', 'ฝึกพรีเซนต์ภาษาอังกฤษ', 'ทบทวนบทเรียนแคลคูลัส',
 ];
 
 async function main() {
@@ -57,22 +63,24 @@ async function main() {
       editors: [], createdBy: 'demo',
     }, { expectedVersion: 0 }));
   }
-  const students = (await db.listUsers({ role: 'student', active: true, limit: 3 })).filter((u) => u.id);
-  const room = made.find((r) => r.code === 'SEM-101');
-  if (room && students.length && !(await db.countBookings({ resourceId: room.id }))) {
-    let date = R.addDays(today, 2);
-    while (!ROOM_RULES.days.includes(R.weekday(date))) date = R.addDays(date, 1);
-    for (const [i, u] of students.entries()) {
-      const start = R.clock(9 * 60 + i * 120);
-      const end = R.clock(10 * 60 + i * 120);
-      console.log(`  ${dry ? 'would book' : 'booked'} SEM-101 ${date} ${start}-${end}`);
+  const students = await sampleStudents(db, 9, 3);
+  const rooms = made.filter((r) => r.code === 'SEM-101' || (students.length > 3 && r.code === 'STUDY-03'));
+  for (const [k, room] of rooms.entries()) {
+    if (!students.length || await db.countBookings({ resourceId: room.id })) continue;
+    const days = [];
+    for (let date = R.addDays(today, 2 + k); days.length < 3; date = R.addDays(date, 1)) if (ROOM_RULES.days.includes(R.weekday(date))) days.push(date);
+    for (const [i, u] of (k ? students.slice(0, 3) : students).entries()) {
+      const day = days[Math.floor(i / 3)];
+      const start = R.clock(9 * 60 + (i % 3) * 120);
+      const end = R.clock(10 * 60 + (i % 3) * 120);
+      console.log(`  ${dry ? 'would book' : 'booked'} ${room.code} ${day} ${start}-${end}`);
       added += 1;
       if (dry) continue;
       const now = new Date().toISOString();
       await db.createBooking({
-        id: `bk_${crypto.randomUUID()}`, resourceId: room.id, unitId: room.unitId, userId: u.id, kind: 'room', date, start, end, startsAt: R.instantOf(date, start, timezone),
-        endsAt: R.instantOf(date, end, timezone), purpose: 'Group project meeting', attendees: 5, status: 'approved', caseId: null, note: '', createdAt: now, decidedAt: now,
-      }, R.roomSlots(date, start, end), { maxActive: 50, now });
+        id: `bk_${crypto.randomUUID()}`, resourceId: room.id, unitId: room.unitId, userId: u.id, kind: 'room', date: day, start, end, startsAt: R.instantOf(day, start, timezone),
+        endsAt: R.instantOf(day, end, timezone), purpose: PURPOSES[(k * 3 + i) % PURPOSES.length], attendees: 3 + ((i + k) % 5), status: 'approved', caseId: null, note: '', createdAt: now, decidedAt: now,
+      }, R.roomSlots(day, start, end), { maxActive: 50, now });
     }
   }
   console.log(added ? `${added} sample row(s) ${dry ? 'would be' : 'were'} added.` : 'Everything was already there.');

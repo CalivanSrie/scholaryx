@@ -13,6 +13,8 @@ function createAccess(appConfig = {}, { features = null, lockedPermissions = [],
   let tree = virtualTree();
   let roles = new Map(P.defaultRoles(appConfig).map((r) => [r.id, r]));
   let loaded = false;
+  let reloads = 0;
+  let usedReload = 0;
   let heldUntil = () => 0;
   const featureOn = (key) => !features || typeof features.on !== 'function' || features.on(key);
   const locked = new Set(lockedPermissions);
@@ -35,7 +37,12 @@ function createAccess(appConfig = {}, { features = null, lockedPermissions = [],
 
   async function reload(db) {
     if (!db || typeof db.listOrgUnits !== 'function' || typeof db.listRoles !== 'function') return;
-    useOrg({ units: await db.listOrgUnits(), roles: await db.listRoles() });
+    reloads += 1;
+    const turn = reloads;
+    const org = { units: await db.listOrgUnits(), roles: await db.listRoles() };
+    if (turn < usedReload) return;
+    usedReload = turn;
+    useOrg(org);
   }
 
   const permissionCache = new WeakMap();

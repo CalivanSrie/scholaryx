@@ -2314,3 +2314,27 @@ CREATE TABLE IF NOT EXISTS scx_web_sessions (
 );
 CREATE INDEX IF NOT EXISTS scx_web_sessions_user_idx ON scx_web_sessions (user_id, created_at);
 CREATE INDEX IF NOT EXISTS scx_web_sessions_expires_idx ON scx_web_sessions (expires_at);
+CREATE TABLE IF NOT EXISTS scx_signin_steps (
+  key        TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  data       JSONB NOT NULL DEFAULT '{}'::jsonb,
+  taken      BOOLEAN NOT NULL DEFAULT false,
+  expires_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (kind, key)
+);
+CREATE INDEX IF NOT EXISTS scx_signin_steps_user_idx ON scx_signin_steps (user_id, kind);
+CREATE INDEX IF NOT EXISTS scx_signin_steps_expires_idx ON scx_signin_steps (expires_at);
+CREATE TABLE IF NOT EXISTS scx_attempts (
+  key           TEXT PRIMARY KEY,
+  grp           TEXT NOT NULL DEFAULT '',
+  count         INTEGER NOT NULL DEFAULT 0,
+  reset_at      BIGINT NOT NULL DEFAULT 0,
+  pending       INTEGER NOT NULL DEFAULT 0,
+  pending_until BIGINT NOT NULL DEFAULT 0,
+  level         INTEGER NOT NULL DEFAULT 0,
+  locked_until  BIGINT NOT NULL DEFAULT 0,
+  tripped_at    BIGINT NOT NULL DEFAULT 0,
+  keep_until    BIGINT NOT NULL
+) WITH (fillfactor = 70);
+CREATE INDEX IF NOT EXISTS scx_attempts_grp_idx ON scx_attempts (grp) WHERE grp <> '';

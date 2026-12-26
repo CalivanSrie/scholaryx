@@ -4,6 +4,7 @@ import { t, pick, getLang, hasText, formatDate } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
 import * as money from '../core/money.js';
 import { UPLOAD_RULES } from '../core/upload-rules.js';
+import { confirmBox } from '../components/confirm.js';
 
 export const enc = encodeURIComponent;
 const STATEMENT_MAX = 4000;
@@ -86,7 +87,7 @@ export function openApplyForm(box, { call, app = null, onDone, say }) {
     const count = () => { counter.textContent = t('scholarships.counter', { n: Array.from(statement.value).length, max: STATEMENT_MAX }); };
     statement.addEventListener('input', count);
     count();
-    parts.push(field(t('scholarships.statement'), statement), counter);
+    parts.push(field(t('langpolish.optional', { label: t('scholarships.statement') }), statement), counter);
   }
   const rules = UPLOAD_RULES.student;
   for (const d of call.documents || []) {
@@ -144,6 +145,8 @@ export function openApplyForm(box, { call, app = null, onDone, say }) {
     say(t('scholarships.draftSaved'));
   }));
   sendBtn.addEventListener('click', busy(sendBtn, async () => {
+    const question = [t('scholarships.submitConfirm', { code: call.code }), statement && !statement.value.trim() ? t('scholarships.noStatement') : ''];
+    if (!(await confirmBox(question.filter(Boolean).join(' '), { title: t('scholarships.submit'), confirmLabel: t('scholarships.submit') }))) return;
     const a = await save();
     await api(`/scholarships/applications/${enc(a.id)}/submit`, { method: 'POST', body: { version: a.version } });
     say(t('scholarships.sent'));

@@ -21,8 +21,8 @@ async function listView(box, session, state = {}) {
   const flagged = h('input', { type: 'checkbox' });
   flagged.checked = query.flagged;
   const bar = h('form', { class: 'adv-bar', role: 'search' }, field(t('advisors.search'), q),
-    flagsOn() ? h('label', { class: 'adv-check' }, flagged, t('advisors.onlyFlagged')) : '',
-    h('button', { type: 'submit', class: 'btn btn--outline btn--sm' }, t('advisors.find')));
+    h('button', { type: 'submit', class: 'btn btn--outline btn--sm' }, t('advisors.find')),
+    flagsOn() ? h('label', { class: 'adv-check' }, flagged, t('advisors.onlyFlagged')) : '');
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
     again({ q: q.value.trim(), flagged: flagged.checked, offset: 0 });

@@ -163,7 +163,7 @@ function nearestWritable(dir) {
 }
 
 function createBackups({
-  db, settings, access, features = null, ctx = null, siteMode = 'real', dir = '', privateDir = '', database = null,
+  db, settings, access, features = null, ctx = null, siteMode = 'real', dir = '', privateDir = '', uploadsDir = '', database = null,
   env = process.env, spawnImpl = undefined, clientImpl = undefined, clock = Date.now, log = console, modeNow = null,
 } = {}) {
   const svc = createBase({ db, settings, access, features, log, feature: FEATURE, tag: 'backups' });
@@ -173,6 +173,7 @@ function createBackups({
   svc.clock = clock;
   svc.dir = () => (dir ? path.resolve(dir) : '');
   svc.privateDir = () => (privateDir ? path.resolve(privateDir) : '');
+  svc.uploadsDir = () => (uploadsDir ? path.resolve(uploadsDir) : '');
   svc.records = R.createRecords(svc.privateDir(), { exists: (file) => !svc.dir() || fs.existsSync(path.join(svc.dir(), file)) });
   svc.mode = () => (siteMode === 'demo' ? 'demo' : 'real');
   svc.modeNow = modeNow || (() => require('../site-mode').current());
@@ -322,7 +323,7 @@ function createBackups({
     if (!row.ok || row.removedAt || !fs.existsSync(svc.fileOf(row))) throw codeError('backup_missing', 409);
     return svc.withLock(async () => {
       const result = await T.runTest({ svc, row, driver, place, spawnImpl, clientImpl });
-      const test = { at: new Date(svc.clock()).toISOString(), by, ok: result.ok === true, tables: result.tables || {}, missing: result.missing || [], error: result.ok ? null : result.error || 'test_failed' };
+      const test = { at: new Date(svc.clock()).toISOString(), by, ok: result.ok === true, tables: result.tables || {}, missing: result.missing || [], error: result.ok ? null : result.error || 'test_failed', sealed: result.sealed || null };
       const saved = svc.records.update(row.id, { test });
       svc.audit({ action: 'backup_tested', name: `${row.id} ${test.ok ? 'ok' : `failed ${test.error}`}` }, user);
       return (saved && saved.test) || test;
@@ -448,7 +449,7 @@ function createBackups({
       id: row.id, file: row.file, driver: row.driver, size: row.size, sha256: row.sha256, startedAt: row.startedAt, finishedAt: row.finishedAt,
       by: svc.byOf(row, user), ok: row.ok, error: row.error, encrypted: row.file.endsWith('.enc'), removed: Boolean(row.removedAt),
       tables: Object.keys(row.manifest.tables).length, rows: total,
-      test: row.test ? { at: row.test.at, by: svc.byOf(row.test, user), ok: row.test.ok, error: row.test.error, tables: Object.keys(row.test.tables).length, missing: row.test.missing.slice(0, 50) } : null,
+      test: row.test ? { at: row.test.at, by: svc.byOf(row.test, user), ok: row.test.ok, error: row.test.error, tables: Object.keys(row.test.tables).length, missing: row.test.missing.slice(0, 50), sealed: row.test.sealed } : null,
     };
   };
 
@@ -495,6 +496,7 @@ function createBackups({
     else if (ageHours > 7 * 24) raise('backup_old', cfg.schedule.enabled ? 3 : 2);
     else if (cfg.schedule.enabled && ageHours > 2 * 24) raise('backup_old', 2);
     if (lastTest && !lastTest.test.ok) raise('backup_test_failed', 2);
+    if (lastTest && lastTest.test.sealed && lastTest.test.sealed.files.failed) raise('backup_files_unreadable', 2);
     if (key.state === 'invalid') raise('backup_key_invalid', 3);
     else if (key.state === 'none') raise('backup_not_encrypted', 2);
     if (rows[0] && !rows[0].ok) raise('backup_last_failed', 2);
@@ -524,7 +526,7 @@ function optionsOf(ctx) {
   } catch {
     dir = '';
   }
-  return { dir, database, privateDir: (ctx.settings && ctx.settings.privateDir) || '' };
+  return { dir, database, privateDir: (ctx.settings && ctx.settings.privateDir) || '', uploadsDir: (ctx.uploads && ctx.uploads.dir) || '' };
 }
 
 function forCtx(ctx) {

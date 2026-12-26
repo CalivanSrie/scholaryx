@@ -1,6 +1,7 @@
 'use strict';
 
 const { createActivities, TYPE } = require('../activities');
+const F = require('./facts');
 
 const STEPS = [{
   id: 'office', name: { en: 'Student activities office', th: 'งานกิจกรรมนักศึกษา' }, approvers: [{ kind: 'permission', permission: 'activities.manage' }],
@@ -21,6 +22,7 @@ function registerTypes(registry, flowFor) {
       { label: { en: 'Date', th: 'วันที่' }, value: String((c.payload || {}).on || '') },
       { label: { en: 'Minutes', th: 'นาที' }, value: String((c.payload || {}).minutes || '') },
     ],
+    facts: F.activity(x),
     href: (c) => `/activities-office?case=${encodeURIComponent(c.id)}`,
     actions: ['approve', 'reject'],
     requiredSteps: ['office'],

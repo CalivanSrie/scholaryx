@@ -88,14 +88,20 @@
 
         <section class="cal-panel" aria-labelledby="cal-help-title">
           <h2 class="cal-title" id="cal-help-title" data-i18n="calendar.helpTitle"></h2>
-          <dl class="cal-help">
-            <dt data-i18n="calendar.help.google.title"></dt>
-            <dd data-i18n="calendar.help.google.text"></dd>
-            <dt data-i18n="calendar.help.outlook.title"></dt>
-            <dd data-i18n="calendar.help.outlook.text"></dd>
-            <dt data-i18n="calendar.help.apple.title"></dt>
-            <dd data-i18n="calendar.help.apple.text"></dd>
-          </dl>
+          <div class="cal-help">
+            <details name="cal-help">
+              <summary data-i18n="calendar.help.google.title"></summary>
+              <p data-i18n="calendar.help.google.text"></p>
+            </details>
+            <details name="cal-help">
+              <summary data-i18n="calendar.help.outlook.title"></summary>
+              <p data-i18n="calendar.help.outlook.text"></p>
+            </details>
+            <details name="cal-help">
+              <summary data-i18n="calendar.help.apple.title"></summary>
+              <p data-i18n="calendar.help.apple.text"></p>
+            </details>
+          </div>
           <p class="cal-hint" data-i18n="calendar.help.refresh"></p>
         </section>
 

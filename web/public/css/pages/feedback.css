@@ -26,7 +26,7 @@
 .fbk-reply__on { font-size: var(--fs-sm); font-weight: 600; color: var(--c-text-2); overflow-wrap: anywhere; }
 .fbk-result { display: grid; gap: 0.75rem; min-width: 0; }
 .fbo-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; min-width: 0; }
-.fbo-bar .field { min-width: 0; flex: 1 1 10rem; max-width: 18rem; }
+.fbo-bar .field { min-width: 0; flex: 1 1 12.5rem; max-width: 18rem; }
 .fbo-counts { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
 .fbo-scroll:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
 .fbo-detail { display: grid; gap: 1rem; min-width: 0; }

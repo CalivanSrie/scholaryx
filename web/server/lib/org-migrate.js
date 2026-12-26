@@ -9,6 +9,21 @@ const { keepOwnerOnly } = require('./owner-only');
 
 const MAX_USERS = 10000000;
 
+const NAMED_SUBTYPES = [
+  ['faculty', /^(คณะ|faculty\b)/i],
+  ['school', /^(สำนักวิชา|วิทยาลัย|school\b|college\b)/i],
+  ['division', /^(สำนักงาน|กอง|งาน|ศูนย์|ฝ่าย|หน่วย|office of\b|division of\b|cent(er|re) (of|for)\b)|\b(office|division|cent(er|re))$/i],
+  ['institute', /^(สำนัก|สถาบัน|institute\b)|\binstitute$/i],
+];
+
+function subtypeByName(...names) {
+  for (const name of names) {
+    const found = NAMED_SUBTYPES.find(([, re]) => name && re.test(name));
+    if (found) return found[0];
+  }
+  return 'faculty';
+}
+
 function universityName(branding = {}) {
   const inst = branding.institution || {};
   const en = String(inst.name || '').trim() || String(branding.appName || '').trim() || 'University';
@@ -98,7 +113,7 @@ async function planOrgMigration({ db, appConfig = {}, branding = {}, sites = [] 
     const name = site ? { en: site.faculty.en || f.en || site.faculty.th, th: site.faculty.th || '' } : { en: f.en || f.name, th: f.name };
     plan.createUnits.push(unit({
       kind: 'faculty', parentId: campus.id, code: nextCode(site && site.code, 'faculty'), name,
-      subtype: site && FACULTY_SUBTYPES.includes(site.kind) ? site.kind : 'faculty', siteCode: site ? site.code : '', sort,
+      subtype: site && FACULTY_SUBTYPES.includes(site.kind) ? site.kind : subtypeByName(name.th, name.en), siteCode: site ? site.code : '', sort,
     }));
     tree = createTree(all());
   }

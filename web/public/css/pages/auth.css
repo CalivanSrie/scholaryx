@@ -28,6 +28,7 @@
 .auth__institution { font-size: var(--fs-sm); font-weight: 600; color: var(--c-accent); }
 
 .auth__form { display: grid; gap: .875rem; }
+html[data-app]:not([data-app-passkey]) #login-or:has(~ #btn-university[hidden]) { display: none; }
 
 .auth .field__label { color: var(--c-on-dark); }
 .auth .field__input {
@@ -87,6 +88,7 @@
 .auth__powered strong { font-weight: 700; color: var(--c-on-dark); }
 
 .auth__switch { text-align: center; font-size: var(--fs-sm); color: var(--c-on-dark-2); }
+.auth__form + .auth__switch { margin-top: .875rem; }
 .auth__switch a { color: var(--c-accent); font-weight: 600; }
 .auth__switch a:hover { text-decoration: underline; }
 
@@ -143,3 +145,47 @@
 /* The logo leads back to the university website (server/index.js sets where, or drops the link) */
 .auth__home { display: inline-flex; border-radius: var(--r-md); }
 .auth__home:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 4px; }
+
+@media (max-width: 39.99em) and (max-height: 58em) {
+  .auth { gap: 1rem; padding-bottom: calc(env(safe-area-inset-bottom) + .75rem); }
+  .auth__hero { gap: .25rem; }
+  .auth__logo { width: 4rem; height: 4rem; }
+  .auth .wordmark--xl { font-size: 2.25rem; }
+  .auth__form { gap: .625rem; }
+  .auth__form + .auth__switch { margin-top: .625rem; }
+  .alt-btn { min-height: 3rem; }
+}
+@media (min-width: 20em) and (max-width: 39.99em) and (max-height: 46em) {
+  .auth { gap: .75rem; padding-top: calc(env(safe-area-inset-top) + .75rem); }
+  .auth__hero { grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: .125rem .5rem; padding-inline-end: 7rem; text-align: left; }
+  .auth__hero > .wordmark:first-child { grid-column: 1 / -1; }
+  .auth__logo { width: 2.75rem; height: 2.75rem; }
+  .auth .wordmark--xl { min-width: 0; font-size: 1.5rem; line-height: 1.2; overflow-wrap: anywhere; }
+  .auth__tagline { display: none; }
+  .auth__institution { grid-column: 1 / -1; }
+}
+@media (min-width: 40em) and (max-width: 959.98px) and (max-height: 40em) {
+  .auth {
+    max-width: none;
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    align-items: center;
+    gap: .75rem 2rem;
+    padding: calc(env(safe-area-inset-top) + 1rem) max(1.5rem, calc(env(safe-area-inset-right) + 1rem)) calc(env(safe-area-inset-bottom) + .75rem) max(1.5rem, calc(env(safe-area-inset-left) + 1rem));
+  }
+  .auth__hero { justify-items: start; gap: .25rem; text-align: left; }
+  .auth__logo { width: 4rem; height: 4rem; }
+  .auth .wordmark--xl { font-size: 2.25rem; }
+  .auth__panel { padding-inline-end: 7rem; }
+  .auth__form { gap: .5rem; }
+  .auth__form + .auth__switch { margin-top: .5rem; }
+  .alt-btn { min-height: 3rem; }
+}
+@media (min-width: 960px) and (max-height: 40em) {
+  .auth { gap: .5rem max(4.5rem, 3.75vw); padding-bottom: .5rem; }
+  .lang-corner + .auth { padding-top: .5rem; }
+  html:not([data-site-mode="demo"]) .lang-corner + .auth { padding-top: 3.5rem; }
+  .auth__logo { width: 6rem; height: 6rem; }
+  .auth__panel { padding: .75rem 2rem; }
+  .auth__form { gap: .5rem; }
+  .alt-btn { min-height: 3rem; }
+}

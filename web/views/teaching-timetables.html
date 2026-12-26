@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="/css/components/status-tag.css">
   <link rel="stylesheet" href="/css/components/field.css">
   <link rel="stylesheet" href="/css/components/feedback.css">
+  <link rel="stylesheet" href="/css/components/dialog.css">
   <link rel="stylesheet" href="/css/components/week-grid.css">
   <link rel="stylesheet" href="/css/pages/staff.css">
   <link rel="stylesheet" href="/css/pages/teaching-timetables.css">
@@ -40,15 +41,15 @@
       </header>
 
       <div class="container tt-page">
-        <section class="tt-intro" aria-labelledby="tt-how-title">
-          <h2 class="section-title" id="tt-how-title" data-i18n="teachtime.howTitle"></h2>
+        <details class="fold tt-intro">
+          <summary data-i18n="teachtime.howTitle"></summary>
           <ol class="tt-howto">
             <li data-i18n="teachtime.how1"></li>
             <li data-i18n="teachtime.how2"></li>
             <li data-i18n="teachtime.how3"></li>
             <li data-i18n="teachtime.how4"></li>
           </ol>
-        </section>
+        </details>
 
         <form class="tt-search" id="tt-form" novalidate>
           <div class="field">
@@ -64,7 +65,7 @@
               <option value="100">100</option>
             </select>
           </div>
-          <button type="submit" class="btn btn--primary" data-i18n="teachtime.searchButton"></button>
+          <button type="submit" class="btn btn--outline" data-i18n="teachtime.searchButton"></button>
         </form>
 
         <p class="tt-message" id="tt-message" role="status" hidden></p>

@@ -121,8 +121,12 @@ module.exports = function bookingsJson({ data, persist, copy, ConflictError }) {
       return copy(row);
     },
 
-    async createBooking(booking, slotKeys, { maxActive = 0, now = nowIso() } = {}) {
+    async createBooking(booking, slotKeys, { maxActive = 0, now = nowIso(), resourceVersion = null } = {}) {
       const row = bookingRow({ ...booking, status: booking.status || 'pending' });
+      if (resourceVersion !== null) {
+        const r = data.bookingResources.find((x) => x.id === row.resourceId);
+        if (!r || !r.active || r.version !== resourceVersion) throw new ConflictError('resource');
+      }
       const keys = [...new Set(slotKeys)].sort();
       if (maxActive > 0) {
         const at = ms(now);

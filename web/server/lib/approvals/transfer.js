@@ -1,6 +1,7 @@
 'use strict';
 
 const { createTransfer, TYPE } = require('../transfer');
+const F = require('./facts');
 const live = require('../transfer/live');
 const { personal } = require('../exams/live');
 const { subjectUnit } = require('../workflow/types');
@@ -26,6 +27,7 @@ function registerTypes(registry, flowFor) {
       { label: { en: 'Request', th: 'คำขอ' }, value: String((c.payload || {}).requestId || '') },
       { label: { en: 'Courses', th: 'จำนวนรายวิชา' }, value: String((c.payload || {}).count || 0) },
     ],
+    facts: F.transfer,
     href: (c) => `/credit-transfer?case=${encodeURIComponent(c.id)}`,
     actions: ['approve', 'return', 'reject'],
     requiredSteps: ['registrar'],

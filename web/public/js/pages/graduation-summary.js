@@ -1,5 +1,6 @@
 import { h, icon } from '../core/dom.js';
 import { t, pick } from '../core/i18n.js';
+import { cardTable } from '../components/table-cards.js';
 
 export const num = (value, decimals = 1) => {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '-';
@@ -72,7 +73,7 @@ export function renderCategories(data, { advisor = false } = {}) {
     return h('tr', { class: c.depth ? '' : 'gd-top' }, cells.map((v) => h('td', {}, v)), h('td', {}, verdict(c.passed)));
   });
   return h('div', { class: 'table-scroll gd-scroll', tabindex: '0', role: 'region', 'aria-label': t('graduation.view.summary') },
-    h('table', { class: 'data-table gd-table' },
+    cardTable(h('table', { class: 'data-table gd-table' },
       h('thead', {}, h('tr', {}, head.map((k) => h('th', { scope: 'col' }, t(k))))),
-      h('tbody', {}, body.length ? body : h('tr', {}, h('td', { colspan: head.length }, t('graduation.noCategories'))))));
+      h('tbody', {}, body.length ? body : h('tr', {}, h('td', { colspan: head.length }, t('graduation.noCategories')))))));
 }

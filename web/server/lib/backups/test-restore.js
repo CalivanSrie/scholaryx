@@ -6,6 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { makePrivateDir } = require('../owner-only');
 const C = require('./crypt');
+const { sampleFiles } = require('./sealed-sample');
 
 const SUFFIX = '_restore_test';
 const CODE = /^[a-z][a-z0-9_]{1,59}$/;
@@ -54,10 +55,11 @@ async function runTest({ svc, row, driver, place, spawnImpl, clientImpl }) {
       await fsp.copyFile(file, plain, fs.constants.COPYFILE_EXCL);
       await fsp.chmod(plain, 0o600);
     }
-    return await driver.test({
+    const { sealed, ...result } = await driver.test({
       file: plain, record: row, url: place.url, opts: svc.pgOptions(), spawnImpl, clientImpl, env: svc.env, expectName: place.name,
       schemaFile: SCHEMA,
     });
+    return sealed ? { ...result, sealed: { data: sealed, files: await sampleFiles(svc.uploadsDir()) } } : result;
   } catch (err) {
     const code = err && typeof err.code === 'string' && CODE.test(err.code) ? err.code : 'test_failed';
     return { ok: false, tables: {}, missing: [], error: code };

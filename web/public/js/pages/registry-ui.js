@@ -1,15 +1,19 @@
-import { h } from '../core/dom.js';
+import { $, h } from '../core/dom.js';
 import { errorText } from '../core/errors.js';
+import { problemBox } from '../core/page-load.js';
+import { cardTable } from '../components/table-cards.js';
 
 let seq = 0;
 const nextId = (prefix) => `${prefix}-${(seq += 1)}`;
 
 export function table(head, rows, { caption = '' } = {}) {
-  return h('div', { class: 'table-scroll rg-wrap', tabindex: '0' },
+  const wrap = h('div', { class: 'table-scroll rg-wrap', tabindex: '0' },
     h('table', { class: 'data-table rg-table' },
       caption ? h('caption', { class: 'rg-caption' }, caption) : null,
       h('thead', {}, h('tr', {}, ...head.map((c) => h('th', { scope: 'col' }, c)))),
       h('tbody', {}, ...rows.map((r) => h('tr', {}, ...r.map((c) => h('td', {}, c ?? '')))))));
+  cardTable(wrap.children[0]);
+  return wrap;
 }
 
 export function field(label, control, hint = '') {
@@ -59,16 +63,22 @@ export function button(label, onClick, kind = 'outline') {
   return b;
 }
 
-export function errorLine(err) {
-  return notice(errorText(err), 'bad');
+export function errorLine(err, onRetry = null) {
+  return onRetry ? problemBox(err, onRetry) : notice(errorText(err), 'bad');
 }
 
 export function tabs(list, current, onPick) {
-  return h('div', { class: 'chips rg-tabs', role: 'group' }, ...list.map((x) => {
-    const b = h('button', { type: 'button', class: 'chip', 'aria-pressed': String(x.id === current) }, x.label);
-    b.addEventListener('click', () => onPick(x.id));
-    return b;
-  }));
+  let row = $('#rg-tabs');
+  if (!row) {
+    row = h('div', { class: 'staff-tabs', id: 'rg-tabs', role: 'tablist', 'aria-label': $('.topbar__title').textContent, 'data-tabpanel': $('.rg-page').id },
+      ...list.map((x) => h('button', { type: 'button', role: 'tab', 'data-tab': x.id, 'aria-selected': 'false' }, x.label)));
+    $('.topbar .container').append(row);
+  }
+  for (const b of row.children) {
+    b.setAttribute('aria-selected', String(b.dataset.tab === current));
+    b.onclick = () => onPick(b.dataset.tab);
+  }
+  return '';
 }
 
 export const caseHref = (caseId) => `/inbox?open=${encodeURIComponent(caseId)}`;

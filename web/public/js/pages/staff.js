@@ -12,6 +12,7 @@ import { openFileDialog, uploadErrorText } from '../components/file-dialog.js';
 import { signerList, openSignerPicker, signErrorKey } from '../components/signers.js';
 import { errorText } from '../core/errors.js';
 import { confirmBox } from '../components/confirm.js';
+import { withProof } from '../components/proof-dialog.js';
 import { wireSelectAll } from '../components/select-all.js';
 import { fieldBuilder } from '../components/field-builder.js';
 import { featureOn } from '../core/features.js';
@@ -28,7 +29,8 @@ const NEXT = {
   cancelled: [],
   rejected: [],
 };
-const ACTION_STYLE = { processing: 'btn--outline', approved: 'btn--primary', attention: 'btn--danger-soft', rejected: 'btn--danger-soft' };
+const ACTION_STYLE = { processing: 'btn--outline', approved: 'btn--primary', attention: 'btn--soft', rejected: 'btn--danger-soft' };
+const DECISIONS = ['approved', 'attention', 'rejected'];
 
 const asked = new URLSearchParams(location.search);
 const askedStatus = asked.get('status');
@@ -285,11 +287,15 @@ function jobCard(r) {
     else state.open.delete(r.id);
   });
 
-  const note = h('textarea', { class: 'field__input field__input--area', rows: 2, maxlength: 1000, placeholder: t('staff.notePlaceholder'), 'aria-label': t('staff.note') });
+  const mineNow = r.assignee && r.assignee.id === state.meId;
+  const noteId = `job-note-${r.id}`;
+  const note = h('textarea', { class: 'field__input field__input--area', id: noteId, rows: 2, maxlength: 1000, placeholder: t('staff.notePlaceholder') });
   const noteError = h('p', { class: 'form-error', role: 'alert', hidden: true }, t('staff.noteNeeded'));
+  const nothingIssued = Boolean(r.item) && r.item.kind === 'issued' && !(r.files || []).some((f) => f.kind === 'issued');
+  const untouched = r.status === 'submitted' && !mineNow;
 
-  const buttons = (NEXT[r.status] || []).map((next) => {
-    const b = h('button', { type: 'button', class: `btn btn--sm ${ACTION_STYLE[next]}` }, t(`staff.do.${next}`));
+  const makeButton = (next) => {
+    const b = h('button', { type: 'button', class: `btn btn--sm ${next === 'approved' && untouched ? 'btn--outline' : ACTION_STYLE[next]}` }, t(`staff.do.${next}`));
     b.addEventListener('click', async () => {
       noteError.hidden = true;
       if ((next === 'attention' || next === 'rejected') && !note.value.trim()) {
@@ -299,14 +305,17 @@ function jobCard(r) {
         return;
       }
       if (next === 'rejected' && !(await confirmBox(t('s4.rejectConfirm', { title: r.item ? pick(r.item.title) : r.reference, name: r.student ? r.student.name : '' }), { confirmLabel: t('staff.do.rejected') }))) return;
-      if (next === 'approved' && !(await confirmBox(t('staff.approveConfirm', { title: r.item ? pick(r.item.title) : r.reference, name: r.student ? r.student.name : '' }), { confirmLabel: t('staff.do.approved') }))) return;
+      if (next === 'approved' && !(await confirmBox(t(nothingIssued ? 'staff.approveNoDocument' : 'staff.approveConfirm', { title: r.item ? pick(r.item.title) : r.reference, name: r.student ? r.student.name : '' }), {
+        confirmLabel: t(nothingIssued ? 'staff.approveAnyway' : 'staff.do.approved'), danger: nothingIssued, ...(nothingIssued ? { title: t('staff.noDocumentTitle') } : {}),
+      }))) return;
       b.setAttribute('aria-busy', 'true');
       try {
-        await api(`/staff/requests/${encodeURIComponent(r.id)}/status`, { method: 'POST', body: { status: next, note: note.value.trim(), ...(next === 'approved' ? { version: r.version } : {}) } });
+        await withProof((proof) => api(`/staff/requests/${encodeURIComponent(r.id)}/status`, { method: 'POST', body: { status: next, note: note.value.trim(), ...(next === 'approved' ? { version: r.version } : {}), ...proof } }));
         toast(t(`staff.done.${next}`));
         await loadRequests();
       } catch (err) {
-        const why = err.code === 'not_allowed_now' ? 'staff.notNow' : signErrorKey(err.code);
+        if (err.code === 'cancelled') return;
+        const why = { not_allowed_now: 'staff.notNow', sign_in_again: 'proof.signInAgain' }[err.code] || signErrorKey(err.code);
         toast(why ? t(why) : errorText(err), { tone: 'error' });
         if (err.code === 'request_changed') await loadRequests();
       } finally {
@@ -314,7 +323,9 @@ function jobCard(r) {
       }
     });
     return b;
-  });
+  };
+  const steps = NEXT[r.status] || [];
+  const decisions = steps.filter((x) => DECISIONS.includes(x)).map(makeButton);
 
   const closed = r.status === 'approved' || r.status === 'cancelled' || r.status === 'rejected';
   const issue = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('staff.issue'));
@@ -341,8 +352,7 @@ function jobCard(r) {
   }));
 
   // "I'll handle it" / "let it go": who handles each request shows on the card.
-  const mineNow = r.assignee && r.assignee.id === state.meId;
-  const take = h('button', { type: 'button', class: `btn btn--sm ${mineNow ? 'btn--outline' : 'btn--soft'}` }, t(mineNow ? 'staff.release' : 'staff.take'));
+  const take = h('button', { type: 'button', class: `btn btn--sm ${mineNow ? 'btn--outline' : untouched ? 'btn--primary' : 'btn--soft'}` }, t(mineNow ? 'staff.release' : 'staff.take'));
   take.addEventListener('click', async () => {
     take.setAttribute('aria-busy', 'true');
     try {
@@ -405,9 +415,13 @@ function jobCard(r) {
   // Nobody handles their own request: show it, but without the tools (the server refuses them too).
   const tools = r.own
     ? [h('p', { class: 'job__own', role: 'note' }, icon('info'), h('span', {}, t('staff.ownRequest')))]
-    : [
-      closed ? null : h('div', { class: 'field' }, note, noteError),
-      h('div', { class: 'job__actions' }, buttons, closed ? null : take, closed ? null : issue, closed || !featureOn('signatures') ? null : tag),
+    : closed ? [] : [
+      h('p', { class: 'details__heading' }, t('staff.group.work')),
+      h('div', { class: 'job__actions' }, take, steps.filter((x) => !DECISIONS.includes(x)).map(makeButton), issue, featureOn('signatures') ? tag : null),
+      decisions.length ? h('section', { class: 'job__decide', 'aria-labelledby': `job-decide-${r.id}` },
+        h('p', { class: 'details__heading', id: `job-decide-${r.id}` }, t('staff.group.decide')),
+        h('div', { class: 'field' }, h('label', { class: 'field__label', for: noteId }, t('staff.reasonLabel')), note, noteError),
+        h('div', { class: 'job__actions' }, decisions)) : null,
     ];
   work.append(...[
     formAnswers(r.form, { title: r.item ? pick(r.item.title) : '', reference: r.reference, student: r.student }),

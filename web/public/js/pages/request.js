@@ -3,7 +3,7 @@ import { boot, start } from '../core/boot.js';
 import { api } from '../core/api.js';
 import { $, h, debounce } from '../core/dom.js';
 import { t, pick } from '../core/i18n.js';
-import { docCard } from '../components/doc-card.js';
+import { itemCard } from '../components/item-card.js';
 import { skeletons, emptyState, errorState } from '../components/states.js';
 
 const state = { q: '', category: '' };
@@ -56,7 +56,7 @@ async function loadList() {
     if (mine !== seq) return;
     list.replaceChildren(
       ...(items.length
-        ? items.map((item) => docCard(item, { allowSubmit: true }))
+        ? items.map((item) => itemCard(item, { allowSubmit: true }))
         : [emptyState(state.q ? t('common.noResults', { q: state.q }) : t('common.empty'))]),
     );
   } catch (err) {

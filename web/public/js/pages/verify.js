@@ -35,7 +35,7 @@ start(async () => {
     result.hidden = true;
     const code = input.value.trim();
     if (!CODE.test(code) && !DOC_CODE.test(code)) {
-      error.textContent = t('verify.badCode');
+      error.textContent = t(code ? 'verify.badCode' : 'verify.noCode');
       error.hidden = false;
       input.focus();
       return;

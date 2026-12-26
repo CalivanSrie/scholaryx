@@ -2,6 +2,7 @@
 
 const fsp = require('node:fs/promises');
 const { collectionsOf } = require('../../db/adapters/backups-json');
+const { sampleJson } = require('./sealed-sample');
 
 const REQUIRED = ['users', 'categories', 'items', 'announcements', 'requests'];
 const isPlain = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -27,7 +28,9 @@ const driver = {
     const tables = collectionsOf(data);
     const expected = new Set([...REQUIRED, ...Object.keys((record && record.manifest && record.manifest.tables) || {})]);
     const missing = [...expected].filter((k) => !(k in tables)).sort();
-    return { ok: missing.length === 0, tables, missing, error: missing.length ? 'tables_missing' : null };
+    if (missing.length) return { ok: false, tables, missing, error: 'tables_missing' };
+    const sealed = sampleJson(data);
+    return { ok: sealed.failed === 0, tables, missing, error: sealed.failed ? 'sealed_unreadable' : null, sealed };
   },
 };
 

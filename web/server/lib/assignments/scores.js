@@ -2,7 +2,8 @@
 
 const R = require('./rules');
 
-const ITEM_KEYS = new Set(['userId', 'version', 'score', 'feedback']);
+const ITEM_KEYS = new Set(['userId', 'version', 'score', 'feedback', 'clear']);
+const hasScore = (s) => Boolean(s) && s.score !== null && s.score !== undefined;
 const RETURN_KEYS = new Set(['version', 'note', 'resubmitUntil']);
 const MAX_ITEMS = 200;
 
@@ -36,25 +37,34 @@ module.exports = function scores(svc) {
       else if (!R.COUNTED.includes(enr.status)) fields[`${at}.userId`] = 'read_only';
       seen.add(it.userId);
       if (!Number.isInteger(it.version) || it.version < 0) fields[`${at}.version`] = 'invalid';
-      if (!R.twoDp(it.score) || it.score < 0 || it.score > Number(a.maxScore)) fields[`${at}.score`] = 'invalid';
+      if (it.score !== null && (!R.twoDp(it.score) || it.score < 0 || it.score > Number(a.maxScore))) fields[`${at}.score`] = 'invalid';
+      if (it.clear !== undefined && (it.clear !== true || it.score !== null)) fields[`${at}.clear`] = 'invalid';
       const feedback = it.feedback === undefined ? undefined : typeof it.feedback === 'string' ? svc.longText(it.feedback, R.LIMITS.feedback + 1) : null;
       if (feedback === null || (feedback && Array.from(feedback).length > R.LIMITS.feedback)) fields[`${at}.feedback`] = 'invalid';
-      return { userId: it.userId, version: it.version, score: it.score, feedback };
+      return { userId: it.userId, version: it.version, score: it.score, feedback, clear: it.clear === true };
     });
     if (Object.keys(fields).length) throw svc.invalid(fields);
     const current = new Map((await svc.allSubmissions({ assignmentId: a.id })).map((s) => [s.userId, s]));
+    list.forEach((it, i) => {
+      const cur = current.get(it.userId);
+      if (it.score === null && !it.clear && hasScore(cur) && cur.version === it.version) fields[`items.${i}.score`] = 'clear_unconfirmed';
+    });
+    if (Object.keys(fields).length) throw svc.invalid(fields);
     const at = svc.nowIso();
     const writes = [];
     const events = [];
     for (const it of list) {
       const cur = current.get(it.userId) || null;
       const base = cur || blank(a, it.userId);
+      const had = hasScore(cur);
+      const feedback = it.feedback === undefined ? base.feedback || '' : it.feedback;
+      const unscored = { ...base, status: had ? (base.submittedAt ? 'submitted' : 'none') : base.status, score: null, feedback, scoredBy: null, scoredAt: null };
       writes.push({
-        submission: { ...base, status: 'scored', score: it.score, feedback: it.feedback === undefined ? base.feedback || '' : it.feedback, scoredBy: user.id, scoredAt: at, resubmitUntil: null },
+        submission: it.score === null ? unscored : { ...base, status: 'scored', score: it.score, feedback, scoredBy: user.id, scoredAt: at, resubmitUntil: null },
         expectedVersion: it.version,
       });
-      const had = cur && cur.score !== null && cur.score !== undefined;
-      events.push({ userId: it.userId, what: had ? 'score_changed' : 'scored', late: Boolean(cur && cur.late), from: had ? String(cur.score) : null, to: String(it.score), by: user.id, at });
+      if (it.score === null && !had) continue;
+      events.push({ userId: it.userId, what: had ? 'score_changed' : 'scored', late: Boolean(cur && cur.late), from: had ? String(cur.score) : null, to: it.score === null ? null : String(it.score), by: user.id, at });
     }
     const results = await db.saveScores(a.id, { items: writes, events });
     return { results: results.map((r) => (r.ok ? { userId: r.userId, ok: true, version: r.version } : { userId: r.userId, ok: false, error: 'submission_changed' })) };

@@ -49,6 +49,7 @@ export function signerList(signers, { canRemove = () => false, onRemove, title =
             h('p', { class: 'signer__state' },
               t(`sign.state.${s.status}`),
               s.at ? ` · ${formatDateTime(s.at)}` : ` · ${t('sign.askedBy', { name: s.addedByName || '' })}`),
+            s.beforeKeyChange ? h('p', { class: 'signer__why' }, t('sign.beforeKeyChange')) : null,
             s.note ? h('p', { class: 'signer__note' }, s.note) : null,
             warn,
           ),

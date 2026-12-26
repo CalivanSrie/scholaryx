@@ -57,7 +57,10 @@ function createProtectedHolds({ db, settings, access, mail = null, demoGuard = n
 
   async function load() {
     if (!ready()) return;
-    rows = await db.listProtectedHolds({ since: iso(now() - LOAD_DAYS * 24 * HOUR) });
+    const before = new Set(rows.map((r) => r.id));
+    const saved = await db.listProtectedHolds({ since: iso(now() - LOAD_DAYS * 24 * HOUR) });
+    const have = new Set(saved.map((r) => r.id));
+    rows = [...saved, ...rows.filter((r) => !before.has(r.id) && !have.has(r.id))];
     accounts.clear();
     sources.clear();
     rows.forEach(apply);

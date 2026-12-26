@@ -6,6 +6,7 @@ import { errorText } from '../core/errors.js';
 import { confirmBox } from '../components/confirm.js';
 import { withProof, ROLE_CHANGE } from '../components/proof-dialog.js';
 import { grantNote, grantMessage } from '../components/grant-note.js';
+import { sayGrant } from './grant-said.js';
 import { loadRoles, roleName } from './admin-org-data.js';
 
 const ERRORS = {
@@ -151,8 +152,7 @@ function openEditor(r) {
     try {
       const res = await withProof((proof) => api(isNew ? '/admin/roles' : `/admin/roles/${encodeURIComponent(r.id)}`, { method: 'POST', body: { ...body, ...proof } }), ROLE_CHANGE);
       dialog.close();
-      const said = grantMessage(res, t('admin.roles.saved'));
-      toast(said.text, { tone: said.tone, persist: true });
+      sayGrant(res, grantMessage(res, t('admin.roles.saved')));
       await Promise.all([render(), state.onChange()]);
     } catch (err) {
       if (err.code === 'cancelled') return;

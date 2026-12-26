@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 
-const GROUP_ORDER = ['home', 'me', 'study', 'results', 'money', 'requests', 'services', 'manage', 'account'];
+const GROUP_ORDER = ['home', 'me', 'students', 'study', 'results', 'money', 'requests', 'services', 'manage', 'account'];
 
 async function menusChecks({ check, root }) {
   const source = fs.readFileSync(path.join(root, 'public', 'js', 'core', 'menus.js'), 'utf8');
@@ -42,6 +42,17 @@ async function menusChecks({ check, root }) {
     assert.deepEqual(menuFor(student).groups.map((g) => g.id), ['home', 'me', 'study', 'requests', 'account'], 'everyone signed in finds the timetables of teachers');
     const plain = menuFor(student, { featureOn: (key) => ![].concat(key).some((k) => k === 'academics' || k === 'signInStats') });
     assert.deepEqual(plain.groups.map((g) => g.id), ['home', 'requests', 'account'], 'groups with nothing to show are left out');
+  });
+
+  await check('menus: what a teacher does for students is under "Students", not under "My information", and a page with tabs is listed once', async () => {
+    const teacher = menuFor({ ...everyone, permissions: ['sign.requests'], records: { advisor: true }, advisors: { advising: true }, graduation: { advisor: true }, admissionsReview: { reviewing: true } });
+    const under = (menu, id) => (menu.groups.find((g) => g.id === id) || { items: [] }).items.map((i) => i.id);
+    assert.deepEqual(under(teacher, 'students').sort(), ['admissions-office', 'advisees', 'graduation-advisor', 'record-find']);
+    assert.ok(!under(teacher, 'me').some((id) => ['advisees', 'record-find'].includes(id)));
+    const student = menuFor({ ...everyone, permissions: ['requests.own'], records: { own: true }, fees: { own: true, graduation: true }, registration: { own: true } });
+    assert.ok(!student.groups.some((g) => g.id === 'students'), 'a student does not get the group');
+    for (const page of ['fees', 'registration']) assert.equal(student.items.filter((i) => i.pages && i.pages.includes(page)).length, 1, page);
+    assert.deepEqual(under(menuFor({ ...everyone, permissions: ['admin.settings', 'site.edit'] }), 'manage').includes('site'), true);
   });
 
   await check('menus: an item whose feature is off, or that the person may not use, is not there', async () => {

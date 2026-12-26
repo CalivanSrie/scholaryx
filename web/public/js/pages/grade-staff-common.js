@@ -7,6 +7,7 @@ import { errorText } from '../core/errors.js';
 import { confirmBox } from '../components/confirm.js';
 import { withProof } from '../components/proof-dialog.js';
 import { caseTimeline, caseStatus } from '../components/case-timeline.js';
+import { caseRows } from '../components/case-facts.js';
 
 const ERRORS = {
   sheet_changed: 'gradestaff.error.sheetChanged',
@@ -26,6 +27,8 @@ const ERRORS = {
   not_your_step: 'inbox.error.notYourStep',
   sign_in_again: 'proof.signInAgain',
 };
+
+const taken = (err) => err.status === 404 || ['case_closed', 'not_your_step'].includes(err.code);
 
 const FIELDS = { weights_total: 'gradestaff.field.weightsTotal', cutoffs_order: 'gradestaff.field.cutoffsOrder' };
 
@@ -55,6 +58,8 @@ export function studentLabel(student) {
 export const termName = (term) => (term ? pick(term.name) || term.id : '');
 
 export const statusChip = (status) => h('span', { class: `gs-chip gs-chip--${status}` }, t(`gradestaff.status.${status}`));
+
+export const releaseBadge = (item) => (item && item.status === 'approved' && item.releaseOn ? h('span', { class: 'case-badge' }, t('gradestaff.status.releaseOn', { date: formatDate(item.releaseOn) })) : null);
 
 export function sectionTitle(item) {
   return [item.courseCode, pick(item.courseName)].filter(Boolean).join(' ');
@@ -102,12 +107,12 @@ function detailRows(c) {
     c.createdBy ? [t('inbox.createdBy'), c.createdBy.name] : null,
     c.unit ? [t('inbox.unit'), pick(c.unit)] : null,
     [t('inbox.sent'), formatDateTime(c.createdAt)],
-    ...c.details.map((d) => [pick(d.label), d.value]),
+    ...caseRows(c),
   ].filter(Boolean);
   return h('dl', { class: 'case-facts' }, rows.map(([k, v]) => h('div', { class: 'case-facts__row' }, h('dt', {}, k), h('dd', {}, v))));
 }
 
-function decideForm(c, dialog, done) {
+function decideForm(c, dialog, done, approved) {
   const allowed = (action) => !Array.isArray(c.can.actions) || c.can.actions.includes(action);
   const note = h('textarea', { class: 'field__input field__input--area', id: 'gs-case-note', rows: 2, maxlength: 1000, placeholder: t('inbox.notePlaceholder') });
   const noteError = h('p', { class: 'form-error', role: 'alert', hidden: true }, t('inbox.noteNeeded'));
@@ -120,16 +125,24 @@ function decideForm(c, dialog, done) {
       note.focus();
       return;
     }
-    if (action === 'approve' && !(await confirmBox(t('inbox.confirmApprove', { title: pick(c.title) }), { confirmLabel: t('inbox.approve') }))) return;
     const button = event.currentTarget;
+    if (action === 'approve' && !(await confirmBox(t('inbox.confirmApprove', { title: pick(c.title) }), { confirmLabel: t('inbox.approve') }))) return;
+    if (action === 'reject' && !(await confirmBox(t('inbox.confirmReject', { title: pick(c.title) }), { danger: true, confirmLabel: t('inbox.reject'), title: t('inbox.confirmRejectTitle') }))) return;
     busy(button, true);
     try {
-      await withProof((proof) => api(`/workflow/cases/${encodeURIComponent(c.id)}/decide`, { method: 'POST', body: { action, version: c.version, note: note.value.trim(), ...proof } }));
+      const out = await withProof((proof) => api(`/workflow/cases/${encodeURIComponent(c.id)}/decide`, { method: 'POST', body: { action, version: c.version, note: note.value.trim(), ...proof } }));
       toast(t(`inbox.done.${action}`));
       dialog.close();
       if (done) done();
+      if (approved && out.case && out.case.status === 'approved') approved();
     } catch (err) {
       if (err.code === 'cancelled') return;
+      if (taken(err)) {
+        toast(t('inbox.error.decidedByOther'), { tone: 'error' });
+        dialog.close();
+        if (done) done();
+        return;
+      }
       formError.textContent = gradeError(err);
       formError.hidden = false;
     } finally {
@@ -147,7 +160,7 @@ function decideForm(c, dialog, done) {
       allowed('reject') ? h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm', onclick: decide('reject') }, icon('x'), h('span', {}, t('inbox.reject'))) : null));
 }
 
-export async function openCaseDialog(caseId, { done = null, extra = null, decide = true } = {}) {
+export async function openCaseDialog(caseId, { done = null, approved = null, extra = null, decide = true } = {}) {
   let c;
   try {
     c = (await api(`/workflow/cases/${encodeURIComponent(caseId)}`)).case;
@@ -167,7 +180,7 @@ export async function openCaseDialog(caseId, { done = null, extra = null, decide
     extra,
     h('h3', { class: 'case-decide__title' }, t('workflow.steps')),
     caseTimeline(c),
-    decide && c.can.decide ? decideForm(c, dialog, done) : null));
+    decide && c.can.decide ? decideForm(c, dialog, done, approved) : null));
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => dialog.remove());
   document.body.append(dialog);
@@ -201,20 +214,17 @@ export async function loadScope(path = '') {
     }
   }
   try {
-    const data = await api('/academics/overview');
-    out.terms = data.terms || [];
-    out.units = data.units || [];
-    out.currentTermId = data.currentTermId || '';
-    return out;
-  } catch {
-    out.terms = [];
-  }
-  try {
     const data = await api('/academics/terms');
     out.terms = data.terms || [];
     out.currentTermId = data.currentTermId || '';
+    if (!data.staff) return out;
   } catch {
-    out.terms = [];
+    return { ...out, failed: true };
+  }
+  try {
+    out.units = (await api('/academics/overview')).units || [];
+  } catch {
+    out.units = [];
   }
   return out;
 }
@@ -235,8 +245,10 @@ export function filterBar(scope, { unit = true, onChange }) {
   return {
     el: h('div', { class: 'go-filters' },
       field(term.id, t('gradestaff.filter.term'), term),
-      unitBox ? field(unitBox.id, t('gradestaff.filter.unit'), unitBox) : null),
+      unitBox ? field(unitBox.id, t('gradestaff.filter.unit'), unitBox) : null,
+      scope.failed ? h('p', { class: 'field__hint', role: 'status' }, t('academics.terms.notLoaded')) : null),
     values: () => ({ termId: term.value.trim(), unitId: unitBox ? unitBox.value : '' }),
+    setTerm: (id) => { term.value = id; },
   };
 }
 filterBar.n = 1;

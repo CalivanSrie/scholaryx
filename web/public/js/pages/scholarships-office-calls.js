@@ -2,8 +2,10 @@ import { api } from '../core/api.js';
 import { h, icon } from '../core/dom.js';
 import { t, pick } from '../core/i18n.js';
 import * as money from '../core/money.js';
+import { showRefusal, refused } from '../core/field-errors.js';
 import { table } from './office-tabs.js';
 import { enc, schError, amountText, dayText, field } from './scholarships-apply.js';
+import { confirmBox } from '../components/confirm.js';
 import { pager as pagerBar } from '../components/pager.js';
 
 const PAGE = 50;
@@ -40,6 +42,7 @@ function committeePicker(unitSelect, chosen) {
       });
       return h('li', {}, b);
     }));
+    if (!data.items.length) found.append(h('li', { class: 'sch-hint', role: 'status' }, t('scholarships.noReviewers')));
   };
   q.addEventListener('input', () => look().catch(() => {}));
   unitSelect.addEventListener('change', () => look().catch(() => {}));
@@ -81,6 +84,7 @@ function documentsEditor(docs) {
 }
 
 function editor(box, data, c, back, say) {
+  say('');
   const idemKey = crypto.randomUUID();
   const units = h('select', { required: true, disabled: Boolean(c) }, ...data.units.map((u) => h('option', { value: u.id, selected: c ? c.unitId === u.id : false }, pick(u.name) || u.id)));
   const code = h('input', { type: 'text', maxlength: '20', required: true, value: c ? c.code : '', autocapitalize: 'characters' });
@@ -110,6 +114,12 @@ function editor(box, data, c, back, say) {
   const save = h('button', { type: 'submit', class: 'btn btn--primary' }, t('scholarships.save'));
   const cancel = h('button', { type: 'button', class: 'btn btn--outline' }, t('scholarships.back'));
   cancel.addEventListener('click', back);
+  const documents = documentsEditor(docs);
+  const committee = committeePicker(units, chosen);
+  const inputs = {
+    unitId: units, code, name: nameEn, 'name.th': nameTh, description: descEn, 'description.th': descTh, sponsor, kind, amountSatang: amount, awards, opensOn, closesOn, termId: term,
+    'eligibility.unitIds': eligUnits, 'eligibility.admitYears': years, 'eligibility.minGpax': gpax, documents, committeeIds: committee, minReviews,
+  };
   const form = h('form', { class: 'sch-form', novalidate: true },
     h('h2', { class: 'sch-title' }, c ? t('scholarships.editCall', { code: c.code }) : t('scholarships.newCall')),
     h('div', { class: 'sch-grid-fields' }, field(t('scholarships.unit'), units), field(t('scholarships.code'), code), field(t('scholarships.kindLabel'), kind)),
@@ -121,9 +131,9 @@ function editor(box, data, c, back, say) {
       h('div', { class: 'sch-grid-fields' }, field(t('scholarships.eligUnits'), eligUnits, t('scholarships.eligUnitsHint')), field(t('scholarships.eligYears'), years, t('scholarships.eligYearsHint')),
         data.gpax ? field(t('scholarships.minGpax'), gpax, t('scholarships.minGpaxHint')) : null),
       check(t('scholarships.showGpax'), showGpax)),
-    documentsEditor(docs),
+    documents,
     data.files ? null : h('p', { class: 'sch-hint' }, t('scholarships.noFilesHint')),
-    committeePicker(units, chosen),
+    committee,
     h('div', { class: 'sch-grid-fields' }, field(t('scholarships.minReviews'), minReviews)),
     check(t('scholarships.advisorStep'), advisorStep),
     error,
@@ -132,9 +142,13 @@ function editor(box, data, c, back, say) {
     event.preventDefault();
     error.hidden = true;
     const satang = money.parse(amount.value);
+    const refuse = (err, text = schError) => showRefusal({ inputs, err, box: error, text });
     if (satang === null || satang <= 0) {
-      error.textContent = t('scholarships.badAmount');
-      error.hidden = false;
+      refuse({ code: 'bad_amount', at: 'amountSatang' }, () => t('scholarships.badAmount'));
+      return;
+    }
+    if (kind.value === 'tuition' && !term.value) {
+      refuse(refused({ termId: 'required' }));
       return;
     }
     const gp = gpax.value.trim();
@@ -157,13 +171,22 @@ function editor(box, data, c, back, say) {
       say(t('scholarships.saved'));
       await back();
     } catch (err) {
-      error.textContent = schError(err);
-      error.hidden = false;
+      refuse(err);
     } finally {
       save.removeAttribute('aria-busy');
     }
   });
   box.replaceChildren(form);
+}
+
+function countsOf(err) {
+  if (!err || err.code !== 'confirm_needed') return null;
+  try {
+    const counts = JSON.parse(err.data.detail);
+    return Number.isInteger(counts.applications) && Number.isInteger(counts.awards) ? counts : null;
+  } catch {
+    return null;
+  }
 }
 
 function callActions(c, reload, say, openApps) {
@@ -176,7 +199,36 @@ function callActions(c, reload, say, openApps) {
         await api(`/scholarships/office/calls/${enc(c.id)}/${path}`, { method: 'POST', body: { version: c.version } });
         await reload();
       } catch (err) {
-        say(schError(err));
+        say(schError(err), { bad: true });
+      } finally {
+        b.removeAttribute('aria-busy');
+      }
+    });
+    out.push(b);
+  };
+  const ask = (label, path, question, done) => {
+    const b = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, label);
+    b.addEventListener('click', async () => {
+      b.setAttribute('aria-busy', 'true');
+      say('');
+      try {
+        let confirm = null;
+        while (true) {
+          try {
+            await api(`/scholarships/office/calls/${enc(c.id)}/${path}`, { method: 'POST', body: { version: c.version, ...(confirm ? { confirm } : {}) } });
+            break;
+          } catch (err) {
+            const counts = countsOf(err);
+            if (!counts) throw err;
+            const text = [confirm ? t('scholarships.countsChanged') : '', question(counts), counts.openUntil && path === 'announce' ? t('scholarships.stillOpen', { date: dayText(counts.openUntil) }) : ''];
+            if (!(await confirmBox(text.filter(Boolean).join(' '), { danger: true, title: `${label} ${c.code}`, confirmLabel: label, cancelLabel: t('scholarships.back') }))) return;
+            confirm = { applications: counts.applications, awards: counts.awards };
+          }
+        }
+        say(done);
+        await reload();
+      } catch (err) {
+        say(schError(err), { bad: true });
       } finally {
         b.removeAttribute('aria-busy');
       }
@@ -184,8 +236,12 @@ function callActions(c, reload, say, openApps) {
     out.push(b);
   };
   if (c.status === 'draft') act(t('scholarships.publish'), 'publish', 'btn--primary');
-  if (['open', 'closed'].includes(c.status)) act(t('scholarships.announce'), 'announce');
-  if (c.status !== 'cancelled' && c.status !== 'announced') act(t('scholarships.cancelCall'), 'cancel');
+  if (['open', 'closed'].includes(c.status)) {
+    ask(t('scholarships.announce'), 'announce', (n) => t(c.kind === 'tuition' ? 'scholarships.announceConfirmFees' : 'scholarships.announceConfirm', { awards: n.awards, n: n.applications }), t('scholarships.announcedDone', { code: c.code }));
+  }
+  if (c.status !== 'cancelled' && c.status !== 'announced') {
+    ask(t('scholarships.cancelCall'), 'cancel', (n) => t(n.applications ? 'scholarships.cancelConfirm' : 'scholarships.cancelConfirmNone', { n: n.applications }), t('scholarships.cancelledDone', { code: c.code }));
+  }
   if (c.status !== 'draft') {
     const view = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('scholarships.applications'));
     view.addEventListener('click', () => openApps(c.id));
@@ -202,10 +258,10 @@ export async function callsView(box, { say, openApps }, filters = { status: '', 
   const reload = () => callsView(box, { say, openApps }, filters);
   const status = h('select', {}, h('option', { value: '' }, t('scholarships.allStatuses')), ...STATUSES.map((s) => h('option', { value: s, selected: s === filters.status }, t(`scholarships.callStatus.${s}`))));
   const q = h('input', { type: 'search', maxlength: '60', value: filters.q });
-  const bar = h('form', { class: 'sch-bar' }, field(t('scholarships.statusLabel'), status), field(t('scholarships.search'), q), h('button', { type: 'submit', class: 'btn btn--primary' }, t('scholarships.filter')));
+  const bar = h('form', { class: 'sch-bar' }, field(t('scholarships.statusLabel'), status), field(t('scholarships.search'), q), h('button', { type: 'submit', class: 'btn btn--outline' }, t('scholarships.filter')));
   bar.addEventListener('submit', (event) => {
     event.preventDefault();
-    callsView(box, { say, openApps }, { status: status.value, q: q.value.trim(), offset: 0 }).catch((err) => say(schError(err)));
+    callsView(box, { say, openApps }, { status: status.value, q: q.value.trim(), offset: 0 }).catch((err) => say(schError(err), { bad: true }));
   });
   const add = h('button', { type: 'button', class: 'btn btn--primary' }, t('scholarships.newCall'));
   add.addEventListener('click', () => editor(box, data, null, reload, say));

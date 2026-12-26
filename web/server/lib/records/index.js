@@ -650,9 +650,11 @@ function createRecords({ db, settings, access, features = null, engine = () => n
     assertOwnOpen(access, user);
     if (!R.hasRecord(access, user) || !evidence) throw fail(404, 'not_found');
     S.requireKey();
-    await makeRoomForEvidence(user, Buffer.isBuffer(buffer) ? buffer.length : 0);
+    const room = () => makeRoomForEvidence(user, Buffer.isBuffer(buffer) ? buffer.length : 0);
+    const alone = (fn) => serial(user.id, fn);
+    await alone(room);
     try {
-      const ref = await evidence.save(user.studentId, buffer);
+      const ref = await evidence.save(user.studentId, buffer, { room, alone });
       return { evidence: { id: ref.id, size: ref.size, type: ref.ext } };
     } catch (err) {
       if (err.code === 'records_key_missing') throw fail(503, 'records_key_missing');
@@ -998,7 +1000,7 @@ function createRecords({ db, settings, access, features = null, engine = () => n
     }
     for (const id of owners) {
       const u = await db.findUserById(id);
-      if (u && u.studentId) out.evidence += (await pruneEvidence(u, at)).removed;
+      if (u && u.studentId) out.evidence += (await serial(u.id, () => pruneEvidence(u, at))).removed;
     }
     return out;
   }

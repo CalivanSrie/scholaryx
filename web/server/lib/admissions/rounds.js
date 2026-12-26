@@ -15,13 +15,14 @@ const USER_ID = /^[A-Za-z0-9_.:@-]{1,80}$/;
 const CURRICULUM_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 const LIMITS = { name: 160, programmes: 50, documents: 20, scoreItems: 20, committee: 30, seats: 10000, major: 60, maxScore: 1000, weight: 100, passScore: 100000 };
-const ROUND_KEYS = ['code', 'unitId', 'name', 'kind', 'opensAt', 'closesAt', 'announceAt', 'confirmBy', 'committeeIds', 'scoreItems', 'passScore', 'privacyNotice', 'programmes', 'documents'];
+const ROUND_KEYS = ['code', 'unitId', 'name', 'kind', 'academicYear', 'opensAt', 'closesAt', 'announceAt', 'confirmBy', 'committeeIds', 'scoreItems', 'passScore', 'privacyNotice', 'programmes', 'documents'];
 const DATES = ['opensAt', 'closesAt', 'announceAt', 'confirmBy'];
 const LOCKED_KEYS = ['code', 'kind', 'scoreItems', 'privacyNotice'];
 const PROGRAMME_KEYS = ['id', 'curriculumId', 'majorId', 'level', 'programType', 'seats', 'waitlist', 'minQualification'];
 const DOCUMENT_KEYS = ['key', 'name', 'required'];
 const ITEM_KEYS = ['key', 'name', 'max', 'weight'];
 const PAGE = 200;
+const YEARS = [1950, 2100];
 const RIGHTS = ['admissions.manage', 'admissions.view', 'admissions.review', 'admissions.decide', 'admissions.enrol'];
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -160,6 +161,11 @@ function createRounds(ctx) {
       const kind = given.kind === undefined ? 'direct' : given.kind;
       if (!R.ROUND_KINDS.includes(kind)) fields.kind = 'invalid';
       out.kind = kind;
+    }
+    if (has('academicYear')) {
+      const year = given.academicYear === '' ? null : given.academicYear;
+      if (year !== null && !(Number.isInteger(year) && year >= YEARS[0] && year <= YEARS[1])) fields.academicYear = 'invalid';
+      out.academicYear = year;
     }
     for (const k of DATES) {
       if (!has(k)) continue;
@@ -328,7 +334,7 @@ function createRounds(ctx) {
     const curById = new Map(curricula.filter(Boolean).map((c) => [c.id, c]));
     return {
       round: {
-        ...summary(round), committeeIds: round.committeeIds, scoreItems: round.scoreItems, passScore: round.passScore, privacyNotice: round.privacyNotice || { en: '', th: '' },
+        ...summary(round), academicYear: round.academicYear || null, committeeIds: round.committeeIds, scoreItems: round.scoreItems, passScore: round.passScore, privacyNotice: round.privacyNotice || { en: '', th: '' },
         createdAt: round.createdAt, updatedAt: round.updatedAt,
       },
       programmes: programmes.map((p) => {
@@ -342,6 +348,7 @@ function createRounds(ctx) {
       }),
       sent,
       locked: sent > 0 || round.status === 'done',
+      ...(round.status === 'open' ? { closing: await openCounts(round.id) } : {}),
       ...extra,
     };
   }
@@ -373,7 +380,7 @@ function createRounds(ctx) {
     const [items, total] = await Promise.all([adb.listRounds({ ...filter, limit, offset }), adb.countRounds(filter)]);
     const scope = svc.scopeOf(user, ['admissions.manage']);
     const units = tree().list.filter((u) => u.active !== false && (scope === null || scope.includes(u.id))).slice(0, 500).map((u) => ({ id: u.id, name: u.name, kind: u.kind, code: u.code || '' }));
-    return { items: items.map(summary), total, limit, offset, units, kinds: R.ROUND_KINDS, statuses: R.ROUND_STATUSES, root: rights.managesRoot(user) };
+    return { items: items.map(summary), total, limit, offset, units, kinds: R.ROUND_KINDS, statuses: R.ROUND_STATUSES, root: rights.managesRoot(user), yearEra: AR.settingsOf(settings).yearEra };
   };
 
   svc.options = async (user, unitId) => {
@@ -439,7 +446,7 @@ function createRounds(ctx) {
     let saved;
     try {
       saved = await adb.saveRound({
-        id, code: value.code, unitId: value.unitId, name: value.name, kind: value.kind, opensAt: value.opensAt || null, closesAt: value.closesAt || null,
+        id, code: value.code, unitId: value.unitId, name: value.name, kind: value.kind, academicYear: value.academicYear || null, opensAt: value.opensAt || null, closesAt: value.closesAt || null,
         announceAt: value.announceAt || null, confirmBy: value.confirmBy || null, status: 'draft', committeeIds: value.committeeIds || [], scoreItems: value.scoreItems || [],
         passScore: value.passScore === undefined ? null : value.passScore, privacyNotice: value.privacyNotice || { en: '', th: '' },
         idemKey: idem.key, idemHash, createdBy: user.id,
@@ -542,6 +549,50 @@ function createRounds(ctx) {
     }
     await audit('round.opened', saved, user);
     return full(saved);
+  };
+
+  const openCounts = async (roundId) => {
+    const [sent, drafts] = await Promise.all([['sent', 'reviewing'], ['draft']].map((status) => svc.adb().countApplications({ roundId, status })));
+    return { sent, drafts };
+  };
+
+  const current = async (user, id, given, status, refusal) => {
+    const cur = mustManage(user, await roundOf(id));
+    if (!Number.isInteger(given.version) || given.version < 1) throw svc.invalid({ version: 'invalid' });
+    if (given.version !== cur.version) throw svc.fail(409, 'round_changed');
+    if (cur.status !== status) throw svc.fail(409, refusal);
+    return cur;
+  };
+
+  svc.closeNow = async (user, id, body) => {
+    needAny(user);
+    const given = svc.bodyOf(body, ['version', 'sent', 'drafts']);
+    const cur = await current(user, id, given, 'open', 'not_open');
+    const counts = await openCounts(cur.id);
+    if (given.sent !== counts.sent || given.drafts !== counts.drafts) throw svc.fail(409, 'counts_changed', counts);
+    let saved;
+    try {
+      saved = await svc.adb().saveRound({ ...cur, status: 'closed', closesAt: new Date(svc.clock()).toISOString() }, { expectedVersion: cur.version });
+    } catch (err) {
+      if (svc.conflict(err)) throw svc.fail(409, 'round_changed');
+      throw err;
+    }
+    await audit('round.closed', saved, user, counts);
+    return full(saved);
+  };
+
+  svc.remove = async (user, id, body) => {
+    needAny(user);
+    const given = svc.bodyOf(body, ['version']);
+    const cur = await current(user, id, given, 'draft', 'not_draft');
+    try {
+      await svc.adb().deleteRound(cur.id, { expectedVersion: cur.version });
+    } catch (err) {
+      if (svc.conflict(err)) throw svc.fail(409, err.field === 'applications' ? 'has_applications' : 'round_changed');
+      throw err;
+    }
+    await audit('round.deleted', cur, user);
+    return { deleted: true };
   };
 
   svc.reviewers = async (user, query) => {

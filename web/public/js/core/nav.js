@@ -11,8 +11,8 @@ import { creditYears } from './credit.js';
 const BAR_SLOTS = 4;
 const TOP_MAX = 10;
 const BAR_ORDER = {
-  student: ['home', 'documents', 'status', 'grades', 'enrolled', 'inbox'],
-  teacher: ['teacher-home', 'sign', 'inbox', 'teaching', 'grade-entry', 'documents'],
+  student: ['home', 'class-timetable', 'documents', 'status', 'grades', 'enrolled', 'inbox'],
+  teacher: ['teacher-home', 'teaching', 'attendance', 'sign', 'inbox', 'grade-entry', 'documents'],
   staff: ['staff-requests', 'inbox', 'staff-news', 'staff-forms', 'status', 'documents'],
   admin: ['admin-home', 'admin-users', 'inbox', 'staff-requests', 'dashboard', 'documents'],
 };

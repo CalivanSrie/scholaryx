@@ -77,9 +77,10 @@ function register(route, ctx) {
   const withheldOf = (u) => (typeof access.withheldOf === 'function' ? access.withheldOf(u) : []);
   async function viewsOf(list) {
     const tree = typeof access.tree === 'function' ? access.tree() : null;
-    if (!isPasskeyReady(db, settings)) return list.map((u) => marked(u, adminView(u, undefined, withheldOf(u), tree)));
+    const view = (u, passkeys) => marked(u, { ...adminView(u, passkeys, withheldOf(u), tree), twoFactorRequired: access.twoFactorRequired(u) });
+    if (!isPasskeyReady(db, settings)) return list.map((u) => view(u, undefined));
     const counts = await passkeyCounts(db, list.map((u) => u.id));
-    return list.map((u) => marked(u, adminView(u, counts[u.id] || 0, withheldOf(u), tree)));
+    return list.map((u) => view(u, counts[u.id] || 0));
   }
 
   async function activeAdmins() {
@@ -93,17 +94,19 @@ function register(route, ctx) {
     const roleId = str(query.get('roleId'), 40);
     const unit = str(query.get('unit'), 64);
     const q = str(query.get('q'), 100).trim();
+    const pending = state === 'two_factor';
+    const shown = q ? 20 : 300;
     const users = await db.listUsers({
       q,
       strict: Boolean(q),
       role: ROLES.includes(role) ? role : '',
       roleId: roleId && access.role(roleId) ? roleId : '',
       orgUnitId: unit && access.tree().byId.has(unit) ? unit : undefined,
-      active: state === 'active' ? true : state === 'off' ? false : undefined,
-      limit: q ? 20 : 300,
+      active: state === 'active' || pending ? true : state === 'off' ? false : undefined,
+      limit: pending ? 50000 : shown,
     });
     return {
-      users: await viewsOf(users),
+      users: await viewsOf(pending ? users.filter((u) => access.needsTwoFactorSetup(u)).slice(0, shown) : users),
       faculties: await db.listFaculties(),
       adminCanHandleRequests: access.adminCanHandleRequests,
       canInvite: invites.ready(),
@@ -254,7 +257,7 @@ function register(route, ctx) {
       // Access changed: sign the person out everywhere, so they start again with what they may now do.
       if (roleChanges || turnsOff || changes.some((c) => c.startsWith('staffFaculties'))) await auth.endAllSessions(target.id);
     }
-    if ((patch.email !== undefined && patch.email !== target.email) || turnsOff) forgetResetLinks(settings, target.id);
+    if ((patch.email !== undefined && patch.email !== target.email) || turnsOff) await forgetResetLinks(settings, target.id);
     if (changes.length) log(user, { action: 'user_updated', name: `${target.studentId}: ${changes.join('; ')}` });
     if (turnsOff && updated) appEvents.emit('account.deactivated', { userId: target.id, kind: appEvents.accountKind(updated) });
     if (body.removePasskeys === true) log(user, { action: 'user_passkeys_removed', name: `${target.studentId}: ${removed}` });
@@ -278,8 +281,8 @@ function register(route, ctx) {
       await stillManaged(user, target.id);
       await db.updateUser(target.id, { passwordHash, mustChangePassword: true });
     });
-    noteSecret(settings, target.id, user, passwordHash);
-    forgetResetLinks(settings, target.id);
+    await noteSecret(settings, target.id, user, passwordHash);
+    await forgetResetLinks(settings, target.id);
     // A passkey signs in without the password, so it goes too (whoever took over the account may have added one).
     let passkeys = 0;
     try {

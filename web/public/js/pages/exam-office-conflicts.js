@@ -1,6 +1,7 @@
 import { api } from '../core/api.js';
 import { h } from '../core/dom.js';
 import { t } from '../core/i18n.js';
+import { formatDate } from '../core/format.js';
 import { table } from './office-tabs.js';
 
 const P = 'xo';
@@ -10,7 +11,8 @@ export function conflictRows(list, slots) {
     const s = slots.find((x) => x.id === id);
     return s ? `${s.courseCode || ''} ${t(`exams.kind.${s.kind}`)}` : id;
   };
-  return list.map((c) => [t(`exams.conflict.${c.code}`), (c.slotIds || []).map(name).join(' / '), c.userId || c.room || c.date || '', c.students !== undefined ? `${c.students} / ${c.capacity}` : c.count !== undefined ? String(c.count) : c.minutes !== undefined ? String(c.minutes) : '']);
+  const who = (c) => c.who || (c.room ? [c.building, c.room].filter(Boolean).join(' ') : c.date ? formatDate(c.date) : '');
+  return list.map((c) => [t(`exams.conflict.${c.code}`), (c.slotIds || []).map(name).join(' / '), who(c), c.students !== undefined ? `${c.students} / ${c.capacity}` : c.count !== undefined ? String(c.count) : c.minutes !== undefined ? String(c.minutes) : '']);
 }
 
 export function conflictTables(data, slots) {
@@ -25,6 +27,11 @@ export function conflictTables(data, slots) {
 
 export function setUpConflicts(state) {
   return async function load(box) {
+    if (!state.termId) {
+      const office = await api('/exams/office');
+      state.termId = office.termId || '';
+      state.items = office.items;
+    }
     if (!state.termId) {
       box.replaceChildren(h('p', { class: 'xo-message' }, t('exams.pickTerm')));
       return;

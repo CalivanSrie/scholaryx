@@ -89,6 +89,116 @@ async function viewportCssChecks({ check, root }) {
     assert.equal(prop(of('.toast__text'), 'overflow-y'), 'auto');
   });
 
+  await check('viewports: the notice to acknowledge stays below the top of the screen when it leaves room for the bottom bar', () => {
+    const css = fs.readFileSync(path.join(root, 'public', 'css', 'base', 'shell.css'), 'utf8');
+    const sheet = css.match(/html:has\(\.app-nav__bar\) \.sheet--ack \{([^}]*)\}/);
+    assert.ok(sheet, 'shell.css lifts the notice above the bottom bar');
+    assert.match(prop(sheet[1], 'margin-bottom'), /tabbar-h/);
+    const height = prop(sheet[1], 'max-height') || '';
+    for (const part of ['var(--tabbar-h)', 'env(safe-area-inset-bottom)', 'var(--top-inset)']) assert.ok(height.includes(`- ${part}`), `the height leaves room for ${part}`);
+    assert.equal(prop(sheet[1], 'overflow-y'), 'auto');
+    assert.match(fs.readFileSync(path.join(root, 'scripts', 'check-viewports.mjs'), 'utf8'), /dialog-off-screen/, 'the screen check reports a dialog that leaves the window');
+  });
+
+  await check('viewports: on a demo site the front page leaves 3rem for the notice above it, so that it still fits one screen', () => {
+    const css = (...parts) => fs.readFileSync(path.join(root, 'public', 'css', ...parts), 'utf8');
+    const room = (text, selector) => {
+      const at = text.split('\n').map((l) => l.trim()).filter((l) => l.startsWith(`${selector} {`) && l.includes('min-height: min(')).at(-1);
+      assert.ok(at, `${selector} sets a height`);
+      return Number(at.match(/100dvh - ([\d.]+)rem/)[1]);
+    };
+    for (const selector of ['.lp-hero--default', '.lp-has-social .lp-hero--default']) {
+      const plain = room(css('pages', 'landing.css'), selector);
+      const demo = room(css('components', 'demo-banner.css'), `:where([data-site-mode="demo"]) ${selector}`);
+      assert.ok(demo - plain >= 3, `${selector}: ${demo} against ${plain}`);
+    }
+  });
+
+  await check('viewports: the front page leaves room for the links to the policies in its footer, on a real and on a demo site, whatever fills the top', () => {
+    const css = (...parts) => fs.readFileSync(path.join(root, 'public', 'css', ...parts), 'utf8');
+    const landing = css('pages', 'landing.css');
+    assert.match(landing, /\.landing-page:has\(\.lp-legal\) \{ --lp-legal: 1\.5rem; \}/);
+    const tall = (text) => text.split('\n').filter((l) => /(?:min-height: min|max-height: max)\(/.test(l) && /100dvh - (?:1[2-9]|2\d)(?:\.\d+)?rem/.test(l));
+    for (const [name, text, least] of [['landing.css', landing, 6], ['demo-banner.css', css('components', 'demo-banner.css'), 6]]) {
+      const lines = tall(text).filter((l) => !l.includes('100dvh - 20rem'));
+      assert.ok(lines.length >= least, `${name}: ${lines.length} rules`);
+      for (const l of lines) assert.ok(l.includes('- var(--lp-legal)'), `${name}: ${l.trim()}`);
+    }
+  });
+
+  await check('viewports: the screen check opens the pages of the policies and the page that changes the mode of the site', () => {
+    const src = fs.readFileSync(path.join(root, 'scripts', 'check-viewports.mjs'), 'utf8');
+    assert.match(src, /await publishLegalPages\(/);
+    assert.doesNotMatch(src, /SCX_SITE_MODE_LOCK: /);
+  });
+
+  await check('viewports: the graduation answer ("Requirements still open") wraps in a narrow window instead of pushing the page sideways', () => {
+    const verdict = rule(root, 'pages/graduation.css', '.gd-verdict');
+    assert.notEqual(prop(verdict, 'white-space'), 'nowrap');
+    assert.equal(prop(verdict, 'min-width'), '0');
+    assert.equal(prop(verdict, 'overflow-wrap'), 'anywhere');
+  });
+
+  await check('viewports: the screen check does not call text cut when it sits in a table that scrolls inside the box', () => {
+    const src = fs.readFileSync(path.join(root, 'scripts', 'check-viewports.mjs'), 'utf8');
+    const found = src.match(/const scrollsInside = (\(from, el\) => \{[\s\S]*?\n  \});/);
+    assert.ok(found, 'check-viewports.mjs knows which boxes scroll by themselves');
+    const scrollsInside = new Function('getComputedStyle', `return ${found[1]};`)((n) => n.style);
+    const box = (overflowX, scrollWidth, parentElement) => ({ style: { overflowX, overflowY: 'visible' }, scrollWidth, clientWidth: 145, scrollHeight: 10, clientHeight: 10, parentElement });
+    const pageBox = box('clip', 840, null);
+    const cell = (wrap) => box('visible', 145, wrap);
+    assert.deepEqual(scrollsInside(cell(box('auto', 840, pageBox)), pageBox), { x: true, y: false });
+    assert.deepEqual(scrollsInside(cell(box('hidden', 840, pageBox)), pageBox), { x: false, y: false });
+    assert.deepEqual(scrollsInside(cell(box('auto', 145, pageBox)), pageBox), { x: false, y: false });
+  });
+
+  await check('viewports: the screen check waits for a dialog that opens late, and measures it again once it has stopped moving', async () => {
+    const src = fs.readFileSync(path.join(root, 'scripts', 'check-viewports.mjs'), 'utf8');
+    const from = src.indexOf('async function settle(page)');
+    const part = src.slice(from, src.indexOf('async function main()', from));
+    assert.match(part, /async function measureSteady\(page\)/);
+    assert.match(part, /async function pressTrigger\(page, i\)/);
+    const measure = () => {};
+    const { measureSteady, pressTrigger } = new Function('measure', `${part}\nreturn { measureSteady, pressTrigger };`)(measure);
+    const read = async (offsets) => {
+      const left = [...offsets];
+      const page = { evaluate: async (fn) => (fn === measure ? { dialogOff: { top: 0, bottom: left.length > 1 ? left.shift() : left[0] } } : true), waitForTimeout: async () => {}, waitForLoadState: async () => {} };
+      return (await measureSteady(page)).dialogOff.bottom;
+    };
+    assert.equal(await read([24, 0]), 0, 'a dialog caught on its way in is measured again');
+    assert.equal(await read([24, 24]), 24, 'a dialog that stays outside the window is still reported');
+    const waited = async (opens) => {
+      const calls = [];
+      await pressTrigger({ evaluate: async () => opens, click: async () => { calls.push('click'); }, waitForSelector: async (s) => { calls.push(s); } }, 0);
+      return calls;
+    };
+    assert.deepEqual(await waited(true), ['click', 'dialog[open]']);
+    assert.deepEqual(await waited(false), ['click']);
+    assert.equal(src.slice(src.indexOf('async function main()')).includes('page.evaluate(measure)'), false);
+  });
+
+  await check('viewports: on a phone the sign-in page is packed closer so that it fits, and lies in two columns when the phone is on its side', () => {
+    const blocks = (file) => [...fs.readFileSync(file, 'utf8').matchAll(/^@media ([^{]+) \{\n([\s\S]*?)\n\}/gm)].map(([, query, body]) => ({ query, body }));
+    const css = (...parts) => path.join(root, 'public', 'css', ...parts);
+    const on = (file, query, selector) => {
+      const found = blocks(file).filter((b) => query.test(b.query) && b.body.includes(`${selector} {`));
+      assert.ok(found.length, `${path.basename(file)} sets ${selector} for ${query}`);
+      return found.map((b) => b.body).join('\n');
+    };
+    const tall = /max-width: 39\.99em\) and \(max-height: 58em/;
+    const low = /max-width: 39\.99em\) and \(max-height: 46em/;
+    const side = /min-width: 40em\) and .*max-height: 40em/;
+    assert.match(on(css('pages', 'auth.css'), tall, '.auth__logo'), /\.auth__logo \{ width: 4rem;/);
+    assert.match(on(css('pages', 'auth.css'), low, '.auth__hero'), /grid-template-columns: auto minmax\(0, 1fr\)/);
+    assert.match(on(css('pages', 'auth.css'), side, '.auth'), /grid-template-columns: minmax\(0, \.8fr\) minmax\(0, 1\.2fr\)/);
+    assert.match(on(css('components', 'demo-banner.css'), tall, ':where([data-site-mode="demo"]) .lang-corner'), /height: \.75rem;/);
+    const app = path.join(root, '..', 'app', 'www');
+    if (!fs.existsSync(app)) return;
+    assert.match(on(path.join(app, 'welcome.css'), low, '.welcome__head'), /grid-template-columns: auto minmax\(0, 1fr\)/);
+    assert.match(on(path.join(app, 'welcome.css'), side, '.welcome'), /grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\)/);
+    assert.match(on(path.join(app, 'offline.css'), /max-height: 30em/, '.box'), /\.box img \{ width: 2\.5rem;/);
+  });
+
   await check('viewports: check-viewports.mjs without SCX_PW_DIR stops with a message and starts no server', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-vpcheck-'));
     try {

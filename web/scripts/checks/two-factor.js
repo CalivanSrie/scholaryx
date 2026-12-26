@@ -20,6 +20,7 @@ const totp = require('../../server/lib/totp');
 const { testPort, waitForServer } = require('../lib/ports');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const IDLE_MS = 12000;
 
 /**
  * The two-step routes on a database that waits on I/O between reading and writing, as PostgreSQL does
@@ -165,7 +166,7 @@ async function twoFactorChecks({ check, root, files }) {
     env: {
       ...process.env, PORT: String(port), HOST: '127.0.0.1', SCX_DB_ADAPTER: 'json', SCX_JSON_FILE: path.join(tmp, 'db.json'),
       SCX_PRIVATE_DIR: privateDir, SCX_UPLOAD_DIR: uploadDir, SCX_FORMS_DIR: path.join(root, 'scripts', 'fixtures', 'files'),
-      SCX_TWO_FACTOR_ROLES: 'admin,staff', SCX_IDLE_MINUTES: 'staff=0.04', // 2.4 seconds, to see it happen
+      SCX_TWO_FACTOR_ROLES: 'admin,staff', SCX_IDLE_MINUTES: `staff=${IDLE_MS / 60000}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -329,7 +330,7 @@ async function twoFactorChecks({ check, root, files }) {
       assert.equal(staffOn.status, 200);
       ctx.staffCodes = staffOn.data.backupCodes;
       assert.equal((await call('GET', '/api/me')).status, 200);
-      await sleep(3000); // more than the 2.4 seconds set for this server
+      await sleep(IDLE_MS + 1000);
       const idle = await call('GET', '/api/me');
       assert.equal(idle.status, 401);
       assert.equal(idle.data.error, 'idle_timeout');
@@ -348,10 +349,9 @@ async function twoFactorChecks({ check, root, files }) {
 
     await check('sessions: the page refreshing itself (the bell) does not keep an idle session alive', async () => {
       await signIn2('staff-001', 'scholaryx-staff', ctx.staffCodes);
-      // Only the timed refreshes, nobody using the page, for longer than the 2.4 seconds set here.
       const errors = [];
       for (let i = 0; i < 4; i++) {
-        await sleep(800);
+        await sleep(IDLE_MS / 4 + 400);
         const r = await call('GET', '/api/notifications', { headers: { 'X-Scholaryx-Background': '1' } });
         if (r.status !== 200) errors.push(r.data.error);
       }

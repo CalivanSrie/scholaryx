@@ -11,8 +11,8 @@ module.exports = function notices(svc) {
 
   const title = (kind, value) => ({
     feedback_new: { en: `New feedback waiting: ${value}`, th: `ข้อเสนอแนะใหม่ที่รอดำเนินการ: ${value}` },
-    feedback_answered: { en: `Your feedback of ${value} has an answer`, th: `ข้อเสนอแนะของคุณเมื่อวันที่ ${value} ได้รับคำตอบแล้ว` },
-    feedback_closed: { en: `Your feedback of ${value} was closed`, th: `ข้อเสนอแนะของคุณเมื่อวันที่ ${value} ปิดเรื่องแล้ว` },
+    feedback_answered: { en: `Your feedback of ${value} has an answer`, th: `ข้อเสนอแนะของท่านเมื่อวันที่ ${value} ได้รับคำตอบแล้ว` },
+    feedback_closed: { en: `Your feedback of ${value} was closed`, th: `ข้อเสนอแนะของท่านเมื่อวันที่ ${value} ปิดเรื่องแล้ว` },
   })[kind];
 
   const answeredAt = (f) => f.replies.reduce((latest, r) => Math.max(latest, Date.parse((r && r.at) || '') || 0), 0) || Date.parse(f.updatedAt || '') || 0;

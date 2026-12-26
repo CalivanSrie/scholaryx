@@ -161,7 +161,7 @@ function identity() {
     buttons.push(h('button', { type: 'button', class: 'btn btn--primary', onclick: startEdit }, icon('pen'), h('span', {}, t(S.own ? 'recpage.edit' : 'recpage.editRegistry'))));
   }
   const photo = photoCard({
-    photos: S.photos, own: S.own, outcome: S.outcome,
+    photos: S.photos, own: S.own && !(S.me && S.me.photoLocked), outcome: S.outcome,
     onChange: () => { push('photo'); render('photo'); },
     onWithdrawn: async () => { await reload(); await render('view'); },
   });
@@ -373,7 +373,7 @@ function renderMessage(title, text) {
 
 async function renderSearch() {
   await api('/record-students');
-  paint([pageHeading(t('recpage.findPage')), studentSearch().el], t('recpage.findPage'));
+  paint([studentSearch().el], t('recpage.findPage'));
 }
 
 async function renderChangeOnly(id) {

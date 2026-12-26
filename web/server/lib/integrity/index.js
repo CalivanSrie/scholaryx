@@ -112,7 +112,7 @@ function createIntegrity({ db, settings, access, features = null, engine = () =>
 
   svc.report = async (user, body, { prove }) => {
     if (!isPlain(body)) throw invalid({ body: 'invalid' });
-    for (const k of Object.keys(body)) if (!['studentId', 'sectionId', 'kind', 'description', 'evidenceIds', 'password', 'code'].includes(k)) throw invalid({ [k]: 'unknown_setting' });
+    for (const k of Object.keys(body)) if (!['studentId', 'sectionId', 'kind', 'description', 'studentMessage', 'evidenceIds', 'password', 'code'].includes(k)) throw invalid({ [k]: 'unknown_setting' });
     if (!can(user, 'integrity.report') && !can(user, 'integrity.manage')) throw fail(403, 'forbidden');
     const given = typeof body.studentId === 'string' && USER_ID.test(body.studentId) ? body.studentId : '';
     const student = given ? (await db.findUserById(given)) || (typeof db.findUserByLogin === 'function' ? await db.findUserByLogin(given) : null) : null;
@@ -128,7 +128,8 @@ function createIntegrity({ db, settings, access, features = null, engine = () =>
     const description = text(body.description, 5000);
     if (!description) throw invalid({ description: 'required' });
     const evidence = await filesOf(user, body.evidenceIds);
-    const sealed = store.seal({ description });
+    const studentMessage = text(body.studentMessage, 3000);
+    const sealed = store.seal(studentMessage ? { description, studentMessage } : { description });
     flow();
     await prove();
     const cfg = settingsOf(settings);
@@ -147,7 +148,7 @@ function createIntegrity({ db, settings, access, features = null, engine = () =>
     audit({ action: 'integrity_reported', name: k.id }, user);
     letter(student, { en: 'An academic integrity matter needs your statement', th: 'มีเรื่องความซื่อสัตย์ทางวิชาการที่ขอให้ชี้แจง' }, {
       heading: { en: 'You are asked for a statement', th: 'ขอให้ท่านส่งคำชี้แจง' },
-      body: { en: [`Please read the matter and send your statement by ${k.statementDue.slice(0, 10)}.`], th: [`โปรดอ่านรายละเอียดและส่งคำชี้แจงภายในวันที่ ${k.statementDue.slice(0, 10)}`] },
+      body: { en: [`Please read the matter and send your statement by ${k.statementDue.slice(0, 10)}.`], th: [`กรุณาอ่านรายละเอียดและส่งคำชี้แจงภายในวันที่ ${k.statementDue.slice(0, 10)}`] },
       rows: [{ en: 'Case', th: 'กรณี', value: k.id }],
     });
     return { integrity: { id: k.id, status: k.status }, caseId: k.caseId };
@@ -172,6 +173,8 @@ function createIntegrity({ db, settings, access, features = null, engine = () =>
 
   const statementOf = (k) => (k.statement ? store.unseal(k.statement).statement || '' : '');
 
+  const messageOf = (k) => (k.sealed ? store.unseal(k.sealed).studentMessage || '' : '');
+
   svc.me = async (user) => {
     if (!access.is.student(user)) throw fail(403, 'forbidden');
     const list = await db.listIntegrityCases({ studentId: user.id, limit: 100 });
@@ -180,7 +183,7 @@ function createIntegrity({ db, settings, access, features = null, engine = () =>
       const section = k.sectionId ? await db.getSection(k.sectionId) : null;
       items.push({
         id: k.id, kind: k.kind, status: k.status, reportedAt: k.reportedAt, courseCode: section ? section.courseCode : null, statementDue: k.statementDue,
-        canState: canState(k), statement: k.statement ? statementOf(k) : null, statementFiles: (k.statementFiles || []).map((f) => f.id),
+        message: messageOf(k), canState: canState(k), statement: k.statement ? statementOf(k) : null, statementFiles: (k.statementFiles || []).map((f) => f.id),
         outcome: k.status === 'decided' && k.outcome ? { code: k.outcome.code } : null,
       });
     }
@@ -253,6 +256,7 @@ function createIntegrity({ db, settings, access, features = null, engine = () =>
         reporter: reporter ? { name: reporter.name } : null,
         section: section ? { id: section.id, courseCode: section.courseCode, section: section.section, termId: section.termId } : null,
         description: k.sealed ? store.unseal(k.sealed).description || '' : '',
+        studentMessage: messageOf(k),
         evidence: (k.evidence || []).map((f) => f.id),
         statement: k.statement ? statementOf(k) : null,
         statementFiles: (k.statementFiles || []).map((f) => f.id),
@@ -403,13 +407,23 @@ function createIntegrity({ db, settings, access, features = null, engine = () =>
       const student = await db.findUserById(k.studentId);
       letter(student, { en: 'Reminder: your statement is due soon', th: 'เตือน: ใกล้ครบกำหนดส่งคำชี้แจง' }, {
         heading: { en: 'Your statement is due soon', th: 'ใกล้ครบกำหนดส่งคำชี้แจง' },
-        body: { en: [`Please send your statement by ${k.statementDue.slice(0, 10)}.`], th: [`โปรดส่งคำชี้แจงภายในวันที่ ${k.statementDue.slice(0, 10)}`] },
+        body: { en: [`Please send your statement by ${k.statementDue.slice(0, 10)}.`], th: [`กรุณาส่งคำชี้แจงภายในวันที่ ${k.statementDue.slice(0, 10)}`] },
         rows: [{ en: 'Case', th: 'กรณี', value: k.id }],
       });
       await db.saveIntegrityCase({ ...k, remindedAt: nowIso() }, { expectedVersion: k.version }).catch(() => {});
       sent += 1;
     }
     return { sent };
+  };
+
+  svc.noticesFor = async (user, since) => {
+    if (!access.is.student(user) || user.active === false) return [];
+    return (await db.listIntegrityCases({ studentId: user.id, status: ['awaiting_statement', 'investigating'], limit: 20 }))
+      .filter((k) => canState(k) && Date.parse(k.reportedAt) >= since)
+      .map((k) => ({
+        kind: 'integrity_statement', at: k.reportedAt, href: '/integrity',
+        title: { en: `You are asked for a statement by ${k.statementDue.slice(0, 10)}`, th: `มีเรื่องที่ขอให้ท่านชี้แจงภายใน ${k.statementDue.slice(0, 10)}` },
+      }));
   };
 
   svc.rootManager = (user) => can(user, 'integrity.manage', { unitId: access.tree().rootId });

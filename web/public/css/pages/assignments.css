@@ -36,3 +36,6 @@
 .asg-cellwork { display: grid; gap: 0.25rem; min-width: 0; }
 .asg-cellwork details summary { cursor: pointer; font-size: var(--fs-sm); }
 .asg-picker { display: grid; gap: 0.375rem; min-width: 0; }
+@media (max-width: 45em) {
+  .asg-bar .field { flex-basis: 100%; max-width: none; }
+}
