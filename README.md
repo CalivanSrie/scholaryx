@@ -16,7 +16,7 @@
 
 **[🌐 Open the live demo](https://edu.arkadianhaus.com)** · **[🚀 Run it on your computer](#-quick-start)**
 
-[Is it for you?](#-is-it-for-you) · [What it does](#-what-it-does) · [Quick start](#-quick-start) · [Set it up](docs/SETUP.md) · [Security](#-security) · [For decision makers](docs/FOR-DECISION-MAKERS.md) · [License](#-license)
+[Is it for you?](#-is-it-for-you) · [Pictures](#-what-it-looks-like) · [What it does](#-what-it-does) · [Quick start](#-quick-start) · [Set it up](docs/SETUP.md) · [Security](#-security) · [For decision makers](docs/FOR-DECISION-MAKERS.md) · [License](#-license)
 
 </div>
 
@@ -25,9 +25,10 @@ student downloads the finished document, with a code anyone can check. Everyone 
 
 It is free, open source, and runs on your own server.
 
-| Sign in | Home | Document library | Request forms | Request tracking |
-|:-:|:-:|:-:|:-:|:-:|
-| <img src="docs/screenshots/1-login.png" width="160" alt="Sign-in screen"> | <img src="docs/screenshots/2-home.png" width="160" alt="Home screen"> | <img src="docs/screenshots/3-hub.png" width="160" alt="Document library"> | <img src="docs/screenshots/4-request.png" width="160" alt="Request forms"> | <img src="docs/screenshots/5-status.png" width="160" alt="Request tracking"> |
+<p align="center">
+  <img src="docs/screenshots/web-home.webp" width="66%" alt="The home page of a student on a computer: pending requests, announcements and shortcuts">
+  <img src="docs/screenshots/app-home.webp" width="19%" alt="The same home page on a phone, with a bar of buttons at the bottom">
+</p>
 
 ## 🧭 Is it for you?
 
@@ -48,6 +49,46 @@ What you get in return:
 > [!WARNING]
 > Whoever installs Scholaryx is fully responsible for their server and their students' data. The software comes with
 > no warranty (see [LICENSE](LICENSE)).
+
+## 👀 What it looks like
+
+Every page works on a phone, a tablet and a computer, in English and Thai. The university, its people and all data in
+these pictures are made up, and the photos were made with AI. You can press every button yourself in the
+[live demo](https://edu.arkadianhaus.com).
+
+### 🖥️ On a computer
+
+| 📄 Document library | 📅 Class and exam timetable |
+|:-:|:-:|
+| <img src="docs/screenshots/web-documents.webp" alt="The document library with categories, search and the most used forms"> | <img src="docs/screenshots/web-timetable.webp" alt="The timetable of a student for the week, with the exams below it"> |
+| Students find a form, fill it in and send it | Classes, rooms and exams of the term on one page |
+
+| 🎓 Grades | ✅ Approvals inbox |
+|:-:|:-:|
+| <img src="docs/screenshots/web-grades.webp" alt="The grades of a student with the grade point average over the semesters"> | <img src="docs/screenshots/web-approvals.webp" alt="The inbox of an approver with cases of every kind and their time limits"> |
+| Results by semester, and the average over time | Every kind of request in one list, the longest waiting first |
+
+| ✍️ Home page of a teacher | 📊 Executive dashboard |
+|:-:|:-:|
+| <img src="docs/screenshots/web-teacher.webp" alt="The home page of a teacher with documents to sign, shortcuts and the teaching timetable"> | <img src="docs/screenshots/web-dashboard.webp" alt="The executive dashboard with students, pending work, requests and fees as totals"> |
+| What waits for a signature, and the classes of the term | Totals only: small groups are never shown as a number |
+
+### 🌐 The university website
+
+It is optional, like every system. Each faculty can have its own pages, colors and pattern.
+
+| 🏛️ University home page | 🛠️ Website of a faculty |
+|:-:|:-:|
+| <img src="docs/screenshots/web-university.webp" alt="The home page of a made-up university with a menu, a search and a large slide"> | <img src="docs/screenshots/web-faculty.webp" alt="The website of a made-up engineering faculty in dark red with its own menu"> |
+
+The website content in these two pictures belongs to the live demo and is not part of the download. You start with
+empty pages and fill them in the site editor.
+
+### 📱 On a phone and in the Android app
+
+| Choose your university | Timetable | Track a request | Grades | Sign as a teacher |
+|:-:|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/app-start.webp" width="170" alt="The first page of the Android app, where people type the address of their university or open the demo"> | <img src="docs/screenshots/app-timetable.webp" width="170" alt="The timetable as cards on a phone"> | <img src="docs/screenshots/app-status.webp" width="170" alt="A request with its steps: submitted, in progress and approved"> | <img src="docs/screenshots/app-grades.webp" width="170" alt="The grades of a student on a phone"> | <img src="docs/screenshots/app-sign.webp" width="170" alt="The documents a teacher was asked to sign"> |
 
 ## ✨ What it does
 
