@@ -23,7 +23,7 @@
 Students send a request with their files from a phone or computer. Staff check it, the teacher signs it, and the
 student downloads the finished document, with a code anyone can check. Everyone sees which step a request is at.
 
-It is free, open source, and runs on your own server.
+It is free, open source, and runs on your own server. The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
 
 <p align="center">
   <img src="docs/screenshots/web-home.webp" width="66%" alt="The home page of a student on a computer: pending requests, announcements and shortcuts">
@@ -239,7 +239,10 @@ Found a security problem? Please report it privately:
 > project's own style. Security problems: [privately](SECURITY.md#reporting-a-security-problem), please.
 
 One person looks after this project in their own time. What you can and cannot count on is in
-[CONTRIBUTING.md](CONTRIBUTING.md#how-this-project-is-looked-after). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+[CONTRIBUTING.md](CONTRIBUTING.md#how-this-project-is-looked-after).
+
+Scholaryx is developed and tested in a private repository and published here one version at a time, so the history here
+shows releases, not every step. [CHANGELOG.md](CHANGELOG.md) lists what changed.
 
 ## 🧰 Technology
 
@@ -270,9 +273,14 @@ scholaryx-backups/  YOUR DATA, not in git: backups made by npm run db:backup and
 .env.example  every installation setting, empty
 ```
 
-## 📜 License
+## 🙏 Credits
 
-The name is pronounced *schol-ar-yx*: **Scholar** + **Matrix**.
+> [!NOTE]
+> Some parts of Scholaryx may resemble or be adapted from other open source projects. The known sources are credited in
+> [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). If you find your work here without complete
+> credit, please write to edu@arkadianhaus.com. It will be checked and the credit added.
+
+## 📜 License
 
 Copyright (c) 2026 Natthaphak Phongsakhot (ArkadianHaus)
 
