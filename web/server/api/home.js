@@ -13,10 +13,13 @@ function register(route, { db, config, settings, access, mail, features, turnsti
   // Read on every request so back-office changes show up straight away.
   route('GET', '/api/branding', async ({ req }) => {
     const sso = (!isAppClient(req) || ssoOpensInApp(settings)) && await isSsoUsable(settings);
+    const { androidApp } = config.app || {};
+    const ssoApp = androidApp && !ssoOpensInApp(settings) && await isSsoUsable(settings) ? androidApp.packageName : '';
     const langs = languages.publicState(settings);
     const branding = publicBranding(config.branding, {
       passkey: isPasskeyReady(db, settings),
       sso,
+      ssoApp,
       passwordReset: Boolean(mail && mail.passwordResetReady()) && typeof db.updateUser === 'function',
       turnstile: turnstile ? turnstile.siteKey : '',
       features: features.list().filter((key) => key !== 'sso' || sso),

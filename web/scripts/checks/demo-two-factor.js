@@ -238,6 +238,37 @@ async function pageChecks({ check, root }) {
         else delete globalThis.document;
       }
     });
+
+    await check('demo try window: before an account is chosen it says that the site is only an example, and where the documents are published that choosing one accepts the terms, with links to the terms and the privacy notice', async () => {
+      const kept = Object.getOwnPropertyDescriptor(globalThis, 'document');
+      Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: { body: { append: (node) => { node.showModal = () => {}; node.close = () => {}; } } } });
+      const words = (node) => (node.children || []).flatMap((child) => (typeof child === 'string' ? [child] : words(child)));
+      const show = (features) => {
+        const nodes = walk(m.tryIt.demoTry({ siteMode: 'demo', demoTry: ['student', 'staff'], ...(features ? { features } : {}) }, { onDone() {} })());
+        const at = (id) => nodes.findIndex((n) => n.props.id === id);
+        return { nodes, at, note: nodes[at('demo-try-note')] };
+      };
+      try {
+        const open = show(['signin', 'privacy']);
+        assert.ok(open.note, 'the window has a warning');
+        assert.deepEqual(words(open.note), ['sitemode.try.note', 'sitemode.try.accept', 'legal.terms.link', 'privacy.public.link']);
+        assert.deepEqual(walk(open.note).filter((n) => n.tag === 'a').map((n) => n.props.href), ['/terms', '/privacy-notice']);
+        assert.ok(open.at('demo-try-note') < open.at('demo-try-buttons'), 'it stands before the accounts');
+        const dialog = open.nodes[0];
+        assert.ok(dialog.props['aria-describedby'].split(' ').includes('demo-try-note'), 'it is read aloud with the window');
+        assert.deepEqual(open.nodes[open.at('demo-try-buttons')].children.map((b) => Boolean(b.props.autofocus)), [true, false, false], 'the keyboard starts on the first account, not on a link');
+        for (const features of [['signin'], null]) assert.deepEqual(words(show(features).note), ['sitemode.try.note'], 'without published documents there is nothing to accept and no link');
+      } finally {
+        if (kept) Object.defineProperty(globalThis, 'document', kept);
+        else delete globalThis.document;
+      }
+      for (const lang of ['th', 'en']) {
+        const dict = JSON.parse(fs.readFileSync(path.join(root, 'public', 'i18n', `${lang}.json`), 'utf8'));
+        const [example, risk] = lang === 'th' ? [/เพียงตัวอย่าง.*ห้ามใส่ข้อมูลจริง/, /รับความเสี่ยงเอง/] : [/only an example.*Do not enter real data/, /at your own risk/];
+        assert.match(dict['sitemode.try.note'], example, lang);
+        for (const key of ['sitemode.try.note', 'sitemode.banner']) assert.match(dict[key], risk, `${lang} ${key}`);
+      }
+    });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

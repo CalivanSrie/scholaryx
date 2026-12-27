@@ -1,10 +1,11 @@
 // Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 import { h, icon } from './dom.js';
-import { t } from './i18n.js';
+import { t, hasText } from './i18n.js';
 import { errorText } from './errors.js';
 
 const WAIT_BEFORE_NOTE_MS = 400;
+const WORDS_LATE_MS = 100;
 let waiting = 0;
 let note = null;
 
@@ -15,6 +16,10 @@ export const canRetry = (err) => !err || !err.status || err.status === 429 || er
 
 function showNote() {
   if (note || !waiting || anySeen('.app-main .skeleton')) return;
+  if (!hasText('common.loading')) {
+    setTimeout(showNote, WORDS_LATE_MS);
+    return;
+  }
   note = h('p', { class: 'page-loading', role: 'status' }, h('span', { class: 'page-loading__dot', 'aria-hidden': 'true' }), t('common.loading'));
   document.body.append(note);
 }

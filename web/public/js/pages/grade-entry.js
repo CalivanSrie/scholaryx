@@ -8,7 +8,6 @@ import { skeletons, emptyState, errorState } from '../components/states.js';
 import { confirmBox } from '../components/confirm.js';
 import { withProof } from '../components/proof-dialog.js';
 import { caseTimeline } from '../components/case-timeline.js';
-import { holdBanner } from '../components/hold-notice.js';
 import { createGrid } from './grade-entry-grid.js';
 import { openSetup } from './grade-entry-setup.js';
 import { distributionBars, letterOrder } from './grade-staff-chart.js';
@@ -34,9 +33,7 @@ const routeOf = () => {
 };
 
 start(async () => {
-  const { me } = await boot({ page: 'grade-entry', titleKey: 'gradestaff.entryTitle' });
-  const banner = holdBanner(me);
-  if (banner) $('.ge-page').prepend(banner);
+  await boot({ page: 'grade-entry', titleKey: 'gradestaff.entryTitle' });
   document.querySelectorAll('#ge-tabs [role="tab"]').forEach((tab) => tab.addEventListener('click', () => {
     location.hash = tab.dataset.view;
   }));

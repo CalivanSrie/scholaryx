@@ -2314,6 +2314,18 @@ CREATE TABLE IF NOT EXISTS scx_web_sessions (
 );
 CREATE INDEX IF NOT EXISTS scx_web_sessions_user_idx ON scx_web_sessions (user_id, created_at);
 CREATE INDEX IF NOT EXISTS scx_web_sessions_expires_idx ON scx_web_sessions (expires_at);
+CREATE TABLE IF NOT EXISTS scx_notice_keys (
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL,
+  session_id   TEXT,
+  token_hash   TEXT NOT NULL,
+  device       TEXT,
+  lang         TEXT,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS scx_notice_keys_token_idx ON scx_notice_keys (token_hash);
+CREATE INDEX IF NOT EXISTS scx_notice_keys_user_idx ON scx_notice_keys (user_id, created_at);
 CREATE TABLE IF NOT EXISTS scx_signin_steps (
   key        TEXT NOT NULL,
   kind       TEXT NOT NULL,

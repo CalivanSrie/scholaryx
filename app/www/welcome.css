@@ -36,6 +36,8 @@
 .welcome .btn[aria-busy="true"] { opacity: .6; pointer-events: none; }
 .welcome__demo { display: grid; gap: .5rem; text-align: center; }
 .welcome__demo p { font-size: .875rem; }
+.welcome__licences { position: relative; justify-self: center; padding: .25rem .5rem; color: rgb(214 226 255 / .85); font-size: .8125rem; line-height: 1.25; text-align: center; }
+.welcome__licences::after { content: ""; position: absolute; inset: -.625rem 0; }
 @media (max-width: 39.99em) and (max-height: 58em) {
   body:has(> .welcome:not([hidden])) { padding-block: .75rem; }
   .welcome { gap: .875rem; }
@@ -47,6 +49,7 @@
   .welcome__form, .welcome__demo { gap: .375rem; }
   .welcome__form input, .welcome .btn { min-height: 3rem; }
   .welcome .btn { padding-block: .5rem; }
+  .welcome:has(.welcome__problem:not([hidden])) .welcome__licences { display: none; }
 }
 @media (min-width: 20em) and (max-width: 39.99em) and (max-height: 46em) {
   .welcome { gap: .625rem; }
@@ -59,9 +62,10 @@
   .welcome__problem { padding: .375rem .625rem; line-height: 1.35; }
 }
 @media (min-width: 40em) and (min-height: 40.01em) and (max-height: 56em) {
-  .welcome { gap: 1rem; }
+  body:has(> .welcome:not([hidden])) { padding-block: 1rem; }
+  .welcome { gap: .75rem; }
   .welcome__head { gap: .25rem; }
-  .welcome__head img { width: 4rem; height: 4rem; }
+  .welcome__head img { width: 3.5rem; height: 3.5rem; }
 }
 @media (min-width: 40em) and (max-height: 40em) {
   body:has(> .welcome:not([hidden])) { padding: .75rem max(1.5rem, calc(env(safe-area-inset-right) + 1rem)) .75rem max(1.5rem, calc(env(safe-area-inset-left) + 1rem)); }
@@ -74,6 +78,7 @@
   .welcome__points li { line-height: 1.4; }
   .welcome__form { grid-column: 2; grid-row: 1 / span 2; align-self: end; gap: .25rem; padding-top: 3rem; }
   .welcome__demo { grid-column: 2; grid-row: 3; align-self: start; gap: .25rem; }
+  .welcome__licences { grid-column: 1; grid-row: 3; align-self: end; justify-self: start; }
   .welcome__hint, .welcome__demo p { line-height: 1.35; }
   .welcome__problem { padding: .375rem .625rem; line-height: 1.35; }
   .welcome__form input, .welcome .btn { min-height: 3rem; }

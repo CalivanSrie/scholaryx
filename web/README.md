@@ -3,7 +3,8 @@
 Scholaryx (SCX) is a free, open-source system for universities: document requests and forms, student records,
 grades, registration, teaching, student services, admissions and the university website, each a system an admin
 switches on or off (see [Systems](#systems)).
-**This web app is the base.** The mobile app in `../app` only displays these pages.
+**This web app is the base.** The mobile app in `../app` shows these same pages and adds what a phone needs, such as
+saving files and notifications.
 
 No build step: Node.js 24 or newer (26 recommended) is all you need. The one package, `pg`, is only used with PostgreSQL.
 
@@ -64,13 +65,19 @@ remove a variable set to `''`) before `npm start`. Never do that on a live serve
 
 ### A demo site that stays up to date
 
-A demo site makes its sample data for the current date. In the night to Monday (3 am in Bangkok), and when a demo with
-`SCX_DEMO_RESET_ON_START=1` starts in a new week, it makes the data again, so the sample accounts are in the term of the
-day. The site answers 503 for a minute or two while this happens. If the data cannot be made, last week's comes back and
-the next night tries again. The dates and terms need no upkeep.
+A demo site ([demo or real data](../docs/SETUP.md#-demo-or-real-data)) makes its sample data for the current date and
+puts that copy back every night at 3 am in Bangkok. In the night to Monday it makes the data again, so the sample
+accounts are in the term of the day. A demo with `SCX_DEMO_RESET_ON_START=1` also does so when it starts in a new week,
+or after an update changed the sample. The site answers 503 for a minute or two while this happens. If the data of the
+new week cannot be made, last week's comes back and the next night tries again. The dates and terms need no upkeep.
 
 The try buttons of a demo site sign a visitor in as a random sample person who holds the position they pick, or as anyone.
 The people have the public password of their position.
+
+Everyone shares these accounts, so a demo protects its visitors: a banner on every page and a note beside the try
+buttons ask them not to enter real data, the text and files they send are replaced with samples before they are saved,
+and the sample admin can look at the back office but changes nothing. A shared link to the front page says that it is a
+demo. The full list is in [SECURITY.md, section 8](../SECURITY.md#8-demo-data-set-site-mode).
 
 ### Try "sign in with the university account" without Microsoft or Google
 
@@ -107,9 +114,10 @@ and several scripts that change data then refuse to run.
 | `npm run db:backup` · `npm run db:restore` | back up PostgreSQL (and the admissions database); restore a listed backup with the server stopped: `-- --file <name> --yes-replace-all-data` |
 | `npm run db:view` | read-only table viewer on 127.0.0.1 (`SCX_DB_VIEWER_URL`) |
 | `npm run security:check` | is this installation ready for real students? Looks at the settings, folder rights, demo and admin accounts and backups, says how to fix each point, and changes nothing. Run it as the account that runs the server; it ends with 1 while something is left to fix |
-| `npm run site-mode -- status\|real\|reset` | which data set the site uses; go back to the real data; put the demo data back now |
+| `npm run site-mode -- status\|real\|reset` | which data set the site uses, and when a demo was last put back and is put back next; go back to the real data; put the demo data back now |
 | `npm run grant:confirm -- list` · `-- confirm <reference>` | protected rights waiting for a confirmation that nobody in the system can give any more |
 | `npm run account-holds -- <command>` | the 24-hour pauses of protected rights: `status` (the default), `lift <ID or email>`, `lift-source <source>`, `lift-all`; add `--demo` for the demo data set, as in `npm run account-holds -- status --demo`. Stop the server before lifting |
+| `npm run traffic -- status\|people\|list` | the record of visits, when `SCX_TRAFFIC_LOG_DAYS` is set: `status` (the default) says what is kept and whether anyone changed it; `people` lists visitors with the accounts and roles each browser used; `list` shows every request. `--from`, `--to`, `--ip`, `--account` and `--visitor` narrow it down, `--out <file.csv>` saves it for Excel. It changes nothing |
 | `npm run uploads:organize` | move and encrypt files uploaded by older versions |
 | `npm run keys:rotate -- status\|start\|run\|finish` | replace `SCX_FILES_KEY`, `SCX_2FA_KEY`, `SCX_RECORDS_KEY`, `SCX_ADMISSIONS_KEY` and `SCX_FORM_KEY` (`--kind files,2fa,records,admissions,form`, `--dry-run`, `--limit N`): `start` makes new keys and keeps the old ones as `*_PREVIOUS`, `run` seals everything again (stop and run again any time; the server may run in between), `finish` checks nothing needs the old keys and retires them to `retired-keys.txt` in the private folder. Stop the server for each step and back up the private folder after `start` and `finish`. `start --kind signing,audit` replaces `SCX_SIGNING_KEY` and `SCX_AUDIT_KEY` in one step, for good ([SECURITY.md](../SECURITY.md), section 5) |
 | `npm run migrate:org-rbac` | move accounts of older versions to units and roles (`-- --dry-run` first) |
@@ -119,7 +127,8 @@ and several scripts that change data then refuse to run.
 | `npm run demo:university` · `npm run sample:contacts` | for your own installation: a pretend university sign-in page; made-up faculty contacts |
 
 `node scripts/demo-<system>.js [--dry]` adds sample data for one system to your database (start the server once
-first so its tables exist; `--dry` lists it first). Never on a live site.
+first so its tables exist; `--dry` lists it first, except in `demo-docgen.js`, which has no dry run). Never on a live
+site.
 
 ### Developer tools
 
@@ -136,7 +145,7 @@ The table sets `SCX_PW_DIR` the Unix way; in PowerShell run `$env:SCX_PW_DIR='<f
 | `SCX_PW_DIR=<folder> node scripts/e2e-browser.mjs [role …]` | signs each role in through the real sign-in form (two-step code included), opens every menu page and reports script errors and failed requests |
 | `SCX_PW_DIR=<folder> node scripts/check-web-vitals.mjs` | LCP and CLS of every app page (with a sign-in that opens it) and the public pages, in Thai and English, on a slow phone (1.6 Mbps, 150 ms, processor 4 times slower) and a computer, with time to first byte, requests and bytes; fails above CLS 0.1 or on a word missing from a page's word list (`--page /a,/b`, `--main`, `--roles`, `--all-roles`, `--lang th\|en`, `--screen phone\|computer`, `--runs`, `--fast`, `--repeat`, `--json <file>`) |
 | `SCX_PW_DIR=<folder> node scripts/readme-screenshots.js` | the README pictures again, from a test server with the data of the demo mode (`--out <folder>`, `--lang en\|th`, English unless `--lang th`; `SCX_PW_BROWSER` names a Chromium of your own) |
-| `node scripts/checks/api-fuzz.js --port <port> [--seed <n>] [--deep]` | thousands of odd requests on every API route; reports any 5xx |
+| `node scripts/checks/api-fuzz.js [--port <port>] [--seed <n>] [--deep]` | thousands of odd requests on every API route; reports any 5xx |
 | `node scripts/load-test.js --help` | load test on PostgreSQL with a university-size data set, on databases of its own whose names contain `load` (`seed` empties them) |
 
 ## Systems
@@ -236,17 +245,18 @@ and `/login`, but leaves out pages that ask search engines not to index them (`/
 
 | Code | Address | What it does |
 |---|---|---|
-| LGN | `/login` | Sign in with a student or staff ID, or email, or one button for fingerprint or face. A university-account button is also there |
-| HME | `/home` | Documents waiting for approval, announcements, four shortcuts |
+| LGN | `/login` | Sign in with a student or staff ID, or email, or one button for fingerprint or face. A university-account button is there when that sign-in is on |
+| HME | `/home` | Documents waiting for approval, announcements, up to four shortcuts |
 | HUB | `/hub` | Document library: search, categories, most used, request button |
 | REQ | `/request` | Forms: filter, download, submit with the filled-in file attached, usage count |
 | STS | `/status` | Progress: sent → in progress → approved, needs-your-fix alert with the staff message, "fixed it, send again", attach more files, download issued documents |
-| — | `/staff` | Staff work (staff and admin): review every request, start / approve / send back with a message, attach the issued document; publish announcements; manage the document list and upload the real blank forms |
+| — | `/staff` | Staff work (staff and admin): review every request, start / approve / send back or reject with a message, attach the issued document; publish announcements; manage the document list and upload the real blank forms |
 | — | `/console` | Admin back office (see below) |
 
 The codes are for developers only. On screen, every label is written in plain words.
 English (the default) and Thai are included. To add a language, copy `public/i18n/en.json`
-and add it to `LANGUAGES` in `public/js/core/i18n.js`.
+to `public/i18n/<code>.json`, translate it, and add the language to `LANGUAGES` in `server/lib/languages.js` and to
+`BUILT_IN` in `public/js/core/i18n.js`.
 
 Menus: on windows 960 px wide or more the side menu is a short list of categories (the role's home page and
 announcements as direct links, every other category opening its own list with a Back button). Narrower windows
@@ -269,8 +279,8 @@ invitation" sends a new one while no password is set, ending the old link at onc
 the invitation switched off, a temporary password is shown once and must be changed at first sign-in), change name, email, faculty and role, choose which
 faculties a staff member handles, turn an account off or on, set a new temporary password (it works for 7 days),
 and **Sign out everywhere** (after entering their own password again) to end every session of that person.
-Everyone can change their own password in **My account**. Passwords need at least 10 characters and
-may not contain the student number or email name.
+Everyone can change their own password in **My account**. Passwords need at least 10 characters (12 for the admin made
+with `npm run create-admin`), may not be a common one, and may not contain the student number or email name.
 
 ### Who may do what
 
@@ -307,6 +317,8 @@ student submits (+ filled-in form) ─► staff: start ─► staff: attach issu
                       └─ student fixes it ◄┴─ staff: send back with a message
 ```
 
+Staff can also reject a request with a message, and a student can cancel one.
+
 Each kind of upload accepts only what it needs. Anything else is refused:
 
 | Upload | Accepted | Limit |
@@ -315,6 +327,9 @@ Each kind of upload accepts only what it needs. Anything else is refused:
 | Document the university issues (staff) | PDF | 10 MB, 5 files per request |
 | Blank form for students to download (staff) | PDF or Word (.docx) | 10 MB |
 | Profile picture | Photo, cropped square and sent as WebP | 512 × 512 sent, 2 MB, at most 1024 × 1024 |
+
+A student may attach at most 200 MB in 24 hours to requests that are not approved yet (`SCX_UPLOAD_QUOTA_MB`,
+`SCX_UPLOAD_QUOTA_HOURS`).
 
 Photos (JPEG, PNG, WebP, iPhone HEIC) are converted to WebP **in the browser** before sending. Drawing the
 photo again keeps only the pixels, so location, camera details and anything hidden in the file are left
@@ -330,6 +345,9 @@ The server checks every file by its content, never its name (`server/lib/file-ch
   (remote templates, `\server` paths), DDE and INCLUDE field codes, DOCTYPE, zip bombs, odd paths and
   anything glued before or after the zip are refused.
 
+These checks do not look for known viruses. To add that, run ClamAV and set `SCX_CLAMAV`
+([SECURITY.md, section 3](../SECURITY.md#3-uploaded-files)).
+
 Files are stored outside `public/`, in one folder per person (their account number), under random
 names, with a SHA-256 fingerprint:
 
@@ -337,6 +355,7 @@ names, with a SHA-256 fingerprint:
 data/uploads/
   64000001/
     profile/<random>.webp                 the profile picture (only ever the current one)
+    record-photo/<random>.webp            the photo of the student record
     requests/SCX-1A2B3C4D/<random>.pdf    files of one request: sent by the student, issued by staff
 ```
 
@@ -345,8 +364,7 @@ emptied of anything else. Files uploaded before this layout are moved with `npm 
 (stop the server first; the server warns at start while any are left).
 A file that changed on disk after upload is not sent. Downloads are attachments with a sandbox policy,
 `nosniff` and `Cross-Origin-Resource-Policy: same-origin`. Blank forms are checked the same way before
-they are first sent and again whenever they change on disk. Replacing or removing a profile picture
-deletes the old file at once.
+they are first sent and again whenever they change on disk.
 When a student cancels a request, the files they sent to it are deleted from the folder; the records stay, so
 the upload limit still counts them, and downloading one gives "not found". Files of requests cancelled before
 this rule are deleted at the next start (and by `npm run uploads:organize`).
@@ -393,8 +411,8 @@ any other teacher with a written reason that is kept on record. Up to 5 teachers
 - In the document list, staff can mark a document as needing the **advisor** and/or a **course teacher**.
   Staff cannot approve such a request until a teacher with that link has signed.
 
-- **Only the teacher asked sees it.** Teachers have the **Waiting for your signature** page (`/sign`,
-  also from the home screen). Any other teacher gets "not found", even for the files.
+- **Only the teacher asked sees it.** Teachers have the **Documents to sign** page (`/sign`,
+  also from the teacher home page). Any other teacher gets "not found", even for the files.
 - The teacher presses **Agree and sign** or **Do not agree** (a reason is required). The answer records
   the name, the time and the SHA-256 fingerprints of the student's files at that moment, and is sealed
   with a key kept in the private secrets (`SCX_SIGNING_KEY`, made on first start). Back it up with the
@@ -404,6 +422,16 @@ any other teacher with a written reason that is kept on record. Up to 5 teachers
 - Answers are never deleted. Asking the same teacher again adds a new entry; the latest one counts.
 - This is an approval record inside Scholaryx, not a signature stamped into the PDF.
 
+## Notifications on the phone and Add to my calendar
+
+- **Notifications (Android app).** Each person turns them on under **My account → Notifications on this phone**. The app
+  then asks your server for new notices about every 15 minutes, without Firebase or any other service. It needs the
+  Mobile app and Notifications systems and app 1.3.0 or newer, and a demo site does not offer it. Details:
+  [app/README.md](../app/README.md#notifications-on-the-phone-android).
+- **Add to my calendar.** With Calendar links on, this button puts dates into the calendar of the phone or computer
+  once, as a file: classes and exams from the timetable on **My account** and on the teacher page, or the parts chosen
+  on the Calendar links page. It does not change later; a calendar link on the same page stays up to date.
+
 ## Rate limits
 
 Defaults in `config/app.json` → `security.rateLimits`. The numbers can be changed in **Admin back office →
@@ -412,7 +440,7 @@ answers 429 with `Retry-After`, and the screen says how long to wait.
 
 **Allowed networks.** On the same page, list your campus addresses (one address such as `198.51.100.7`, or a
 range such as `203.0.113.0/24`; IPv6 too). Listed addresses get their own per-address limits, because a whole
-campus may reach the internet through one address. The switch **Open the back office only from listed
+campus may reach the internet through one address. The switch **Administration only from listed
 addresses** makes every `/api/admin/` call, and every other call by an admin account (university pages,
 faculty sites, adding a passkey…), answer 403 from anywhere else (logged in the change history); an admin there
 can still sign out. Staff, teachers and students are not affected. It
@@ -438,7 +466,8 @@ Use `cloudflare` behind Cloudflare Tunnel: with `true` the last entry is often t
 | File uploads | 60 in 10 minutes | account |
 | File downloads | 300 in 10 minutes | account |
 | Profile picture changes | 20 an hour | account |
-| "Forgot password" requests | 10 an hour, for any account (each account also gets at most 3 emails an hour) | address |
+| "Forgot password" requests | 10 an hour, for any account (an account gets at most 3 emails an hour asked for from one address, 6 in all) | address |
+| Messages from `/contact`, `/qa` and `/feedback` | 5 in 10 minutes | address |
 | Wrong passwords | 10 per account, 100 per address in 15 minutes | account and address |
 | Wrong passwords for one account, from all addresses | 20 in 15 minutes, then a wait of 5 minutes that doubles each time (up to 60) | account |
 | Invitation emails | 3 an hour to one account, 100 an hour from one admin | account and admin |
@@ -467,7 +496,7 @@ templates, Security, Systems, Directory sync, Record lists and History. Each sho
 
 - **Site address:** the public https address. It is used for the return address and security checks.
 - **University account sign-in:** pick Microsoft 365, Google Workspace or another OpenID Connect system,
-  then paste the values from the university IT team. **Test the connection** checks them, and the page
+  then paste the values from the university IT team. **Test connection** checks them, and the page
   shows the exact *Redirect URI* to give back to IT.
 - **Other sign-in options:** fingerprint/face on or off.
 - **Secrets (environment):** mail, the university sign-in secret, the bot check and the translation key. Values are
@@ -494,8 +523,11 @@ scholaryx-private/        (move it with the SCX_PRIVATE_DIR environment variable
   login-locks.json        each account's wrong-password count and wait, and the addresses it signed in from
                           (json database only; PostgreSQL keeps them in scx_attempts)
   jobs.json               when each scheduled job last ran
+  traffic/, traffic.key   the record of visits, one file a day with every line sealed, and the key that seals it
+                          (only with SCX_TRAFFIC_LOG_DAYS; site mode and the reset of a demo leave both alone)
   site-mode.json          which data set the site uses (real or demo)
   demo/                   the demo data set's own private folder (only once site mode was used)
+  …                       other notes the server keeps, such as mail not sent yet and password-reset links
 ```
 
 `secrets.env` also holds the keys the server makes at the first start: `SCX_FILES_KEY` (uploaded files),
@@ -529,6 +561,10 @@ student accounts by itself: a teacher, staff or admin account is joined when its
 password, then signs in with the university account. An account holding any admin right is joined only that
 way, also when it is found by email.
 
+When an account that was used before is joined by itself, its pages with personal data stay closed for 24 hours, in
+case someone else did it. Every page says until when. There is no pause when the person first signs in as before
+and presses **Link university account** under **My account**, nor for an account that never had a password.
+
 What to ask the IT team for: **Tenant ID** (Microsoft only), **Client ID**, **Client Secret**, and to
 register the **Redirect URI** shown in the back office. `scripts/lib/mock-oidc.js` is a fake provider
 used by the tests.
@@ -537,7 +573,7 @@ used by the tests.
 
 Passkeys (WebAuthn), built in with no extra packages:
 
-1. The student signs in with a password, opens **My account**, and presses **Turn on for this device**.
+1. The student signs in with a password, opens **My account**, and presses **Enable on this device**.
 2. From then on, one button on the sign-in screen does it. The device picks fingerprint, face or its unlock PIN.
 
 Only the public key is stored, so the server never sees a fingerprint or face. Every sign-in is checked
@@ -557,7 +593,8 @@ standard TOTP, RFC 6238), with no extra packages:
 3. From then on, signing in with a password (or the university account) asks for a code. Signing in with
    fingerprint or face does not, because that already proves two things.
 
-- **Required for staff and admins** (`security.twoFactor.requiredRoles` in `app.json`). Until it is
+- **Required for staff and admins** (`security.twoFactor.requiredRoles` in `app.json`), and by default for the roles
+  with protected rights, such as registrar, finance, dean and head of department (**Admin → Roles**). Until it is
   set up, those accounts can only open the account page. Others may turn it on if they want.
 - A code works once only, 5 wrong codes start the sign-in again from the password, and wrong codes are
   written to the change history with the address.
@@ -570,7 +607,7 @@ standard TOTP, RFC 6238), with no extra packages:
 
 - **Sign out when not used:** after 30 minutes without use (`session.idleMinutes`), the next action goes
   back to the sign-in page, which says why.
-- **Sign out on other devices:** a button on **My account** ends every other session of that account.
+- **Sign out of all other devices:** a button on **My account** ends every other session of that account.
 - **File access record:** each time someone opens a file that is not their own (staff, teachers), the
   change history records who, which file and from which address.
 - **Change history that shows tampering:** each line carries a hash of itself and of the line before it.
@@ -633,6 +670,8 @@ server/          Node HTTP server, no framework
   lib/           sessions, passwords, permissions, security headers, jobs, one folder per system
 views/           one HTML file per screen
 public/
+  assets/        logo, icons, fonts
+  templates/     sample CSV files of the class timetable
   css/base/      reset, tokens, app frame
   css/components buttons, fields, chips, cards, toasts
   css/pages/     one stylesheet per screen
@@ -640,7 +679,7 @@ public/
   js/components/ document card, request button, language switch
   js/pages/      one script per screen
   i18n/          th.json, en.json
-data/            seed data, blank forms (empty at first), uploads, site pages (db.json is created at first start)
+data/            seed data, Thai addresses (geo/), blank forms (empty at first), uploads, site pages (db.json is created at first start)
 scripts/         setup, PostgreSQL tools (db:*), create-admin, demo data, developer tools
   checks/        the automated checks, one file per area
   fixtures/      the made-up sample university
@@ -650,17 +689,22 @@ Each screen loads only the styles and scripts it needs.
 
 ## Not built yet
 
-- Fingerprint or face sign-in inside the Android app needs `SCX_ANDROID_APP`; the iOS app cannot do it yet (see
-  `../app/README.md`).
-  It works in the web browser now
+- Fingerprint or face sign-in, Google sign-in and phone notifications inside the iOS app, which has not been built or run
+  on a device yet (see [app/README.md](../app/README.md)). The Android app has all three (both ways to sign in once
+  `SCX_ANDROID_APP` is set), and the web browser has both ways to sign in
 - Signatures stamped into the PDF (teacher signatures are approval records inside Scholaryx)
 - A payment gateway (fees are paid outside Scholaryx, then recorded or imported by finance)
-- Phone (SMS) notifications when a request changes (email notices work once email is set up)
+- SMS messages when a request changes (email notices work once email is set up, and the Android app has its own
+  notifications)
 
 ## Before going live
 
 Read [SECURITY.md](../SECURITY.md). Whoever installs Scholaryx is fully
 responsible for the security of their server and data.
+
+What the system keeps about people, where and for how long is listed in
+[docs/DATA-INVENTORY.md](../docs/DATA-INVENTORY.md). A request to see one's own data, sent on `/privacy`, is due within
+30 days whatever the privacy office sets.
 
 ## Contributing
 

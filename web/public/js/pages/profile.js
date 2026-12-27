@@ -9,7 +9,8 @@ import { renderLangSwitch } from '../components/lang-switch.js';
 import { addPasskey, passkeySupported, passkeyErrorKey } from '../core/passkey.js';
 import { renderAvatar } from '../components/avatar.js';
 import { uploadErrorText, sizeText } from '../components/file-dialog.js';
-import { inApp } from '../core/app-shell.js';
+import { inApp, stopPhoneNotices } from '../core/app-shell.js';
+import { loadPhoneNotices, offerPhoneNotices, stopNoticesOf } from './profile-notices.js';
 import { UPLOAD_RULES } from '../core/upload-rules.js';
 import { setUpPasswordForm } from '../components/password-form.js';
 import { renderTimetable } from '../components/timetable-panel.js';
@@ -47,11 +48,12 @@ start(async () => {
   $('#sign-out').addEventListener('click', async (event) => {
     event.currentTarget.setAttribute('aria-busy', 'true');
     // Offline: still go to the sign-in page, without an uncaught error.
+    await stopPhoneNotices();
     await api('/auth/logout', { method: 'POST', body: {}, redirectOn401: false }).catch(() => {});
     location.replace('/login');
   });
 
-  const { user, canSetAvatar, canChangePassword, permissions, staffFaculties, needsTwoFactorSetup, siteOn, demoAccount, canTryPasskeys, canLinkSso, records } = await api('/me');
+  const { user, canSetAvatar, canChangePassword, permissions, staffFaculties, needsTwoFactorSetup, siteOn, demoAccount, canTryPasskeys, canLinkSso, records, calendarFeeds } = await api('/me');
   renderAvatar($('#avatar'), user);
   const mustChange = user.mustChangePassword === true;
   if (canSetAvatar && !mustChange) setUpAvatar(user);
@@ -122,7 +124,18 @@ start(async () => {
     await renderDevices();
   });
   if (!demoAccount) await renderDevices();
-  if (featureOn('timetable')) renderTimetable($('#timetable-panel'));
+  if (inApp && featureOn('notifications')) {
+    offerPhoneNotices({
+      row: $('#phone-notices-row'),
+      button: $('#phone-notices'),
+      state: $('#phone-notices-state'),
+      words: (key) => t(`profile.phoneNotices.${key}`),
+      onText: (key) => toast(t(`profile.phoneNotices.${key}`), key === 'blocked' ? { tone: 'error' } : {}),
+      onError: (err) => toast(errorText(err), { tone: 'error' }),
+      onChanged: () => { if (!demoAccount) renderDevices(); },
+    }).catch((err) => console.error(err));
+  }
+  if (featureOn('timetable')) renderTimetable($('#timetable-panel'), { calendar: Boolean(calendarFeeds && calendarFeeds.use) });
   renderMyDocuments($('#mydocs-panel'), user.id);
 
   if ((!demoAccount || canTryPasskeys) && branding.auth && branding.auth.passkey) await setUpPasskeys();
@@ -315,6 +328,26 @@ async function renderList() {
   }
 }
 
+function phoneRow(phone) {
+  const stop = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('profile.phoneNotices.stop'));
+  stop.addEventListener('click', async () => {
+    stop.setAttribute('aria-busy', 'true');
+    try {
+      await stopNoticesOf(phone.id);
+      toast(t('profile.phoneNotices.turnedOff'));
+    } catch (err) {
+      toast(errorText(err), { tone: 'error' });
+    }
+    await renderDevices();
+  });
+  return h('li', { class: 'device' },
+    h('span', { class: 'device__icon' }, icon('bell')),
+    h('span', { class: 'device__body' },
+      h('strong', {}, t('profile.phoneNotices.device', { device: phone.device || t('devices.unknown') })),
+      h('small', {}, [t('devices.since', { at: formatDateTime(phone.createdAt) }), phone.lastUsedAt ? t('devices.lastUsed', { at: formatDateTime(phone.lastUsedAt) }) : ''].filter(Boolean).join(' · '))),
+    stop);
+}
+
 /** Where this account is signed in: a short device label, when it started, last used; sign out one of them. */
 async function renderDevices() {
   const panel = $('#devices-panel');
@@ -324,9 +357,10 @@ async function renderDevices() {
   } catch {
     return;
   }
+  const { devices: phones } = featureOn('notifications') ? await loadPhoneNotices() : { devices: [] };
   panel.hidden = false;
   $('#devices-history').hidden = !featureOn('signInStats');
-  $('#devices-list').replaceChildren(...sessions.map((s) => {
+  $('#devices-list').replaceChildren(...phones.filter((p) => !p.here).map(phoneRow), ...sessions.map((s) => {
     const end = s.current ? null : h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('devices.end'));
     if (end) {
       end.addEventListener('click', async () => {

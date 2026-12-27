@@ -1577,6 +1577,7 @@ module.exports = async function createJsonAdapter(options, { root }) {
     ...require('./access-log-json')({ data, persist, copy }),
     ...require('./announcements-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
     ...require('./calendar-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
+    ...require('./notice-keys-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
     ...require('./quality-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
     ...require('./health-json')({ data, file }),
     ...require('./metrics-json')({ data, persist, copy }),

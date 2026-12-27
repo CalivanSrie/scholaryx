@@ -12,6 +12,7 @@
       connect: 'Continue',
       demoHint: 'No account? Look around with sample data.',
       demo: 'Try the live demo',
+      licences: 'Open source licences',
       bad_address: 'Type the address of the system, such as docs.university.ac.th',
       not_scholaryx: 'This address is not a Scholaryx system. Check it with your university.',
       unreachable: 'No answer from this address. Check your internet connection and the address, then try again.'
@@ -26,6 +27,7 @@
       connect: 'ดำเนินการต่อ',
       demoHint: 'ยังไม่มีบัญชี ดูระบบด้วยข้อมูลตัวอย่างได้',
       demo: 'ทดลองใช้ระบบตัวอย่าง',
+      licences: 'สัญญาอนุญาตของไลบรารี',
       bad_address: 'กรอกที่อยู่ของระบบ เช่น docs.university.ac.th',
       not_scholaryx: 'ที่อยู่นี้ไม่ใช่ระบบ Scholaryx กรุณาตรวจสอบกับมหาวิทยาลัย',
       unreachable: 'ที่อยู่นี้ไม่ตอบ กรุณาตรวจสอบอินเทอร์เน็ตและที่อยู่ แล้วลองใหม่'

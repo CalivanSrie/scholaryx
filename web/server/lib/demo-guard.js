@@ -66,6 +66,7 @@ const LOCKED_ROUTES = [
   [ANY, /^\/api\/imports\/[^/]+\/(preview|commit)$/],
   ['POST', /^\/api\/calendar\/feeds(\/|$)/],
   ['POST', /^\/api\/me\/delegations(\/|$)/],
+  ['POST', /^\/api\/me\/device-notices(\/|$)/],
   ['POST', /^\/api\/data-export(\/|$)/],
   ['POST', /^\/api\/privacy\/office\/requests\/[^/]+\/prepare-export$/],
   [ANY, /^\/api\/stats\/templates\/import$/],

@@ -86,7 +86,7 @@
         "windowMinutes": 60
       },
       "passwordResets": {
-        "_readme": "Forgot-password requests from one address, for any account, existing or not (a listed campus address gets 20 times as many). Each account also gets at most 3 emails an hour.",
+        "_readme": "Forgot-password requests from one address, for any account, existing or not (a listed campus address gets 20 times as many). An account gets at most 3 emails an hour asked for from one address, 6 in all.",
         "perAddress": 10,
         "windowMinutes": 60
       },

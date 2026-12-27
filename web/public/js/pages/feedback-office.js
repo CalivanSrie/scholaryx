@@ -162,9 +162,8 @@ async function reportView(box) {
 start(async () => {
   const { me } = await boot({ page: 'feedback-office', titleKey: 'feedback.officeTitle' });
   const f = (me && me.feedback) || {};
-  if (!f.office) return;
   state.unitId = new URLSearchParams(location.search).get('unit') || '';
-  const show = setUpTabs(P, 'feedback-office', ['list', 'report', f.root ? 'settings' : ''], {
+  const show = setUpTabs(P, 'feedback-office', f.office ? ['list', 'report', f.root ? 'settings' : ''] : [], {
     list: (box) => listView(box),
     report: (box) => reportView(box),
     settings: (box) => settingsView(box, P),

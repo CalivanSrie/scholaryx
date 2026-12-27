@@ -75,8 +75,19 @@ const base64 = (blob) => new Promise((resolve, reject) => {
   reader.readAsDataURL(blob);
 });
 
+function opensCalendar() {
+  const shell = ((window.Capacitor && window.Capacitor.PluginHeaders) || []).find((p) => p && p.name === 'ScxShell');
+  return Boolean(shell && (shell.methods || []).some((m) => m && m.name === 'openCalendar'));
+}
+
 async function hand({ blob, name }) {
   const data = await base64(blob);
+  if (/^text\/calendar\b/.test(blob.type || '') && opensCalendar()) {
+    const { opened } = await native('ScxShell', 'openCalendar', { data });
+    if (opened) return;
+    const { confirmBox } = await import('../components/confirm.js');
+    if (!await confirmBox(t('calendar.file.none'), { title: t('calendar.file.noneTitle'), confirmLabel: t('calendar.file.save') })) return;
+  }
   if (has('ScxShell')) {
     const done = await native('ScxShell', 'saveFile', { name, type: (blob.type || '').split(';')[0] || 'application/octet-stream', data });
     if (done && done.saved) toast(t('common.fileSaved'));
@@ -131,15 +142,31 @@ function barStyleAt(y) {
   return ink > 382 ? 'DARK' : 'LIGHT';
 }
 
+const pagesChangePlaces = () => CSS.supports('selector(:active-view-transition)') && document.documentElement.matches(':active-view-transition');
+
+function pageLiesUnder(side) {
+  const probe = document.createElement('div');
+  probe.style.cssText = `position:fixed;visibility:hidden;height:env(safe-area-inset-${side},0px)`;
+  document.documentElement.append(probe);
+  const { height } = probe.getBoundingClientRect();
+  probe.remove();
+  return height > 0;
+}
+
 function followBars() {
   if (!has('SystemBars')) return;
+  const bars = has('ScxShell') ? [['NavigationBar', 'bottom', () => innerHeight - 3], ['StatusBar', 'top', () => 3]] : [['StatusBar', 'top', () => 3]];
   const now = {};
+  let under = {};
   let waiting = false;
   const look = () => {
+    if (pagesChangePlaces()) {
+      setTimeout(() => requestAnimationFrame(look), 100);
+      return;
+    }
     waiting = false;
-    const bars = has('ScxShell') ? [['NavigationBar', innerHeight - 3], ['StatusBar', 3]] : [['StatusBar', 3]];
-    for (const [bar, y] of bars) {
-      const style = barStyleAt(y);
+    for (const [bar, side, y] of bars) {
+      const style = under[side] ? barStyleAt(y()) : 'DEFAULT';
       if (!style || now[bar] === style) continue;
       now[bar] = style;
       native('SystemBars', 'setStyle', { bar, style }).catch(() => {});
@@ -150,8 +177,13 @@ function followBars() {
     waiting = true;
     requestAnimationFrame(look);
   };
-  for (const type of ['scroll', 'resize', 'pageshow', 'load']) window.addEventListener(type, soon, { passive: true });
-  soon();
+  const measure = () => {
+    under = Object.fromEntries(bars.map(([, side]) => [side, pageLiesUnder(side)]));
+    soon();
+  };
+  window.addEventListener('scroll', soon, { passive: true });
+  for (const type of ['resize', 'pageshow', 'load']) window.addEventListener(type, measure, { passive: true });
+  measure();
 }
 
 function setUpTouch() {

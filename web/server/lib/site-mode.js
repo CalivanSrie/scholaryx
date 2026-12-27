@@ -52,6 +52,8 @@ function readState() {
       changedBy: typeof raw.changedBy === 'string' ? raw.changedBy.slice(0, 120) : '',
       via: raw.via === 'cli' ? 'cli' : 'web',
       demoResetOn: typeof raw.demoResetOn === 'string' ? raw.demoResetOn : '',
+      demoResetAt: typeof raw.demoResetAt === 'string' ? raw.demoResetAt : '',
+      demoResetFailedAt: typeof raw.demoResetFailedAt === 'string' ? raw.demoResetFailedAt : '',
       resetRequestedAt: typeof raw.resetRequestedAt === 'string' ? raw.resetRequestedAt : '',
       resetRequestedBy: typeof raw.resetRequestedBy === 'string' ? raw.resetRequestedBy.slice(0, 120) : '',
       resetPending: raw.resetPending === true,
@@ -442,9 +444,15 @@ function nightlyDue(state, now = Date.now()) {
   return hour >= 3 && state.demoResetOn !== day;
 }
 
+function nextNightly(state, now = Date.now()) {
+  if (nightlyDue(state, now)) return new Date(now).toISOString();
+  const at = Date.parse(`${bangkokDay(now).day}T03:00:00+07:00`);
+  return new Date(at > now ? at : at + 24 * 3600e3).toISOString();
+}
+
 module.exports = {
   MODES, DERIVED_SECRETS, DEMO_FEATURES_OFF, DEMO_HIDDEN_SECRETS, demoSecret, DEMO_LOCKED_PERMISSIONS, PRIVATE_FILES, QUICK_TRY, SAMPLE_SEED, SAMPLE_FILES, DEMO_SUFFIX,
   demoSeed, datedSeedFile, SiteModeError, privateRoot, stateFile, demoDir, lockedMode, readState, writeState, current, paths, stores, overlaps,
   parseDbUrl, realDbUrl, demoDbUrl, dbIdentity, dbConfig, assertSeparate, demoAvailable, admissionsJsonFile, admissionsDbUrl, admissionsIdentity, assertAdmissionsSeparate, ADMISSIONS_FILE, deriveSecret, deriveFrom, envFor, demoEmailDomain,
-  settingsFor, realShared, ensureRealKeys, demoLimits, manifestOf, bangkokDay, nightlyDue,
+  settingsFor, realShared, ensureRealKeys, demoLimits, manifestOf, bangkokDay, nightlyDue, nextNightly,
 };

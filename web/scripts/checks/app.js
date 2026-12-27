@@ -96,6 +96,48 @@ async function appChecks({ check, root }) {
     assert.match(read(...java, 'ShellWebViewClient.java'), /if \(isAheadOfTime\(request\.getRequestHeaders\(\), response\.getResponseHeaders\(\)\)\) \{\s*return;/, 'a refused prefetch (Cloudflare answers 503) does not hide the page on screen');
   });
 
+  await check('app: a phone whose web view is too old for the pages is asked to update it, instead of a sign-in page that does nothing', () => {
+    const { readConfig, addressFile } = require(path.join(appDir, 'scripts', 'server-address.js'));
+    const config = readConfig();
+    const oldest = config.android.minWebViewVersion;
+    assert.equal(oldest, 113, 'the oldest one the pages were tried in');
+    assert.match(addressFile(config), new RegExp(`SCX_MIN_WEBVIEW = ${oldest};`));
+    const open = (android, chrome) => {
+      const parts = { away: { hidden: false }, old: { hidden: true }, update: { href: 'market://details?id=com.google.android.webview' } };
+      const tries = [];
+      const window = { SCX_MIN_WEBVIEW: oldest, SCX_SERVER_URL: 'https://docs.uni.example', addEventListener: (type) => tries.push(type) };
+      vm.runInNewContext(fs.readFileSync(path.join(appDir, 'www', 'offline.js'), 'utf8'), {
+        window, document: { getElementById: (id) => parts[id] || { addEventListener() {} } }, setInterval: () => tries.push('timer'), fetch() {},
+        navigator: { onLine: true, userAgent: `Mozilla/5.0 (Linux; Android ${android}; Phone; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/${chrome}.0.1.2 Mobile Safari/537.36 ScholaryxApp/1` },
+      });
+      return [parts.old.hidden, parts.away.hidden, parts.update.href.split('=')[1], tries.length];
+    };
+    assert.deepEqual(open('8.0.0', 69), [false, true, 'com.android.chrome', 0], 'Android 8 and 9 show pages with Chrome');
+    assert.deepEqual(open('14', oldest - 1), [false, true, 'com.google.android.webview', 0]);
+    assert.deepEqual(open('14', oldest).slice(0, 2), [true, false]);
+    const page = fs.readFileSync(path.join(appDir, 'www', config.server.errorPath), 'utf8');
+    assert.match(page, /<main class="box" id="old" hidden>[\s\S]*?id="update" href="market:\/\/details\?id=/);
+    assert.match(page, /\.box\[hidden\]/);
+  });
+
+  await check('app: on the pages inside the app the clock of the phone can be read, also where they do not lie behind it', () => {
+    const settle = (height, plugins = ['SystemBars']) => {
+      const asked = [];
+      const on = {};
+      vm.runInNewContext(fs.readFileSync(path.join(appDir, 'www', 'bars.js'), 'utf8'), {
+        window: { addEventListener: (type, fn) => { on[type] = fn; }, Capacitor: { PluginHeaders: plugins.map((name) => ({ name })), nativePromise: async (...all) => { asked.push(JSON.parse(JSON.stringify(all))); } } },
+        document: { createElement: () => ({ style: {}, getBoundingClientRect: () => ({ height: height() }) }), documentElement: { appendChild() {}, removeChild() {} } },
+      });
+      for (const type of ['load', 'resize', 'resize']) if (on[type]) on[type]();
+      return asked;
+    };
+    assert.deepEqual(settle(() => 0), [['SystemBars', 'setStyle', { style: 'DEFAULT' }]]);
+    let step = 0;
+    assert.deepEqual(settle(() => (step += 1) > 1 ? 24 : 0).map(([, , o]) => o.style), ['DEFAULT', 'DARK'], 'light letters once the dark page is behind them');
+    assert.deepEqual(settle(() => 24, ['ScxServer']), []);
+    for (const file of ['index.html', 'offline.html']) assert.match(fs.readFileSync(path.join(appDir, 'www', file), 'utf8'), /<script src="bars\.js"><\/script>/, file);
+  });
+
   await check('app: the back button of the phone closes an open dialog first, and only then goes back or puts the app away', () => {
     const java = fs.readFileSync(path.join(appDir, 'android', 'app', 'src', 'main', 'java', 'org', 'scholaryx', 'app', 'MainActivity.java'), 'utf8');
     const found = java.match(/CLOSE_TOP_DIALOG =([\s\S]*?);\r?\n/);

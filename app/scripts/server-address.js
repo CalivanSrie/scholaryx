@@ -18,7 +18,8 @@ function addressFile(config) {
   const url = String((config.server || {}).url || '');
   const address = /^https?:\/\/[^\s/?#]+/i.test(url) ? url : '';
   return '// Made by scripts/server-address.js from capacitor.config.json (server.url). Do not edit: run npm run sync.\n'
-    + `window.SCX_SERVER_URL = ${JSON.stringify(address)};\n`;
+    + `window.SCX_SERVER_URL = ${JSON.stringify(address)};\n`
+    + `window.SCX_MIN_WEBVIEW = ${Number((config.android || {}).minWebViewVersion) || 0};\n`;
 }
 
 function onePage(read) {

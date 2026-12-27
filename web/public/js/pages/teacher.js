@@ -30,7 +30,7 @@ start(async () => {
   hideUnless('announcements', $('#announcements'));
   const timetable = $('#tc-timetable');
   if (featureOn('timetable')) {
-    renderTimetable(timetable).then(() => {
+    renderTimetable(timetable, { calendar: Boolean(me && me.calendarFeeds && me.calendarFeeds.use) }).then(() => {
       $('#teaching').hidden = timetable.hidden;
     });
   }

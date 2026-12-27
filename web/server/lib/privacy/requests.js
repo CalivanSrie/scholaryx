@@ -11,6 +11,7 @@ const IDEM_KEY = /^[A-Za-z0-9_-]{16,64}$/;
 const BASE32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const TEXT_MAX = 3000;
 const OWN_MAX = 50;
+const ACCESS_DAYS = 30;
 const OPEN = new Set(['open', 'in_progress']);
 const RETRIES = 4;
 
@@ -26,6 +27,10 @@ module.exports = function requests(svc) {
 
   svc.requestId = (id) => (typeof id === 'string' && ID.test(id) ? id : null);
   svc.newRequestRef = newRef;
+  svc.daysToAnswer = (kind) => {
+    const days = svc.config().requestDays;
+    return kind === 'access' ? Math.min(ACCESS_DAYS, days) : days;
+  };
 
   const textOf = (v, path, required) => {
     if (v === undefined || v === null || v === '') {
@@ -65,7 +70,7 @@ module.exports = function requests(svc) {
     }
     if (await db.countPrivacyRequests({ userId: user.id, kind: given.kind, open: true })) throw svc.fail(409, 'request_open');
     const now = svc.nowIso();
-    const dueOn = addDays(svc.today(), svc.config().requestDays);
+    const dueOn = addDays(svc.today(), svc.daysToAnswer(given.kind));
     const sealed = text ? svc.seal(text) : '';
     for (let attempt = 0; attempt < RETRIES; attempt += 1) {
       try {

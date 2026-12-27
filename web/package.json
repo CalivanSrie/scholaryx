@@ -1,6 +1,6 @@
 {
   "name": "scholaryx-web",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "Scholaryx (SCX) — paperless university document platform. Web is the base; the mobile app displays these pages.",
   "main": "server/index.js",
@@ -29,7 +29,8 @@
     "site-mode": "node scripts/site-mode.js",
     "account-holds": "node scripts/account-holds.js",
     "grant:confirm": "node scripts/grant-confirm.js",
-    "keys:rotate": "node scripts/rotate-keys.js"
+    "keys:rotate": "node scripts/rotate-keys.js",
+    "traffic": "node scripts/traffic-log.js"
   },
   "author": "Natthaphak Phongsakhot (ArkadianHaus)",
   "license": "MIT",

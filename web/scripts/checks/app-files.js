@@ -26,9 +26,10 @@ const STUBS = {
   'errors.js': 'export const errorText = (err) => `error:${err.code}`;\n',
   'i18n.js': 'export const t = (key) => key;\n',
   'toast.js': 'export const toast = (text, options = {}) => { globalThis.__toasts.push([text, options.tone || "info"]); };\n',
+  '../components/confirm.js': 'export const confirmBox = async (text, options) => { globalThis.__questions.push([text, options]); return globalThis.__agrees; };\n',
 };
 
-async function openPage(root, { plugins, answer = () => ({}), respond, ink = () => null }) {
+async function openPage(root, { plugins, answer = () => ({}), respond, ink = () => null, agrees = true, fading = () => false, inset = () => 24 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-app-files-'));
   const native = [];
   const asked = [];
@@ -37,14 +38,22 @@ async function openPage(root, { plugins, answer = () => ({}), respond, ink = () 
   const listeners = {};
   const stage = {
     __toasts: [],
+    __questions: [],
+    __agrees: agrees,
     FileReader: Reader,
     location: { href: `${SITE}/home`, origin: SITE },
     document: {
       title: 'Timetable',
-      documentElement: { setAttribute: (n) => attrs.add(n) },
+      documentElement: { setAttribute: (n) => attrs.add(n), matches: (selector) => selector === ':active-view-transition' && fading(), append() {} },
+      createElement: () => ({
+        style: {},
+        remove() {},
+        getBoundingClientRect() { return { height: inset(/safe-area-inset-(\w+)/.exec(this.style.cssText)[1]) }; },
+      }),
       addEventListener: (type, fn) => { listeners[type] = fn; },
       elementFromPoint: (x, y) => ink(y),
     },
+    CSS: { supports: (condition) => condition === 'selector(:active-view-transition)' },
     innerWidth: 400,
     innerHeight: 800,
     getComputedStyle: (color) => ({ color }),
@@ -53,7 +62,7 @@ async function openPage(root, { plugins, answer = () => ({}), respond, ink = () 
       addEventListener: (type, fn, first) => { listeners[`window:${type}`] = { fn, first }; },
       dispatchEvent: (e) => events.push(e.type),
       Capacitor: {
-        PluginHeaders: plugins.map((name) => ({ name, methods: [] })),
+        PluginHeaders: plugins.map((p) => (typeof p === 'string' ? { name: p, methods: [] } : p)),
         nativePromise: async (plugin, method, options) => {
           native.push([plugin, method, options]);
           return answer(plugin, method, options);
@@ -81,9 +90,10 @@ async function openPage(root, { plugins, answer = () => ({}), respond, ink = () 
   };
   try {
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
-    for (const [name, text] of Object.entries(STUBS)) fs.writeFileSync(path.join(dir, name), text);
-    fs.copyFileSync(path.join(root, 'public', 'js', 'core', 'app-files.js'), path.join(dir, 'app-files.js'));
-    const mod = await import(pathToFileURL(path.join(dir, 'app-files.js')).href);
+    for (const folder of ['core', 'components']) fs.mkdirSync(path.join(dir, folder));
+    for (const [name, text] of Object.entries(STUBS)) fs.writeFileSync(path.join(dir, 'core', name), text);
+    fs.copyFileSync(path.join(root, 'public', 'js', 'core', 'app-files.js'), path.join(dir, 'core', 'app-files.js'));
+    const mod = await import(pathToFileURL(path.join(dir, 'core', 'app-files.js')).href);
     mod.setUpAppFiles();
     const click = async (href, download) => {
       let prevented = false;
@@ -101,7 +111,7 @@ async function openPage(root, { plugins, answer = () => ({}), respond, ink = () 
       assert.ok(!held.has('aria-busy'), 'the link stays busy');
       return prevented;
     };
-    return { mod, click, close, listeners, native, asked, events, attrs, toasts: stage.__toasts, window: stage.window };
+    return { mod, click, close, listeners, native, asked, events, attrs, toasts: stage.__toasts, questions: stage.__questions, window: stage.window };
   } catch (err) {
     close();
     throw err;
@@ -125,6 +135,41 @@ async function appFilesChecks({ check, root }) {
       assert.equal(await page.click(url, 'codes.txt'), false, 'a file the page let go is not kept');
     } finally {
       page.close();
+    }
+  });
+
+  await check('app files: a calendar file goes to the calendar app of the phone, and to the "Save as" window when there is none or the app is older', async () => {
+    const shell = { name: 'ScxShell', methods: [{ name: 'openCalendar' }] };
+    for (const [plugin, opened, methods] of [[shell, true, ['openCalendar']], [shell, false, ['openCalendar', 'saveFile']], ['ScxShell', true, ['saveFile']]]) {
+      const page = await openPage(root, { plugins: [plugin], answer: (_, method) => (method === 'openCalendar' ? { opened } : { saved: true }), respond: pdf });
+      try {
+        const data = Buffer.from('BEGIN:VCALENDAR').toString('base64');
+        assert.equal(await page.click(URL.createObjectURL(new Blob(['BEGIN:VCALENDAR'], { type: 'text/calendar; charset=utf-8' })), 'scholaryx.ics'), true);
+        assert.deepEqual(page.native.map(([, m]) => m), methods);
+        if (methods[0] === 'openCalendar') assert.deepEqual(page.native[0][2], { data });
+        else assert.deepEqual(page.native[0][2], { name: 'scholaryx.ics', type: 'text/calendar', data });
+      } finally {
+        page.close();
+      }
+    }
+  });
+
+  await check('app files: a phone without a calendar app is told so before anything is saved, and nothing is saved when the person says no', async () => {
+    const shell = { name: 'ScxShell', methods: [{ name: 'openCalendar' }] };
+    for (const [opened, agrees, methods] of [[false, true, ['openCalendar', 'saveFile']], [false, false, ['openCalendar']], [true, true, ['openCalendar']]]) {
+      const page = await openPage(root, { plugins: [shell], agrees, answer: (_, method) => (method === 'openCalendar' ? { opened } : { saved: true }), respond: pdf });
+      try {
+        await page.click(URL.createObjectURL(new Blob(['BEGIN:VCALENDAR'], { type: 'text/calendar' })), 'scholaryx.ics');
+        assert.deepEqual(page.questions, opened ? [] : [['calendar.file.none', { title: 'calendar.file.noneTitle', confirmLabel: 'calendar.file.save' }]]);
+        assert.deepEqual(page.native.map(([, m]) => m), methods);
+        assert.deepEqual(page.toasts, methods.includes('saveFile') ? [['common.fileSaved', 'info']] : []);
+      } finally {
+        page.close();
+      }
+    }
+    for (const lang of ['th', 'en']) {
+      const words = JSON.parse(fs.readFileSync(path.join(root, 'public', 'i18n', `${lang}.json`), 'utf8'));
+      for (const key of ['none', 'noneTitle', 'save']) assert.ok(words[`calendar.file.${key}`], `${lang} ${key}`);
     }
   });
 
@@ -235,6 +280,37 @@ async function appFilesChecks({ check, root }) {
     }
   });
 
+  await check('app: a page that is still fading in does not colour the clock; it gets its colour when the page is there', async () => {
+    let fading = true;
+    const ink = (y) => (fading || y > 400 ? 'rgb(14, 26, 58)' : 'rgb(243, 247, 255)');
+    const page = await openPage(root, { plugins: ['SystemBars', 'ScxShell'], respond: pdf, ink, fading: () => fading });
+    try {
+      page.listeners['window:load'].fn();
+      await new Promise((r) => { setTimeout(r, 200); });
+      assert.deepEqual(page.native, [], 'nothing is asked of the phone while the pages change places');
+      fading = false;
+      for (let i = 0; page.native.length < 2 && i < 100; i += 1) await new Promise((r) => { setTimeout(r, 20); });
+      assert.deepEqual(page.native.map(([, , o]) => o), [{ bar: 'NavigationBar', style: 'LIGHT' }, { bar: 'StatusBar', style: 'DARK' }]);
+    } finally {
+      page.close();
+    }
+  });
+
+  await check('app: where the phone keeps the page away from its bars, as with an older web view, the clock goes by the look of the phone and not by the page', async () => {
+    let room = 0;
+    const page = await openPage(root, { plugins: ['SystemBars', 'ScxShell'], respond: pdf, ink: () => 'rgb(243, 247, 255)', inset: () => room });
+    try {
+      assert.deepEqual(page.native.map(([, , o]) => o), [{ bar: 'NavigationBar', style: 'DEFAULT' }, { bar: 'StatusBar', style: 'DEFAULT' }]);
+      page.listeners['window:scroll'].fn();
+      assert.equal(page.native.length, 2);
+      room = 24;
+      page.listeners['window:resize'].fn();
+      assert.deepEqual(page.native.slice(2).map(([, , o]) => o), [{ bar: 'NavigationBar', style: 'DARK' }, { bar: 'StatusBar', style: 'DARK' }], 'now the page lies behind them');
+    } finally {
+      page.close();
+    }
+  });
+
   await check('app: fingerprint and face sign-in is offered in the app only when the app and the server are set up for each other', async () => {
     const view = (name) => fs.readFileSync(path.join(root, 'views', `${name}.html`), 'utf8');
     const css = (name) => fs.readFileSync(path.join(root, 'public', 'css', ...name), 'utf8');
@@ -324,7 +400,9 @@ async function appFilesChecks({ check, root }) {
   await check('app: Android keeps no copy of the app data in a cloud backup, and iOS says why it uses the camera and photos', async () => {
     const manifest = fs.readFileSync(path.join(appDir, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
     assert.match(manifest, /android:allowBackup="false"/);
-    assert.deepEqual([...manifest.matchAll(/uses-permission android:name="([^"]+)"/g)].map((m) => m[1]), ['android.permission.INTERNET', 'android.permission.CAMERA']);
+    const asked = [...manifest.matchAll(/uses-permission android:name="([^"]+)"([^>]*)>/g)].map((m) => [m[1], /tools:node="remove"/.test(m[2])]);
+    assert.deepEqual(asked.filter(([, taken]) => !taken).map(([name]) => name), ['android.permission.INTERNET', 'android.permission.CAMERA', 'android.permission.POST_NOTIFICATIONS']);
+    assert.deepEqual(asked.filter(([, taken]) => taken).map(([name]) => name), ['android.permission.FOREGROUND_SERVICE']);
     const plist = fs.readFileSync(path.join(appDir, 'ios', 'App', 'App', 'Info.plist'), 'utf8');
     for (const key of ['NSCameraUsageDescription', 'NSPhotoLibraryUsageDescription', 'NSPhotoLibraryAddUsageDescription']) {
       assert.match(plist, new RegExp(`<key>${key}</key>\\s*<string>[^<]*[ก-๙][^<]*[a-z][^<]*</string>`), `${key} is missing or not in both languages`);

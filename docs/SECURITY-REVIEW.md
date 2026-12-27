@@ -26,13 +26,18 @@ first thing to look at.
 | Passkeys | `lib/webauthn.js`, `lib/cbor.js`, `api/passkey.js` | Challenge used twice or by another person, origin and site name, malformed CBOR, a counter that goes back |
 | Two-step codes and backup codes | `lib/totp.js`, `lib/second-step.js`, `api/twofactor.js` | A code used twice, guessing over many sign-ins, skipping the second step |
 | Passwords, sessions, invitations, "forgot password" | `lib/password.js`, `lib/session.js`, `lib/session-db.js`, `lib/invites.js`, `api/auth.js` | Finding out which accounts exist, links used at the same moment, sessions that outlive a change |
-| University sign-in (OpenID Connect) | `lib/oidc.js`, `api/sso.js` | Tokens for another site or tenant, binding to somebody else's account |
+| University sign-in (OpenID Connect) | `lib/oidc.js`, `api/sso.js` | Tokens for another site or tenant, binding to somebody else's account, using the code that leads from the browser back to the app in another app or on another phone |
 | Encryption at rest and its keys | `lib/vault.js`, `lib/sealed-files.js`, `lib/key-rotation.js` | Swapping sealed values between people or fields, data left readable |
 | Teacher signatures and the change history | `lib/signing.js`, `lib/grades/digest.js`, `lib/settings.js` | Changing a signed request or grade, or cutting the history, without it showing |
 | Rights | `lib/access.js`, `lib/permissions.js`, `lib/admin-guard.js`, `lib/protected-holds/` | Reading or deciding outside one's unit, gaining rights, approving one's own request |
 | Uploaded files | `lib/uploads.js`, `lib/file-checks/` | Files that pass the checks and still carry something, files that exhaust the server |
 | Page cleaning and addresses | `lib/html-sanitize.js`, `lib/urls.js`, `lib/integrations/` | Script on a public page, reaching the inside network through webhooks or sign-in addresses |
 | Admissions (open to the public) | `lib/admissions/`, `api/apply.js`, `api/admissions-*.js` | Guessing sign-in codes, reading another applicant's documents |
+| Keys that work without a sign-in: notifications on a phone, calendar links, API keys | `api/device-notices.js`, `lib/calendar/`, `lib/integrations/` | Reading more than the owner may see, a key or link that lives on after sign-out, a new password or a closed account |
+| Demo data set (its passwords are public) | `lib/site-mode.js`, `lib/demo-guard.js`, `lib/demo-text.js` | Text or files that reach other visitors unchanged, changing settings or accounts, reaching the real data |
+
+The Android app has code of its own in `app/android/app/src/main/java/`. Worth trying there: a page of another site that
+opens inside the app, an address that only pretends to be a Scholaryx server, and what another app on the phone can read.
 
 ## What is known already
 

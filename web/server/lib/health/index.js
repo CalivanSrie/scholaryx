@@ -167,8 +167,10 @@ function appVersion() {
 function createHealth({
   db, settings, access, features = null, mail = null, jobs = () => null, config = null, siteMode = 'real', dirs = null, statfs = null, look = null, env = process.env,
   hasKey = null, sso = null, fetchImpl = (...a) => fetch(...a), connectImpl = connectSmtp, clock = Date.now, log = console, privateDir = null, admissionsDb = null,
+  host = () => null,
 } = {}) {
   const svc = {};
+  svc.host = () => (typeof host === 'function' ? host() : host) || {};
   svc.db = db;
   svc.admissionsDb = admissionsDb;
   svc.settings = settings;
@@ -336,7 +338,7 @@ function forCtx(ctx) {
   if (!byCtx.has(ctx)) {
     byCtx.set(ctx, createHealth({
       db: ctx.db, settings: ctx.settings, access: ctx.access, features: ctx.features, mail: ctx.mail, jobs: () => ctx.jobs, config: ctx.config,
-      siteMode: ctx.siteMode, dirs: () => dirsOf(ctx), sso: () => ssoOf(ctx.settings), admissionsDb: ctx.admissionsDb || null, ...(ctx.healthOptions || {}),
+      host: () => ctx.siteHost, siteMode: ctx.siteMode, dirs: () => dirsOf(ctx), sso: () => ssoOf(ctx.settings), admissionsDb: ctx.admissionsDb || null, ...(ctx.healthOptions || {}),
     }));
   }
   return byCtx.get(ctx);

@@ -5,6 +5,7 @@ const { createProof } = require('../lib/proof');
 const { createRateLimiter } = require('../lib/rate-limit');
 const { RateLimited } = require('../lib/rate-limits');
 const { clientIp } = require('../lib/security');
+const { downloadHeaders } = require('../lib/uploads');
 const { forCtx } = require('../lib/calendar');
 
 const opt = { feature: 'calendarFeeds' };
@@ -90,6 +91,17 @@ function register(route, ctx) {
     take('writes', user.id, 'too_many_changes');
     return x.revoke(user, str(params.id, 60), body);
   }, opt);
+
+  route('GET', '/api/calendar/file', async ({ req, res, user, query }) => {
+    const x = ready();
+    take('reads', user.id);
+    const origin = originOf(req);
+    const out = await x.file(user, { sources: str(query.get('sources') || '', 200), lang: str(query.get('lang') || '', 5) }, { origin, host: hostOf(origin) });
+    const data = Buffer.from(out.body, 'utf8');
+    res.writeHead(200, downloadHeaders({ mime: 'text/calendar; charset=utf-8', size: data.length, name: 'scholaryx.ics' }));
+    res.end(data);
+    return undefined;
+  }, { ...opt, download: true });
 
   route('GET', '/api/calendar/feed/:token', async ({ req, res, params }) => {
     const x = ready();

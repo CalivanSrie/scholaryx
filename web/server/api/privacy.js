@@ -65,6 +65,7 @@ function register(route, ctx) {
       history: await x.myHistory(user),
       requests: await x.myRequests(user),
       requestDays: x.config().requestDays,
+      accessDays: x.daysToAnswer('access'),
       legal: await x.legalPublished(),
     };
   }, opt);

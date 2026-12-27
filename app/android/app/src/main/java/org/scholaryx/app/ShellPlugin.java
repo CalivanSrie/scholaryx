@@ -18,12 +18,15 @@ import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import androidx.activity.result.ActivityResult;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 
@@ -73,6 +76,35 @@ public class ShellPlugin extends Plugin {
             return;
         }
         call.resolve(new JSObject().put("saved", true));
+    }
+
+    @PluginMethod
+    public void openCalendar(PluginCall call) {
+        String data = call.getString("data");
+        if (data == null) {
+            call.reject("data is required");
+            return;
+        }
+        getBridge().execute(() -> {
+            File file = new File(new File(getContext().getCacheDir(), "calendar"), "scholaryx.ics");
+            File folder = file.getParentFile();
+            try {
+                if (!folder.isDirectory() && !folder.mkdirs()) {
+                    throw new IOException("No room for the calendar file");
+                }
+                try (OutputStream out = new FileOutputStream(file)) {
+                    out.write(Base64.decode(data, Base64.DEFAULT));
+                }
+                Uri place = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
+                Intent view = CalendarApps.intentFor(getContext().getPackageManager(), place);
+                if (view != null) {
+                    getActivity().startActivity(view);
+                }
+                call.resolve(new JSObject().put("opened", view != null));
+            } catch (IOException | RuntimeException e) {
+                call.resolve(new JSObject().put("opened", false));
+            }
+        });
     }
 
     @PluginMethod

@@ -1,7 +1,6 @@
 import { boot, start } from '../core/boot.js';
 import { $, h, icon } from '../core/dom.js';
 import { t } from '../core/i18n.js';
-import { holdBanner } from '../components/hold-notice.js';
 import { setUpTracker } from './grade-office-tracker.js';
 import { setUpReports, setUpStudent } from './grade-office-reports.js';
 import { setUpChangesList, setUpAudit } from './grade-office-changes.js';
@@ -67,8 +66,6 @@ async function show() {
 
 start(async () => {
   const { me } = await boot({ page: 'grade-office', titleKey: 'gradestaff.officeTitle' });
-  const banner = holdBanner(me);
-  if (banner) $('.go-page').prepend(banner);
   const perms = new Set((me && me.permissions) || []);
   const can = (p) => perms.has(p);
   tabs = allowedTabs(can, Boolean(me && me.grades && me.grades.settings) && document.documentElement.dataset.siteMode !== 'demo');

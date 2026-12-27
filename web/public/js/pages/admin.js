@@ -105,10 +105,10 @@ async function partOfBackOffice(mine) {
 }
 
 function removeDemoLocked() {
-  for (const view of ['security', 'landing', 'translations', 'templates', 'dirsync', 'reclists']) {
+  for (const view of ['security', 'systems', 'landing', 'translations', 'templates', 'dirsync', 'reclists']) {
     document.querySelectorAll(`#admin-tabs [data-view="${view}"], .admin > [data-group="${view}"]`).forEach((el) => el.remove());
   }
-  for (const id of ['#systems', '#languages', '#site-mode', '#translate-note', '#users-export']) $(id)?.remove();
+  for (const id of ['#translate-note', '#users-export']) $(id)?.remove();
 }
 
 function showSystems(on) {

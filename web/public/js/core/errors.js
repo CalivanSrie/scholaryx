@@ -29,6 +29,8 @@ function fileProblem(err) {
 
 const GUARD = { cannot_grant_unheld: 'adminguard.error.cannotGrant', cannot_manage_unheld: 'acctguard.error.cannotManage', settings_need_all_rights: 'setguard.error.needAllRights', cannot_change_role_unheld: 'setguard.error.cannotChangeRole', own_request: 'adminguard.error.ownRecord', term_closed: 'guardplus.error.termClosed', sections_have_records: 'guardplus.error.sectionsHaveRecords' };
 
+const rightsPaused = () => Boolean(globalThis.document?.documentElement?.dataset?.paused);
+
 /** How long to wait, in plain words ("30 วินาที", "5 นาที"). */
 function waitText(seconds) {
   if (!seconds) return '';
@@ -66,7 +68,7 @@ export function errorText(err) {
     const wait = waitText(err.retryAfter);
     return wait ? t('common.tooManyWait', { wait }) : t('common.tooMany');
   }
-  if (err && err.status === 404) return t('common.notFound');
+  if (err && err.status === 404) return t(rightsPaused() ? 'hold.closed' : 'common.notFound');
   if (err && (err.code === 'unauthorized' || err.code === 'idle_timeout')) return t('common.signedOut');
   return t('common.error');
 }

@@ -5,6 +5,7 @@
 import { api, lastContact } from './api.js';
 import { h, icon } from './dom.js';
 import { t } from './i18n.js';
+import { stopPhoneNotices } from './app-shell.js';
 
 const WARN_BEFORE = 2 * 60 * 1000;
 const KEEP_ALIVE_EVERY = 4 * 60 * 1000;
@@ -72,6 +73,7 @@ function warn(onStay) {
     onStay();
   });
   leave.addEventListener('click', async () => {
+    await stopPhoneNotices();
     await api('/auth/logout', { method: 'POST', body: {}, redirectOn401: false }).catch(() => {});
     location.replace('/login');
   });

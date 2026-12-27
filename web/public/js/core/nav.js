@@ -3,7 +3,7 @@ import { t } from './i18n.js';
 import { wordmark, institutionName } from './brand.js';
 import { api } from './api.js';
 import { createBell } from '../components/notifications.js';
-import { inApp, opensInApp } from './app-shell.js';
+import { inApp, opensInApp, stopPhoneNotices } from './app-shell.js';
 import { featureOn } from './features.js';
 import { menuFor as menuOf } from './menus.js';
 import { creditYears } from './credit.js';
@@ -36,6 +36,7 @@ const countBadge = (item) => (item.count
 
 async function signOut(button) {
   button.setAttribute('aria-busy', 'true');
+  await stopPhoneNotices();
   await api('/auth/logout', { method: 'POST', body: {}, redirectOn401: false }).catch(() => {});
   location.replace('/login');
 }

@@ -2,15 +2,18 @@
   display: flex;
   align-items: flex-start;
   gap: .75rem;
-  box-sizing: border-box;
-  width: min(100% - 2rem, 75rem);
   min-width: 0;
-  margin: 1rem auto 0;
+  margin-top: 1rem;
   padding: .75rem 1rem;
   border: 1px solid var(--c-warn);
   border-radius: var(--r-md, .75rem);
   background: var(--c-warn-bg);
   color: var(--c-warn-text);
+}
+
+.home > .hold-banner {
+  grid-column: 1 / -1;
+  margin-top: 0;
 }
 
 .hold-banner > svg {
@@ -21,14 +24,16 @@
 }
 
 .hold-banner__text {
-  margin: 0;
+  flex: 1 1 0;
   min-width: 0;
   font-size: .9375rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
-.inbox > .hold-banner {
-  width: 100%;
-  margin: 0 0 1rem;
+.hold-banner__title { font-weight: 600; }
+.hold-banner .help-fold__more { color: inherit; text-decoration: underline; }
+
+@media print {
+  .hold-banner { display: none; }
 }

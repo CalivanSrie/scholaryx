@@ -20,6 +20,8 @@ const { forgetResetLinks } = require('./reset');
 const SECRET_NAME = 'SCX_SSO_CLIENT_SECRET';
 const COOKIE = 'scx_sso';
 const PENDING_MS = 10 * 60 * 1000;
+const APP_CODE_MS = 2 * 60 * 1000;
+const isAppKey = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 
 function ssoOf(settings) {
   return (settings.get().auth || {}).sso || {};
@@ -168,6 +170,7 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
   const audit = (user, req, entry) => settings.audit({ ...entry, by: user.id, byName: user.name, ip: ipOf(req) });
   const proof = createProof({ db, auth, mail, audit, access });
   const pending = createPendingStarts({ ttlMs: PENDING_MS, db, kind: 'sso' });
+  const appCodes = createPendingStarts({ ttlMs: APP_CODE_MS, db, kind: 'sso-app' });
 
   const setStateCookie = (res, value, maxAge) =>
     appendCookie(res, authCookie(COOKIE, value, { maxAge, secure: secureNow(), path: '/api/auth/sso' }));
@@ -183,13 +186,24 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     }
   }
 
-  async function startAt(doc, req, res, linkFor = null) {
+  async function open(req, res, user) {
+    const tf = (config.app.security || {}).twoFactor || {};
+    if (user.twoFactor && user.twoFactor.enabled && tf.trustSso !== true) {
+      await secondStep.begin(res, user);
+      return { twoFactor: true };
+    }
+    await auth.startSession(res, user, req);
+    note(req, user, { ok: true });
+    return { home: access.homePath(user) };
+  }
+
+  async function startAt(doc, req, res, { linkFor = null, app = '' } = {}) {
     const sso = ssoOf(settings);
     const state = oidc.randomToken();
     const nonce = oidc.randomToken();
     const verifier = oidc.randomToken(48);
     const redirectUri = redirectUriFor(req, settings, config);
-    const wait = await pending.add(state, { nonce, verifier, redirectUri, linkFor }, addressSlot(ipOf(req), network));
+    const wait = await pending.add(state, { nonce, verifier, redirectUri, linkFor, app }, addressSlot(ipOf(req), network));
     if (wait) throw new RateLimited('too_many_attempts', wait);
     setStateCookie(res, state, PENDING_MS / 1000);
 
@@ -208,10 +222,25 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     return url.toString();
   }
 
-  route('GET', '/api/auth/sso', async ({ req, res }) => {
+  route('GET', '/api/auth/sso', async ({ req, res, query = new URLSearchParams() }) => {
     if (!isSsoReady(settings)) return redirect(res, '/login?sso=off');
+    const app = query.get('app') || '';
+    if (query.has('app') && !(config.app.androidApp && isAppKey(app))) return redirect(res, '/login?sso=failed');
     const doc = await providerNow();
-    return redirect(res, doc ? await startAt(doc, req, res) : '/login?sso=failed');
+    return redirect(res, doc ? await startAt(doc, req, res, { app }) : `/login?sso=failed${app ? '&app=1' : ''}`);
+  }, { feature: 'sso', public: true });
+
+  route('POST', '/api/auth/sso/app', async ({ req, res, body }) => {
+    if (!isSsoReady(settings)) throw new HttpError(404, 'not_available');
+    const { code, proof: shown } = body || {};
+    const left = isAppKey(code) && isAppKey(shown) ? await appCodes.take(code) : null;
+    if (!left || left.challenge !== oidc.pkceChallenge(shown)) throw new HttpError(400, 'app_sign_in_expired');
+    const user = await db.findUserById(left.userId);
+    if (!user || user.active === false) {
+      if (user) note(req, user, { ok: false, reason: 'account_disabled' });
+      throw new HttpError(403, 'account_disabled');
+    }
+    return open(req, res, user);
   }, { feature: 'sso', public: true });
 
   route('POST', '/api/auth/sso/link', async ({ req, res, user, body }) => {
@@ -220,18 +249,20 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     await proof.prove(req, user, body);
     const doc = await providerNow();
     if (!doc) throw new HttpError(503, 'university_sign_in_down');
-    return { url: await startAt(doc, req, res, user.id) };
+    return { url: await startAt(doc, req, res, { linkFor: user.id }) };
   }, { feature: 'sso' });
 
   route('GET', '/api/auth/sso/callback', async ({ req, res, query, user: signedIn }) => {
+    let fromApp = false;
     const fail = (code) => {
       setStateCookie(res, '', 0);
-      return redirect(res, `/login?sso=${code}`);
+      return redirect(res, `/login?sso=${code}${fromApp ? '&app=1' : ''}`);
     };
     if (!isSsoReady(settings)) return fail('off');
 
     const state = query.get('state') || '';
     const entry = state ? await pending.take(state) : null;
+    fromApp = Boolean(entry && entry.app);
     if (query.get('error')) return fail(query.get('error') === 'access_denied' ? 'cancelled' : 'failed');
     const cookieState = readAuthCookie(req, COOKIE, secureNow());
     if (!entry || !cookieState || cookieState !== state) return fail('expired');
@@ -338,15 +369,13 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     }
 
     setStateCookie(res, '', 0);
-    // Two-step sign-in on: ask for the code too, unless the university's own sign-in is trusted for it.
-    const tf = (config.app.security || {}).twoFactor || {};
-    if (user.twoFactor && user.twoFactor.enabled && tf.trustSso !== true) {
-      await secondStep.begin(res, user);
-      return redirect(res, '/login?step=2fa');
+    if (entry.app) {
+      const appCode = oidc.randomToken();
+      if (await appCodes.add(appCode, { userId: user.id, challenge: entry.app }, addressSlot(ipOf(req), network))) return fail('failed');
+      return redirect(res, `/login?app=1#${appCode}`);
     }
-    await auth.startSession(res, user, req);
-    note(req, user, { ok: true });
-    return redirect(res, access.homePath(user)); // each role's own start page
+    const opened = await open(req, res, user);
+    return redirect(res, opened.twoFactor ? '/login?step=2fa' : opened.home);
   }, { feature: 'sso', public: true });
 }
 

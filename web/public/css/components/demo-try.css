@@ -1,3 +1,18 @@
+.demo-try__note {
+  display: grid;
+  gap: .375rem;
+  min-width: 0;
+  padding: .625rem .75rem;
+  border-radius: var(--r-md);
+  background: var(--c-warn-bg);
+  color: var(--c-warn-text);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.demo-try__links { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.demo-try__links a { font-weight: 600; text-decoration: underline; }
+
 .demo-try__buttons {
   display: flex;
   flex-wrap: wrap;

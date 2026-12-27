@@ -288,10 +288,11 @@ async function decisionsUiChecks({ check, root }) {
   await check('ui decisions 63: forms with long text are guarded and stay unsaved until the server accepts them', async () => {
     const box = sandbox(root, { 'public/js/core/guards.js': 'core/guards.js' }, {
       'core/api.js': 'export function api() { return Promise.resolve({}); } export const lastContact = 0;',
+      'core/app-shell.js': 'export const stopPhoneNotices = async () => {};',
       'core/dom.js': DOM_STUB,
       'core/i18n.js': I18N_STUB,
     });
-    const on = (target) => { target.l = {}; target.addEventListener = (type, fn) => { target.l[type] = fn; }; return target; };
+    const on =(target) => { target.l = {}; target.addEventListener = (type, fn) => { target.l[type] = fn; }; return target; };
     const root2 = on({});
     global.document = on({});
     global.window = on({});

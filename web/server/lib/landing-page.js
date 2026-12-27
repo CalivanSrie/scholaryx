@@ -108,7 +108,7 @@ const icon = (name, cls = 'icon') => `<svg class="${cls}" aria-hidden="true"><us
 const linkAttrs = (url) => (/^https?:\/\//i.test(url) ? `href="${attr(url)}" target="_blank" rel="noopener noreferrer"` : `href="${attr(url)}"`);
 
 /** What every public page needs: the language, words, institution names and address helpers. */
-function context({ view, branding, lang, dict, origin, defaultLang, langs = LANGS, year, pagePath, query = null, legal = [], linkLive = () => true }) {
+function context({ view, branding, lang, dict, origin, defaultLang, langs = LANGS, year, pagePath, query = null, legal = [], linkLive = () => true, demo = false }) {
   const t = (key, vars) => String(dict[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => (vars && vars[k] != null ? vars[k] : ''));
   const pick = (pair) => {
     if (typeof pair === 'string') return pair;
@@ -119,7 +119,13 @@ function context({ view, branding, lang, dict, origin, defaultLang, langs = LANG
   const appName = branding.appName || 'Scholaryx';
   const hrefFor = (code, p = pagePath) => (code === defaultLang ? p : `${p}?lang=${code}`);
   const abs = (p) => (origin ? `${origin}${p}` : p);
-  return { view, branding, lang, defaultLang, langs, t, pick, inst, instName, appName, hrefFor, abs, origin, year, pagePath, query, legal: Array.isArray(legal) ? legal : [], logo: branding.logo || '/assets/logo.svg', linkLive };
+  return { view, branding, lang, defaultLang, langs, t, pick, inst, instName, appName, hrefFor, abs, origin, year, pagePath, query, legal: Array.isArray(legal) ? legal : [], logo: branding.logo || '/assets/logo.svg', linkLive, demo: demo === true };
+}
+
+function demoShare(c) {
+  if (!c.demo) return null;
+  const words = { title: c.t('sitemode.share.title', { name: c.appName }), text: c.t('sitemode.share.text', { name: c.appName }) };
+  return c.appName === 'Scholaryx' ? { ...words, image: '/assets/share-demo.jpg', size: [1200, 630] } : words;
 }
 
 const langAttr = (c, code) => (code && code !== c.lang ? ` lang="${attr(code)}"` : '');
@@ -183,7 +189,7 @@ function menuExtra(c, { lang = true, cta = '', links = '' } = {}) {
 }
 
 /** The page frame: head with search-engine tags, then the body, then the footer (the short shared one unless a page brings its own). */
-function shell(c, { title: rawTitle, description, bodyClass = 'landing-page', main, jsonLd, image = '', robots = 'index, follow', footerLang = true, footer = '', footerLinks = [], styles = [], script = '' }) {
+function shell(c, { title: rawTitle, description, bodyClass = 'landing-page', main, jsonLd, image = '', robots = 'index, follow', footerLang = true, footer = '', footerLinks = [], styles = [], script = '', share = null }) {
   // "Page · Institution", without saying the same name twice (the home page heading is often the institution).
   const title = [...new Set(rawTitle.split(' · ').map((part) => part.trim()).filter(Boolean))].join(' · ');
   const { lang, instName, appName, hrefFor, abs, origin, pagePath } = c;
@@ -194,6 +200,7 @@ function shell(c, { title: rawTitle, description, bodyClass = 'landing-page', ma
   const hasSocial = Boolean(socialList && !footer);
   // The front page must fit one screen, so its root text size may shrink on small windows (landing.css).
   const rootClass = bodyClass === 'landing-page' ? 'lp-root lp-front' : 'lp-root';
+  const card = { title, text: description, image, size: null, ...share };
   const own = script || (main.includes('<video data-ambient') ? '/js/core/lazy.js?page=site-public' : '');
 
   return `<!doctype html>
@@ -209,13 +216,14 @@ function shell(c, { title: rawTitle, description, bodyClass = 'landing-page', ma
   ${origin && c.langs.length > 1 ? c.langs.map((code) => `<link rel="alternate" hreflang="${code}" href="${attr(abs(hrefFor(code)))}">`).join('\n  ') : ''}
   ${origin && c.langs.length > 1 ? `<link rel="alternate" hreflang="x-default" href="${attr(abs(pagePath))}">` : ''}
   <meta property="og:type" content="website">
-  <meta property="og:title" content="${attr(title)}">
-  <meta property="og:description" content="${attr(description.slice(0, 300))}">
+  <meta property="og:title" content="${attr(card.title)}">
+  <meta property="og:description" content="${attr(card.text.slice(0, 300))}">
   <meta property="og:site_name" content="${attr(instName || appName)}">
   <meta property="og:locale" content="${OG_LOCALE[lang]}">
   ${origin ? `<meta property="og:url" content="${attr(abs(hrefFor(lang)))}">` : ''}
-  ${origin && image ? `<meta property="og:image" content="${attr(abs(image))}">` : ''}
-  <meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">
+  ${origin && card.image ? `<meta property="og:image" content="${attr(abs(card.image))}">` : ''}
+  ${origin && card.image && card.size ? `<meta property="og:image:width" content="${card.size[0]}">\n  <meta property="og:image:height" content="${card.size[1]}">` : ''}
+  <meta name="twitter:card" content="${card.image ? 'summary_large_image' : 'summary'}">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/base/fonts.css">
@@ -320,6 +328,7 @@ function renderLanding({ banners, linkLive = () => true, ...options }) {
   </main>`,
     jsonLd: organization(c),
     image: banner ? banner.url : '',
+    share: demoShare(c),
     footerLinks: banner && !photo ? [['/login', 'login.submit']] : [],
   });
 }

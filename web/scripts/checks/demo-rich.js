@@ -249,7 +249,7 @@ async function demoRichChecks({ check, root }) {
       const own = Object.fromEntries(Object.entries(db).filter(([key]) => !/legal|privacy/i.test(key)));
       const fixtures = path.join(root, 'scripts', 'fixtures', 'site');
       const texts = [JSON.stringify(own), JSON.stringify(settings.sitePages || {}), ...filesUnder(siteDir).filter((f) => f.endsWith('.json')).map((f) => fs.readFileSync(f, 'utf8')),
-        ...(hasShowSite(root) ? filesUnder(fixtures) : []).filter((f) => f.endsWith('.json')).map((f) => fs.readFileSync(f, 'utf8'))];
+        ...(hasShowSite(root) ? filesUnder(fixtures) : []).filter((f) => f.endsWith('.json') && path.relative(fixtures, f) !== 'legal.json').map((f) => fs.readFileSync(f, 'utf8'))];
       for (const text of texts) {
         assert.doesNotMatch(text.replace(/ArkadianHaus/g, ''), /arkadian|อาร์คคาเดียน/i);
         assert.doesNotMatch(text, /(facebook|fb)\.com|google\.com\/maps/i);

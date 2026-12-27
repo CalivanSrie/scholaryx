@@ -11,7 +11,6 @@ import { withProof } from '../components/proof-dialog.js';
 import { caseTimeline, caseStatus } from '../components/case-timeline.js';
 import { recordCaseDetail } from '../components/record/case-detail.js';
 import { caseRows, caseTitle, caseWarnings } from '../components/case-facts.js';
-import { holdBanner } from '../components/hold-notice.js';
 
 const PAGE = 20;
 const taken = (err) => err.status === 404 || ['case_closed', 'not_your_step'].includes(err.code);
@@ -56,9 +55,7 @@ const state = {
 };
 
 start(async () => {
-  const { me } = await boot({ page: 'inbox', titleKey: 'inbox.pageTitle' });
-  const banner = holdBanner(me);
-  if (banner) document.querySelector('.inbox').prepend(banner);
+  await boot({ page: 'inbox', titleKey: 'inbox.pageTitle' });
   document.querySelectorAll('#inbox-tabs [role="tab"]').forEach((tab) => tab.addEventListener('click', () => switchView(tab.dataset.view)));
   $('#inbox-all').addEventListener('change', (e) => {
     state.items.forEach((x) => (e.target.checked ? state.selected.add(x.id) : state.selected.delete(x.id)));

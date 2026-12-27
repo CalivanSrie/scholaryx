@@ -80,6 +80,7 @@ function field(c, kind, f, o) {
 const waitText = (c, seconds) => (seconds < 90 ? c.t('common.seconds', { n: seconds }) : c.t('common.minutes', { n: Math.ceil(seconds / 60) }));
 
 const sentText = (c, kind, f) => (f.demo ? c.t('contact.sentDemo') : c.t(`${kind}.sentText`));
+const privacyText = (c, kind, f) => (f.demo ? c.t('contact.privacyDemo') : c.t(`${kind}.privacy`));
 
 /** The box above a form: "sent, thank you", or what to fix. */
 function notice(c, kind, f, labels) {
@@ -125,7 +126,7 @@ function formClose(c, kind, buttonKey, f = {}) {
   const bot = f.turnstile ? `<div class="ct-bot" hidden data-sitekey="${attr(f.turnstile)}" data-lang="${attr(c.lang)}"></div>
       <noscript><div class="ct-alert ct-alert--error" role="note">${icon('alert', 'icon ct-alert__icon')}<p>${esc(c.t('contact.botNeedsScript'))}</p></div></noscript>
       ` : '';
-  return `${bot}<p class="ct-privacy">${icon('shield', 'icon ct-privacy__icon')}<span>${esc(c.t(`${kind}.privacy`))}</span></p>
+  return `${bot}<p class="ct-privacy">${icon('shield', 'icon ct-privacy__icon')}<span>${esc(privacyText(c, kind, f))}</span></p>
       <p class="ct-required-note"><span class="ct-req" aria-hidden="true">*</span> ${esc(c.t('contact.requiredNote'))}</p>
       <div class="ct-actions">
         <button class="btn btn--primary btn--lg ct-send" type="submit">${icon('send')}<span>${esc(c.t(buttonKey))}</span></button>
@@ -317,7 +318,7 @@ function renderQa({ site, contact, form, published = [], page = 1, pages = 1, ..
     <div class="st-wrap st-body ct-body">
       <section class="ct-card ct-card--form" aria-labelledby="ct-qa-form-title">
         <h2 class="ct-card__title" id="ct-qa-form-title">${esc(t('qa.formTitle'))}</h2>
-        <p class="ct-card__intro">${esc(t('qa.intro'))}</p>
+        ${form.demo ? '' : `<p class="ct-card__intro">${esc(t('qa.intro'))}</p>`}
         ${formHtml}
       </section>
       <section class="ct-section" aria-labelledby="ct-qa-list-title">
@@ -370,7 +371,7 @@ function renderFeedback({ site, form, ...options }) {
         ${field(c, 'feedback', form, { name: 'name', label: labels.name, autocomplete: 'name', max: LIMITS.name, wide: true })}
         ${field(c, 'feedback', form, { name: 'email', label: labels.email, type: 'email', autocomplete: 'email', max: LIMITS.email })}
         ${field(c, 'feedback', form, { name: 'phone', label: labels.phone, type: 'tel', autocomplete: 'tel', inputmode: 'tel', max: LIMITS.phone })}
-        <p class="ct-field--wide ct-note">${esc(t('feedback.replyNote'))}</p>
+        ${form.demo ? '' : `<p class="ct-field--wide ct-note">${esc(t('feedback.replyNote'))}</p>`}
         ${field(c, 'feedback', form, { name: 'subject', label: labels.subject, required: true, max: LIMITS.subject, wide: true })}
         ${field(c, 'feedback', form, { name: 'body', label: labels.body, required: true, area: true, rows: 7, max: LIMITS.body, wide: true })}
       </div>

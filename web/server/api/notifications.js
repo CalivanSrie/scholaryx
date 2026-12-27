@@ -122,6 +122,8 @@ function register(route, ctx) {
     }
   }
 
+  ctx.noticesFor = forUser;
+
   const read = (list) => ({ ...list, unread: 0, items: list.items.map((n) => ({ ...n, unread: false })) });
   route('GET', '/api/notifications', async ({ user }) => {
     const list = await forUser(user);

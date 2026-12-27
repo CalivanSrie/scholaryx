@@ -41,7 +41,7 @@ service: it starts empty, and it is not for someone who has never run a server. 
 
 What you get in return:
 
-- **Start small.** Switch on document requests alone. A system that is off shows no menu, page or button.
+- **Start small.** Keep document requests and switch the rest off. A system that is off shows no menu, page or button.
 - **Keep the database you have.** Connect your university's own through an [adapter](web/server/db/CONTRACT.md) you
   write, or use PostgreSQL.
 - **Change anything.** Plain Node.js, HTML, CSS and JavaScript with no build step, under the MIT license.
@@ -54,7 +54,10 @@ What you get in return:
 
 Every page works on a phone, a tablet and a computer, in English and Thai. The university, its people and all data in
 these pictures are made up, and the photos were made with AI. You can press every button yourself in the
-[live demo](https://edu.arkadianhaus.com).
+[live demo](https://edu.arkadianhaus.com), or watch one request go from the student to the finished document, in 76
+seconds and without sound:
+[English](https://github.com/CalivanSrie/scholaryx/releases/download/v1.3.0/scholaryx-tour-en.mp4) ·
+[Thai](https://github.com/CalivanSrie/scholaryx/releases/download/v1.3.0/scholaryx-tour-th.mp4).
 
 ### 🖥️ On a computer
 
@@ -102,12 +105,17 @@ Admins switch each optional system on or off in **Admin → Systems**. By their 
 - **Website:** the public front page, the university website and faculty websites
 
 Every system and feature: [docs/FEATURES.md](docs/FEATURES.md). It works in any web browser, in English and Thai, and
-as a mobile app for Android and iOS.
+as a mobile app for Android. The iOS project is included but has not been built or run yet.
 
 **The Android app** (`.apk`) is with each release under **[Releases](https://github.com/CalivanSrie/scholaryx/releases)**.
 It opens with a page where people type the https address of their university's system, or try the demo. To give your
 university an app with its own name and icon, or an iPhone a button on its home screen, see
 [docs/APP-STORES.md](docs/APP-STORES.md).
+
+- **Notifications on the phone** (Android app): each person turns them on under **My account**. The app then checks
+  your server about every 15 minutes, without Firebase. There are none on iPhone.
+- **Add to my calendar** puts classes, exams and other dates into the calendar of the phone or computer as a file, with
+  no calendar permission.
 
 ## 🚀 Quick start
 
@@ -128,8 +136,8 @@ install.
 
 3. Open **http://localhost:3000/login** and sign in with that account. The first time, set up two-step sign-in with an
    authenticator app such as Google Authenticator; staff and admins cannot skip it.
-4. Open **My account → Administration** and switch on the systems you need, then continue with
-   [docs/SETUP.md](docs/SETUP.md).
+4. Open **My account → Administration** and choose your systems: most are on at first, so switch off what you do not
+   need. Then continue with [docs/SETUP.md](docs/SETUP.md).
 
 > [!TIP]
 > Create the admin before you start the server. While the server runs on the built-in json database,
@@ -140,7 +148,9 @@ install.
 
 ### 🧪 Look around with made-up data
 
-The [live demo](https://edu.arkadianhaus.com) needs no installation: shared sample data, reset every night.
+The [live demo](https://edu.arkadianhaus.com) needs no installation: shared sample data, reset every night. Do not
+enter real personal data there. What you type or attach is saved as a sample and deleted every night. A record of visits
+stays for 90 days, as its [privacy notice](https://edu.arkadianhaus.com/privacy-notice) says.
 
 To look around on your own computer, start the server with the small made-up university that the automated checks and
 the demo mode use. If your own server is running, stop it first (Ctrl+C). Then, in the `web` folder, on Linux, macOS
@@ -209,6 +219,9 @@ The full list is in [SECURITY.md](SECURITY.md#what-the-code-already-does).
 - **Have it tested** by someone outside your team before real student data goes in. The project itself has not had an
   outside penetration test.
 
+The privacy notice, terms of use and cookie notice come as drafts made from templates. They are not legal advice: have
+your institution check them before you publish them ([docs/SETUP.md](docs/SETUP.md)).
+
 Found a security problem? Please report it privately:
 [SECURITY.md](SECURITY.md#reporting-a-security-problem).
 
@@ -221,10 +234,12 @@ Found a security problem? Please report it privately:
 > **The public project does not accept pull requests at the moment.** This keeps the original code free of
 > unreviewed code, hidden bugs and anything harmful.
 >
-> **Ideas and bug reports by email only: edu@arkadianhaus.com.** Every email is read. Ideas that fit the
-> core are rewritten by the maintainer in the project's own style.
+> **Bug reports:** [on GitHub](https://github.com/CalivanSrie/scholaryx/issues/new/choose), without personal data, or by
+> email to edu@arkadianhaus.com. **Ideas by email only.** Those that fit the core are rewritten by the maintainer in the
+> project's own style. Security problems: [privately](SECURITY.md#reporting-a-security-problem), please.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+One person looks after this project in their own time. What you can and cannot count on is in
+[CONTRIBUTING.md](CONTRIBUTING.md#how-this-project-is-looked-after). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## 🧰 Technology
 

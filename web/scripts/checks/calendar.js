@@ -108,6 +108,33 @@ async function calendarChecks({ check, root }) {
       }
     });
 
+    await check('calendar: the file for the calendar of a phone holds the own events of the chosen kinds once, keeps private words out, and says so when there is nothing', async () => {
+      const get = async (who, query = {}) => call('GET', '/api/calendar/file', { user: await user(who), query });
+      const all = await get('student', { lang: 'en' });
+      assert.equal(all.status, 200, all.code);
+      assert.match(all.headers['content-type'], /^text\/calendar/);
+      assert.match(all.headers['content-disposition'], /^attachment; filename="scholaryx\.ics"/);
+      assert.match(all.headers['cache-control'], /no-store/);
+      const kinds = (text) => [...new Set([...text.matchAll(/^UID:([a-z]+)-/gm)].map((m) => m[1]))].length;
+      assert.ok(kinds(all.text) >= 5, all.text.slice(0, 400));
+      const some = await get('student', { sources: 'classes,exams', lang: 'th' });
+      assert.ok(kinds(some.text) <= 2 && /BEGIN:VEVENT/.test(some.text) && some.text.length < all.text.length);
+      for (const secret of [PURPOSE, TOPIC, 'INSTRUCTIONS-MARKER', 'DESCRIPTION-MARKER']) assert.ok(!all.text.includes(secret), secret);
+      assert.ok(!/STATUS:CANCELLED/.test(all.text));
+      assert.equal((await get('student', { sources: 'classes,secrets' })).status, 400);
+      assert.equal((await get('student', { lang: 'xx' })).status, 400);
+      const before = w.off.has('assignments');
+      w.off.add('assignments');
+      try {
+        const none = await get('student', { sources: 'assignments' });
+        assert.deepEqual([none.status, none.code], [409, 'calendar_empty'], 'a kind that is switched off gives nothing');
+      } finally {
+        if (!before) w.off.delete('assignments');
+      }
+      const s = await user('student');
+      assert.equal(await db.countCalendarFeeds({ userId: s.id, status: 'active' }), 0, 'no link is made');
+    });
+
     await check('calendar: a person makes a link with chosen sources and language; the address is shown once and only a hint stays; at most maxFeeds links', async () => {
       const s = await user('student');
       const r = await call('POST', '/api/calendar/feeds', { user: s, body: { name: '  My\u0007 classes  ', sources: ALL, lang: 'th' } });

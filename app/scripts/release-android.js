@@ -120,7 +120,7 @@ function main() {
   fs.copyFileSync(path.join(android, 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab'), store);
   console.log(`${me.name} ${me.version} for ${config.server.url}\n${out}\n${store}\n`);
   if (key.made) console.log(`A new signing key was made: copy ${KEY} and ${PROPERTIES} from ${folder} to a safe place now.\n`);
-  console.log(`For fingerprint sign-in, set this in the .env of the server and restart it:\nSCX_ANDROID_APP=${me.id} ${key.fingerprint}`);
+  console.log(`For fingerprint and Google sign-in in the app, set this in the .env of the server and restart it:\nSCX_ANDROID_APP=${me.id} ${key.fingerprint}`);
 }
 
 if (require.main === module) {

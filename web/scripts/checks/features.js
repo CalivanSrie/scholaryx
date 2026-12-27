@@ -255,7 +255,7 @@ async function renderNavStub(root, { off, me, summary }) {
     'core/i18n.js': 'export const t = (k) => k;\n',
     'core/brand.js': 'export const wordmark = () => "W";\nexport const institutionName = () => "U";\n',
     'core/api.js': 'export const api = (url) => { globalThis.__scxNav.calls.push(url); return Promise.resolve(globalThis.__scxNav.summary); };\n',
-    'core/app-shell.js': 'export const inApp = false;\nexport const opensInApp = () => true;\n',
+    'core/app-shell.js': 'export const inApp = false;\nexport const opensInApp = () => true;\nexport const stopPhoneNotices = async () => {};\n',
     'core/features.js': 'export const featureOn = (k) => !globalThis.__scxNav.off.includes(k);\n',
     'core/menus.js': 'export const menuFor = (me, o) => { const items = [{ href: "/home", icon: "home", label: "nav.home", pages: ["home"] }, ...((o && o.extra) || [])]; return { kind: "student", items, groups: [{ id: "home", label: "menu.group.home", items }] }; };\n',
     'core/credit.js': fs.readFileSync(path.join(root, 'public', 'js', 'core', 'credit.js'), 'utf8'),

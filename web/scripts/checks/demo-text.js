@@ -285,6 +285,31 @@ async function noticeChecks({ check, root }) {
     }
   });
 
+  await check('demo notices: the contact, question and feedback forms of a demo ask for made-up details and say that nobody will reply, and nothing on them promises a reply; a real site keeps its own words', async () => {
+    const lib = (name) => require(path.join(root, 'server', 'lib', name));
+    const pages = lib('contact-pages');
+    const contact = lib('messages').normalizeContactSettings({});
+    const forms = [['contact', 'renderContact', []], ['qa', 'renderQa', ['qa.intro']], ['feedback', 'renderFeedback', ['feedback.replyNote']]];
+    for (const lang of ['th', 'en']) {
+      const dict = JSON.parse(fs.readFileSync(path.join(root, 'public', 'i18n', `${lang}.json`), 'utf8'));
+      const told = dict['contact.privacyDemo'];
+      for (const [kind, render, more] of forms) {
+        const show = (demo) => pages[render]({
+          view: lib('landing').publicView({}), branding: { appName: 'Scholaryx' }, lang, dict, origin: '', defaultLang: 'th', year: 2026, query: new URLSearchParams(),
+          site: lib('site-pages').normalizeSettings({}), contact, units: [], form: { values: {}, errors: {}, sent: false, wait: 0, token: 't', demo },
+        });
+        const [demo, real] = [show(true), show(false)];
+        for (const key of [`${kind}.privacy`, ...more]) {
+          assert.ok(real.includes(dict[key]), `${lang} ${kind}: a real site keeps ${key}`);
+          assert.ok(!demo.includes(dict[key]), `${lang} ${kind}: a demo does not say ${key}: "${dict[key]}"`);
+        }
+        assert.ok(demo.includes(`<span>${told}</span>`), `${lang} ${kind}: the note above the button of a demo`);
+        assert.ok(!real.includes(told), `${lang} ${kind}: a real site does not call itself a demo`);
+      }
+      assert.match(told, lang === 'th' ? /ชื่อและอีเมลสมมติ.*จะไม่มีการติดต่อกลับ/ : /made-up name and email.*nobody will reply/, lang);
+    }
+  });
+
   await check('demo notices: a demo is made again when only the wording of its notices changed, so visitors never read an old edition', async () => {
     const { sampleVersion } = require('../../server/lib/demo-reset');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-demo-version-'));

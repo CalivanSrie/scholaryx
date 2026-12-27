@@ -157,7 +157,8 @@ const ROUTES = [
   { m: 'POST', p: '/api/auth/passkey/options', allow: ANY, public: true, body: {} },
   { m: 'POST', p: '/api/auth/passkey/verify', allow: ANY, public: true, session: true, body: PASSKEY_JUNK, okAs: [] },
   // ---------- sso.js ----------
-  { m: 'GET', p: '/api/auth/sso', allow: ANY, public: true, off: true },
+  { m: 'GET', p: '/api/auth/sso', allow: ANY, public: true, off: true, query: ['app'] },
+  { m: 'POST', p: '/api/auth/sso/app', allow: ANY, public: true, off: true, body: { code: 'x'.repeat(43), proof: 'y'.repeat(43) }, okAs: [] },
   { m: 'POST', p: '/api/auth/sso/link', allow: SIGNED, off: true, body: { password: 'not-the-password' }, okAs: [] },
   { m: 'GET', p: '/api/auth/sso/callback', allow: ANY, public: true, off: true, query: ['state', 'code', 'error'] },
   // ---------- admin.js ----------
@@ -241,6 +242,10 @@ const ROUTES = [
   // ---------- notifications.js ----------
   { m: 'GET', p: '/api/notifications', allow: SIGNED },
   { m: 'POST', p: '/api/notifications/seen', allow: SIGNED, body: {} },
+  { m: 'GET', p: '/api/me/device-notices', allow: SIGNED },
+  { m: 'POST', p: '/api/me/device-notices', allow: SIGNED, body: {}, okAs: [] },
+  { m: 'POST', p: '/api/me/device-notices/stop', allow: SIGNED, body: { id: 'unknown' }, okAs: [] },
+  { m: 'GET', p: '/api/device-notices', allow: ANY, public: true, okAs: [] },
   // ---------- workflow.js ----------
   { m: 'GET', p: '/api/workflow/summary', allow: SIGNED },
   { m: 'GET', p: '/api/workflow/inbox', allow: SIGNED, query: ['type', 'limit', 'offset'] },
@@ -787,6 +792,7 @@ const ROUTES = [
 
   // ---------- calendar.js ----------
   { m: 'GET', p: '/api/calendar/feeds', allow: SIGNED },
+  { m: 'GET', p: '/api/calendar/file', allow: SIGNED, query: ['sources', 'lang'], okAs: [] },
   { m: 'POST', p: '/api/calendar/feeds', allow: SIGNED, body: { name: 'Fuzz calendar', sources: ['academic'], lang: 'en' }, okAs: [] },
   { m: 'POST', p: '/api/calendar/feeds/:id/rotate', allow: SIGNED, params: { id: 'unknown' }, body: { version: 1 }, okAs: [] },
   { m: 'POST', p: '/api/calendar/feeds/:id/revoke', allow: SIGNED, params: { id: 'unknown' }, body: { version: 1 }, okAs: [] },

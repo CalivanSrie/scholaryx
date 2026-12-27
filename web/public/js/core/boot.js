@@ -17,6 +17,7 @@ import { setUpTapCells } from './tap-cells.js';
 import { setUpHelpText } from './help-text.js';
 
 const SAMPLE_NOTE_MS = 1200;
+const HUSH_MS = 1000;
 
 /**
  * Every page starts here: branding → language → page title → menu.
@@ -49,6 +50,10 @@ export async function boot({ page, titleKey, withNav = true }) {
     // The menu depends on the role. Signed-out pages and failures fall back to the student menu.
     me = await asked;
     if (me && me.demoReadOnly) holdWrites();
+    if (me && me.hold) {
+      document.documentElement.dataset.paused = '1';
+      import('../components/hold-notice.js').then((m) => m.showHold(me)).catch((err) => console.error(err));
+    }
     renderNav(page, branding, me);
     addSkipLink();
     if (me && !(me.user && me.user.mustChangePassword) && !me.needsTwoFactorSetup && Array.isArray(me.attention) && me.attention.length) {
@@ -121,12 +126,21 @@ async function holdUntilIdle(button) {
   button.removeAttribute('aria-busy');
 }
 
+function hushAtFirst() {
+  const parts = [...document.querySelectorAll('.app-main [aria-live="polite"]:not([role="status"])')];
+  for (const part of parts) part.setAttribute('aria-live', 'off');
+  return () => setTimeout(() => {
+    for (const part of parts) part.setAttribute('aria-live', 'polite');
+  }, HUSH_MS);
+}
+
 /**
  * Wraps a page's main() so an unexpected failure shows a message instead of a blank screen.
  * Fires "scx:ready" when the page is set up, so core/lazy.js can send a form the visitor sent early.
  */
 export function start(main) {
   const waited = startWaiting();
+  const speakAgain = hushAtFirst();
   main()
     .catch((err) => {
       console.error(err);
@@ -136,6 +150,7 @@ export function start(main) {
       document.dispatchEvent(new Event('scx:ready'));
       settle().then(() => {
         waited();
+        speakAgain();
         const failed = lastFailedLoad();
         if (failed) showPageProblem(failed);
       });

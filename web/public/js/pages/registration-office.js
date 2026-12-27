@@ -5,7 +5,6 @@ import { api } from '../core/api.js';
 import { errorText } from '../core/errors.js';
 import { caseTimeline, caseStatus } from '../components/case-timeline.js';
 import { caseRows } from '../components/case-facts.js';
-import { holdBanner } from '../components/hold-notice.js';
 import { setUpRequests, setUpBehalf, setUpWaitlists } from './registration-office-requests.js';
 import { setUpSettings, setUpImports } from './registration-office-settings.js';
 
@@ -69,8 +68,6 @@ async function show() {
 
 start(async () => {
   const { me } = await boot({ page: 'registration-office', titleKey: 'registration.officeTitle' });
-  const banner = holdBanner(me);
-  if (banner) $('.rg-page').prepend(banner);
   const perms = new Set((me && me.permissions) || []);
   const can = (p) => perms.has(p);
   const office = can('registration.manage') || can('registration.approve');

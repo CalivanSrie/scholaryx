@@ -1810,6 +1810,7 @@ module.exports = async function createPostgresAdapter(options) {
     ...require('./access-log-postgres')({ rows, one }),
     ...require('./announcements-postgres')({ rows, one, ConflictError }),
     ...require('./calendar-postgres')({ rows, one, ConflictError }),
+    ...require('./notice-keys-postgres')({ rows, one, ConflictError }),
     ...require('./quality-postgres')({ rows, one, ConflictError }),
     ...require('./health-postgres')({ one, pool, schemaUpgrade }),
     ...require('./metrics-postgres')({ rows, one }),

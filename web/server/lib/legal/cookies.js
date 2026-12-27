@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 'use strict';
 
-const { DEMO_SITE, DEMO_EMAIL, paragraph, list, sections, numbered } = require('./blocks');
+const { paragraph, list, sections, numbered } = require('./blocks');
 
 const SECTIONS = numbered([
   ['About this notice', 'เกี่ยวกับประกาศนี้'],
@@ -28,8 +28,8 @@ const NOT_USED = (who, whoTh) => paragraph(
 );
 
 const IN_THE_APP = () => paragraph(
-  'In the mobile app, one more value is kept in session storage: "app:bar" holds the names, icons and links of the menu at the bottom of the last page, so that it is there at once on the next page. It holds no personal data and is deleted when you close the app. The app also saves the files that make up the pages you open (scripts, styles, texts, fonts and icons) on the phone so that they open faster the next time. None of these files holds personal data, and on Android you can remove them on your account page.',
-  'ในแอปมือถือ มีการเก็บค่าเพิ่มอีกหนึ่งค่าไว้ใน session storage ได้แก่ "app:bar" เก็บชื่อ ไอคอน และลิงก์ของเมนูด้านล่างของหน้าล่าสุด เพื่อให้เมนูแสดงทันทีในหน้าถัดไป ค่านี้ไม่มีข้อมูลส่วนบุคคล และจะถูกลบเมื่อท่านปิดแอป แอปยังบันทึกไฟล์ที่ประกอบเป็นหน้าที่ท่านเปิด (สคริปต์ รูปแบบ ข้อความ แบบอักษร และไอคอน) ไว้ในเครื่องเพื่อให้เปิดครั้งถัดไปได้เร็วขึ้น ไฟล์เหล่านี้ไม่มีข้อมูลส่วนบุคคล และบน Android ท่านล้างไฟล์ได้ในหน้าบัญชีของท่าน',
+  'In the mobile app, one more value is kept in session storage: "app:bar" holds the names, icons and links of the menu at the bottom of the last page, so that it is there at once on the next page. It holds no personal data and is deleted when you close the app. The app also saves the files that make up the pages you open (scripts, styles, texts, fonts and icons) on the phone so that they open faster the next time. None of these files holds personal data, and on Android you can remove them on your account page. The Android app itself also remembers the address of the system that you chose, until you choose another one, clear the data of the app or remove it. While notifications are on, it remembers the key of the phone and which notices it has already shown, until you turn them off or sign out.',
+  'ในแอปมือถือ มีการเก็บค่าเพิ่มอีกหนึ่งค่าไว้ใน session storage ได้แก่ "app:bar" เก็บชื่อ ไอคอน และลิงก์ของเมนูด้านล่างของหน้าล่าสุด เพื่อให้เมนูแสดงทันทีในหน้าถัดไป ค่านี้ไม่มีข้อมูลส่วนบุคคล และจะถูกลบเมื่อท่านปิดแอป แอปยังบันทึกไฟล์ที่ประกอบเป็นหน้าที่ท่านเปิด (สคริปต์ รูปแบบ ข้อความ แบบอักษร และไอคอน) ไว้ในเครื่องเพื่อให้เปิดครั้งถัดไปได้เร็วขึ้น ไฟล์เหล่านี้ไม่มีข้อมูลส่วนบุคคล และบน Android ท่านล้างไฟล์ได้ในหน้าบัญชีของท่าน ตัวแอปบน Android ยังจำที่อยู่ของระบบที่ท่านเลือกไว้ จนกว่าท่านจะเลือกระบบอื่น ล้างข้อมูลของแอป หรือลบแอป และระหว่างที่เปิดการแจ้งเตือน แอปจะจำรหัสของเครื่องและรายการแจ้งเตือนที่แสดงไปแล้ว จนกว่าท่านจะปิดการแจ้งเตือนหรือออกจากระบบ',
 );
 
 const DEMO = {
@@ -40,8 +40,8 @@ const DEMO = {
   blocks: [
     section(1),
     paragraph(
-      `This Cookie Notice explains the cookies and browser storage used by the Scholaryx demonstration site at ${DEMO_SITE} (the "demo site"), which is operated by ArkadianHaus ("we", "us"). It should be read together with the Privacy Notice of the demo site.`,
-      `ประกาศเกี่ยวกับคุกกี้ฉบับนี้อธิบายคุกกี้และพื้นที่จัดเก็บในเบราว์เซอร์ที่เว็บไซต์สาธิต Scholaryx ที่ ${DEMO_SITE} ("เว็บไซต์สาธิต") ใช้ ซึ่งดำเนินการโดย ArkadianHaus ("เรา") โปรดอ่านประกาศนี้ควบคู่กับประกาศความเป็นส่วนตัวของเว็บไซต์สาธิต`,
+      'This Cookie Notice explains the cookies and browser storage used by this demonstration site of the Scholaryx software (the "demo site"). "We" and "us" mean the institution, organisation or person that runs it. It should be read together with the Privacy Notice of the demo site.',
+      'ประกาศเกี่ยวกับคุกกี้ฉบับนี้อธิบายคุกกี้และพื้นที่จัดเก็บในเบราว์เซอร์ที่เว็บไซต์สาธิตของซอฟต์แวร์ Scholaryx แห่งนี้ ("เว็บไซต์สาธิต") ใช้ "เรา" หมายถึงสถาบัน องค์กร หรือบุคคลที่ดำเนินการเว็บไซต์สาธิต โปรดอ่านประกาศนี้ควบคู่กับประกาศความเป็นส่วนตัวของเว็บไซต์สาธิต',
     ),
 
     section(2),
@@ -67,8 +67,8 @@ const DEMO = {
       ],
     ),
     paragraph(
-      'On a secure (HTTPS) connection, the names of the sign-in cookies begin with "__Host-", which stops other websites from setting them. Except for scx_lang, these cookies cannot be read by scripts on the page. The Scholaryx software also has the cookies scx_sso (single sign-on), scx_apply (online applications for admission) and scholaryx_owner (the device of the person who manages the site\'s mode); these features are switched off on the demo site, so these cookies are not set.',
-      'เมื่อเชื่อมต่อผ่าน HTTPS ชื่อคุกกี้สำหรับการเข้าสู่ระบบจะขึ้นต้นด้วย "__Host-" ซึ่งป้องกันไม่ให้เว็บไซต์อื่นตั้งค่าคุกกี้เหล่านั้นได้ คุกกี้เหล่านี้ยกเว้น scx_lang ไม่สามารถอ่านได้ด้วยสคริปต์บนหน้าเว็บ ซอฟต์แวร์ Scholaryx ยังมีคุกกี้ scx_sso (การเข้าสู่ระบบแบบรวมศูนย์) scx_apply (การสมัครเข้าศึกษาออนไลน์) และ scholaryx_owner (อุปกรณ์ของผู้ดูแลโหมดของเว็บไซต์) แต่ความสามารถเหล่านี้ถูกปิดไว้บนเว็บไซต์สาธิต จึงไม่มีการตั้งค่าคุกกี้ดังกล่าว',
+      'On a secure (HTTPS) connection, the names of the sign-in cookies begin with "__Host-", which stops other websites from setting them. Except for scx_lang, these cookies cannot be read by scripts on the page. The Scholaryx software also has the cookies scx_sso (single sign-on), scx_apply (online applications for admission) and scx_notices (notifications on a phone); these features are switched off on the demo site, so these cookies are not set. The cookie scholaryx_owner is set only on the device of the person who switches the site to and from the demonstration, and is kept for 90 days.',
+      'เมื่อเชื่อมต่อผ่าน HTTPS ชื่อคุกกี้สำหรับการเข้าสู่ระบบจะขึ้นต้นด้วย "__Host-" ซึ่งป้องกันไม่ให้เว็บไซต์อื่นตั้งค่าคุกกี้เหล่านั้นได้ คุกกี้เหล่านี้ยกเว้น scx_lang ไม่สามารถอ่านได้ด้วยสคริปต์บนหน้าเว็บ ซอฟต์แวร์ Scholaryx ยังมีคุกกี้ scx_sso (การเข้าสู่ระบบแบบรวมศูนย์) scx_apply (การสมัครเข้าศึกษาออนไลน์) และ scx_notices (การแจ้งเตือนบนโทรศัพท์) แต่ความสามารถเหล่านี้ถูกปิดไว้บนเว็บไซต์สาธิต จึงไม่มีการตั้งค่าคุกกี้ดังกล่าว ส่วนคุกกี้ scholaryx_owner ตั้งค่าเฉพาะบนอุปกรณ์ของผู้ที่สลับเว็บไซต์เข้าและออกจากโหมดสาธิต และเก็บไว้ 90 วัน',
     ),
 
     section(4),
@@ -89,14 +89,14 @@ const DEMO = {
 
     section(7),
     paragraph(
-      'We update this notice whenever the cookies of the demo site change. Each published edition has its own number and publication date, shown at the top of this page.',
-      'เราปรับปรุงประกาศนี้ทุกครั้งที่คุกกี้ของเว็บไซต์สาธิตเปลี่ยนแปลง ประกาศแต่ละฉบับที่เผยแพร่มีเลขฉบับและวันที่เผยแพร่ของตนเอง แสดงไว้ที่ด้านบนของหน้านี้',
+      'We update this notice whenever the cookies of the demo site change. The date at the top of this page shows when this text was put here.',
+      'เราปรับปรุงประกาศนี้ทุกครั้งที่คุกกี้ของเว็บไซต์สาธิตเปลี่ยนแปลง วันที่ด้านบนของหน้านี้แสดงว่าข้อความนี้เผยแพร่เมื่อใด',
     ),
 
     section(8),
     paragraph(
-      `For any question about this notice, contact ArkadianHaus by e-mail at ${DEMO_EMAIL}, with "Privacy" in the subject line.`,
-      `หากท่านมีคำถามเกี่ยวกับประกาศนี้ โปรดติดต่อ ArkadianHaus ทางอีเมล ${DEMO_EMAIL} และระบุคำว่า "Privacy" ในหัวเรื่อง`,
+      'For any question about this notice, contact the institution, organisation or person that runs this demo site, as the Privacy Notice explains.',
+      'หากท่านมีคำถามเกี่ยวกับประกาศนี้ โปรดติดต่อสถาบัน องค์กร หรือบุคคลที่ดำเนินการเว็บไซต์สาธิตนี้ ตามที่อธิบายในประกาศความเป็นส่วนตัว',
     ),
   ],
 };
@@ -128,6 +128,7 @@ const REAL = {
         'scx_sso: protects a sign-in through the University\'s single sign-on service while it is in progress. Kept for 10 minutes. Strictly necessary; set only when you sign in that way.',
         'scx_apply: keeps an applicant signed in to the online application for admission. Kept for at most 8 hours. Strictly necessary; set only when you apply online.',
         'scx_att: a random device identifier used only by the class check-in, so that one device cannot check in several people. Kept for 180 days. Necessary for that feature, and set only when you use it.',
+        'scx_notices: recognises the phone on which you turned on notifications in the mobile application, so that signing out there also ends them. Kept for 180 days, or until you turn them off or sign out. Necessary for that feature, and set only when you use it.',
         'scx_lang: remembers the language that you chose. Kept for 1 year. Functional; set only when you choose a language, and it holds only a language code.',
         'scholaryx_owner: recognises the device of the person who manages the system\'s demonstration mode. Kept for 90 days. Strictly necessary; set only for that person.',
       ],
@@ -137,6 +138,7 @@ const REAL = {
         'scx_sso ใช้ปกป้องการเข้าสู่ระบบผ่านบริการเข้าสู่ระบบแบบรวมศูนย์ของมหาวิทยาลัยระหว่างดำเนินการ เก็บไว้ 10 นาที เป็นคุกกี้ที่จำเป็นอย่างยิ่ง และตั้งค่าเฉพาะเมื่อท่านเข้าสู่ระบบด้วยวิธีนั้น',
         'scx_apply ใช้คงสถานะการเข้าสู่ระบบของผู้สมัครในการสมัครเข้าศึกษาออนไลน์ เก็บไว้ไม่เกิน 8 ชั่วโมง เป็นคุกกี้ที่จำเป็นอย่างยิ่ง และตั้งค่าเฉพาะเมื่อท่านสมัครออนไลน์',
         'scx_att รหัสอุปกรณ์แบบสุ่มที่ใช้เฉพาะการเช็กชื่อเข้าเรียน เพื่อไม่ให้อุปกรณ์เครื่องเดียวเช็กชื่อแทนหลายคน เก็บไว้ 180 วัน จำเป็นสำหรับความสามารถนั้น และตั้งค่าเฉพาะเมื่อท่านใช้ความสามารถนั้น',
+        'scx_notices ใช้จดจำโทรศัพท์ที่ท่านเปิดการแจ้งเตือนในแอปพลิเคชัน เพื่อให้การออกจากระบบบนเครื่องนั้นหยุดการแจ้งเตือนด้วย เก็บไว้ 180 วัน หรือจนกว่าท่านจะปิดการแจ้งเตือนหรือออกจากระบบ จำเป็นสำหรับความสามารถนั้น และตั้งค่าเฉพาะเมื่อท่านใช้งาน',
         'scx_lang ใช้จำภาษาที่ท่านเลือก เก็บไว้ 1 ปี เป็นคุกกี้เพื่อการใช้งาน ตั้งค่าเฉพาะเมื่อท่านเลือกภาษา และมีเพียงรหัสภาษา',
         'scholaryx_owner ใช้จดจำอุปกรณ์ของผู้ดูแลโหมดสาธิตของระบบ เก็บไว้ 90 วัน เป็นคุกกี้ที่จำเป็นอย่างยิ่ง และตั้งค่าเฉพาะสำหรับบุคคลนั้น',
       ],
@@ -155,6 +157,10 @@ const REAL = {
 
     section(5),
     NOT_USED('The system', 'ระบบ'),
+    paragraph(
+      'One exception is possible. If the University turns on the check that a visitor is a person for its public forms and for password reset, that check is loaded from the company that provides it. The company then receives your IP address and data about your browser in order to tell people from robots, and may keep a cookie of its own for a short time to do so.',
+      'มีข้อยกเว้นที่อาจเกิดขึ้นได้หนึ่งกรณี หากมหาวิทยาลัยเปิดใช้การตรวจว่าผู้เยี่ยมชมเป็นคนกับแบบฟอร์มสาธารณะและการตั้งรหัสผ่านใหม่ ส่วนตรวจนี้จะโหลดจากบริษัทที่ให้บริการ บริษัทดังกล่าวจะได้รับหมายเลข IP และข้อมูลเกี่ยวกับเบราว์เซอร์ของท่านเพื่อแยกคนออกจากโปรแกรมอัตโนมัติ และอาจเก็บคุกกี้ของตนเองไว้ช่วงสั้นๆ เพื่อการนี้',
+    ),
 
     section(6),
     paragraph(

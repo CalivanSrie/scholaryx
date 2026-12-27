@@ -35,6 +35,17 @@ export function appHasPasskeys() {
   return document.documentElement.hasAttribute('data-app-links') && typeof window.PublicKeyCredential === 'function' && plugins.some((p) => p && p.name === 'ScxPasskey');
 }
 
+export function phoneNotices() {
+  const cap = window.Capacitor;
+  if (!inApp || !cap || typeof cap.nativePromise !== 'function' || !(cap.PluginHeaders || []).some((p) => p && p.name === 'ScxNotices')) return null;
+  return (method, options = {}) => cap.nativePromise('ScxNotices', method, options);
+}
+
+export async function stopPhoneNotices() {
+  const ask = phoneNotices();
+  if (ask) await ask('stop').catch(() => {});
+}
+
 export async function offerServerChange(row, button) {
   const cap = window.Capacitor;
   if (!inApp || !cap || !(cap.PluginHeaders || []).some((p) => p && p.name === 'ScxServer')) return;

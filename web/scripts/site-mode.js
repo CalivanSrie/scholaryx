@@ -13,7 +13,7 @@ const { restoreDemo } = require('../server/lib/demo-reset');
 
 const USAGE = [
   'Usage: npm run site-mode -- <command>',
-  '  status   which data set the site uses',
+  '  status   which data set the site uses, and when a demo was last put back',
   '  real     go back to the real data (the demo data stays as it is)',
   '  reset    put the demo data back to its starting copy now',
 ].join('\n');
@@ -23,6 +23,17 @@ function realSettings(config) {
   return sm.settingsFor('real', { appConfig: config.app, envState });
 }
 
+const inThailand = (iso) => `${new Date(Date.parse(iso) + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')} Thai time`;
+
+function resetLines(state) {
+  const last = Date.parse(state.demoResetAt) || 0;
+  const failed = (Date.parse(state.demoResetFailedAt) || 0) > last;
+  return [
+    `Demo reset: last ${last ? inThailand(state.demoResetAt) : 'not known'}, next ${inThailand(sm.nextNightly(state))}`,
+    ...(failed ? [`Demo reset: FAILED at ${inThailand(state.demoResetFailedAt)}. The server tries again; the reason is in its log.`] : []),
+  ];
+}
+
 function status(config) {
   const state = sm.readState();
   const server = hostRunning();
@@ -30,6 +41,7 @@ function status(config) {
   console.log(`Data set now: ${sm.current()}${sm.lockedMode() ? ` (fixed by SCX_SITE_MODE_LOCK=${sm.lockedMode()})` : ''}`);
   if (state.changedAt) console.log(`Last change: ${state.changedAt}${state.changedBy ? ` by ${state.changedBy}` : ''}`);
   console.log(`Demo data: ${sm.manifestOf() ? 'made' : 'not made yet'}${demo.ok ? '' : ` (cannot be used: ${demo.reason})`}`);
+  if (sm.current() === 'demo') for (const line of resetLines(state)) console.log(line);
   console.log(`Server: ${server ? `running (process ${server.pid}, port ${server.port})` : 'not running'}`);
 }
 
@@ -64,7 +76,7 @@ async function reset(config) {
   await restoreDemo(config, { log: console });
   fs.rmSync(path.join(sm.paths('demo', config).privateDir, 'sessions.json'), { force: true });
   const { day, hour } = sm.bangkokDay();
-  sm.writeState({ ...(hour >= 3 ? { demoResetOn: day } : {}), resetPending: false });
+  sm.writeState({ demoResetAt: new Date(Date.now()).toISOString(), ...(hour >= 3 ? { demoResetOn: day } : {}), resetPending: false });
   realSettings(config).audit({ action: 'demo_reset', name: BY, by: 'system', byName: BY });
   console.log('The demo data is back to its starting copy.');
 }

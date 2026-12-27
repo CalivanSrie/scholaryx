@@ -25,8 +25,8 @@ const SYSTEM = { th: 'ระบบ', en: 'The system' };
 const ACCOUNT_SUBJECT = { th: 'พักสิทธิ์เข้าถึงข้อมูลที่ต้องคุ้มครองชั่วคราว', en: 'Access to protected data is paused for a while' };
 
 const accountBody = (account) => ({
-  th: [`ข้อมูลการเข้าสู่ระบบของบัญชี ${account} ถูกเปลี่ยนโดยผู้อื่น ระบบจึงพักการเข้าถึงระเบียนประวัตินักศึกษาของบัญชีนี้ไว้ 24 ชั่วโมง งานอื่นยังใช้ได้ตามปกติ`],
-  en: [`How account ${account} signs in was changed by someone else, so its access to student records is paused for 24 hours. Everything else works as usual.`],
+  th: [`ข้อมูลการเข้าสู่ระบบของบัญชี ${account} เพิ่งเปลี่ยน ระบบจึงพักการเข้าถึงระเบียนประวัตินักศึกษาและบางหน้าที่มีข้อมูลส่วนตัวของบัญชีนี้ไว้ 24 ชั่วโมงเพื่อความปลอดภัย คำร้อง เอกสาร และตารางเรียนยังใช้ได้ตามปกติ`],
+  en: [`How account ${account} signs in has just changed, so its access to student records and to some pages with personal data is paused for 24 hours to keep the data safe. Requests, documents and timetables work as usual.`],
 });
 
 const accountAfter = (support) => ({

@@ -14,6 +14,7 @@ const { createSignIns } = require('./lib/sign-ins');
 const { createMachineRoutes, isMachinePath } = require('./lib/machine-routes');
 const admissionsGate = require('./lib/admissions');
 const applyAccess = require('./lib/admissions/applicants');
+const { rememberPerson } = require('./lib/request-person');
 
 // What an admin account can still do from an address outside the allowed networks: see who it is (so the page
 // can explain) and sign out.
@@ -50,6 +51,7 @@ const MODULES = [
   require('./api/messages'),
   require('./api/verify'),
   require('./api/notifications'),
+  require('./api/device-notices'),
   require('./api/reset'),
   require('./api/admin-overview'),
   require('./api/org'),
@@ -260,6 +262,7 @@ function createApiRouter(ctx) {
       if (user && applyAccess.isApplyApi(url.pathname)) throw new HttpError(404, 'not_found');
       const applicant = applied ? applied.applicant : null;
       const actorId = user ? user.id : applicant ? `apply:${applicant.id}` : null;
+      if (applicant && !user) rememberPerson(req, { id: actorId, role: 'applicant' });
       // Signed-in calls count per account (many students share one campus address);
       // signed-out calls count per address.
       if (user && !ownerPaths.has(url.pathname)) rateLimits.take('account', user.id);

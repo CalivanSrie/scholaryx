@@ -61,8 +61,10 @@ Run every `npm run …` command in the `web` folder: the top folder has no `pack
    accounts, roles and the organisation, university-account sign-in, class timetable, networks and limits.
 9. **Legal pages.** A real installation never publishes legal text by itself: at each start the current privacy
    notice, terms of use and cookie notice templates are added to the privacy office (`/privacy-office`) as drafts.
-   Review them, fill in your institution's details and publish them; `/privacy-notice`, `/terms` and `/cookies`
-   appear once published.
+   The templates describe what the software does; they are not legal advice. Have someone who knows the data
+   protection law that applies to your institution check them, fill in your details, take out what you do not use,
+   and then publish them; `/privacy-notice`, `/terms` and `/cookies` appear once published. An update that changes
+   a template adds a new draft and leaves the published text alone ([UPDATING.md](UPDATING.md)).
 
 Scheduled work (closing rounds, reminders, clean-ups, backups and the like) runs inside the server process; there
 is nothing to add to cron. System health (menu Administration) shows each job and when it last ran.
@@ -88,7 +90,8 @@ The settings most installations need, in `.env`. Every setting, with notes, is i
 | `SCX_BACKUP_DIR`, `SCX_BACKUP_KEEP` | `scholaryx-backups/`, `14` | Where backups go and how many to keep |
 | `SCX_SMTP_URL`, `SCX_MAIL_FROM` | empty | Mail server and sender; empty means no email |
 | `SCX_CLAMAV` | empty | Address of ClamAV's `clamd`; when set, every uploaded file is scanned for viruses ([SECURITY.md](../SECURITY.md), section 3) |
-| `SCX_ANDROID_APP` | empty | Id and signing key fingerprint of your Android app; turns on fingerprint or face sign-in inside it ([app/README.md](../app/README.md)) |
+| `SCX_TRAFFIC_LOG_DAYS` | empty | Days to keep a record of visits (90 to 730), which Thai law asks of service providers ([SECURITY.md](../SECURITY.md), section 11) |
+| `SCX_ANDROID_APP` | empty | Id and signing key fingerprint of your Android app; turns on fingerprint or face sign-in, and Google sign-in, inside it ([app/README.md](../app/README.md)) |
 | `SCX_FEATURES_OFF` | empty | Systems kept off whatever the back office says |
 | `SCX_SITE_MODE_LOCK` | empty | `real` or `demo` fixes the site mode and hides every switch |
 
@@ -101,9 +104,11 @@ The settings most installations need, in `.env`. Every setting, with notes, is i
 
 **Admin → Systems → Site mode** switches the whole site to a separate demo data set (its own private folder, json
 file or PostgreSQL database `SCX_DEMO_DB_URL`, uploads and history), filled with sample data the first time and
-put back to its starting copy every night. In the demo a banner says so on every page, the sign-in page has
-try-out buttons, settings, secrets, the public pages and the demo accounts themselves are locked, and email goes
-only to `SCX_DEMO_EMAIL_DOMAIN` (none when it is empty). Only someone holding `system.mode` with two-step sign-in
-switches to the demo; nobody inside the demo can switch back. Back to the real data on the server:
-`npm run site-mode -- real` in the `web` folder (`status`, and `reset` to put the demo data back now). `SCX_SITE_MODE_LOCK=real` (or
-`demo`) fixes the mode and hides every switch.
+put back to its starting copy every night. In the demo a banner says so on every page and asks visitors not to
+enter real data, the sign-in page has try-out buttons, settings, secrets, the public pages and the demo accounts
+themselves are locked, and email goes only to `SCX_DEMO_EMAIL_DOMAIN` (none when it is empty). The demo publishes
+its own notice, terms and cookie notice from templates that name nobody, so tell visitors who runs it where you
+link to it. Only someone holding `system.mode` with two-step sign-in switches to the demo; nobody inside the demo
+can switch back. Back to the real data on the server: `npm run site-mode -- real` in the `web` folder (`status`,
+and `reset` to put the demo data back now). `SCX_SITE_MODE_LOCK=real` (or `demo`) fixes the mode and hides every
+switch.

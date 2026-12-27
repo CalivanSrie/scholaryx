@@ -96,7 +96,7 @@ function buildBrandCss(branding) {
 }
 
 /** Branding and sign-in options the browser is allowed to see. */
-function publicBranding(branding, { passkey = false, sso = false, passwordReset = false, turnstile = '', features = null } = {}) {
+function publicBranding(branding, { passkey = false, sso = false, ssoApp = '', passwordReset = false, turnstile = '', features = null } = {}) {
   // Only a path on this server: "/x.svg" yes, "//other.site/x.svg" or "https://…" no.
   const logo = typeof branding.logo === 'string' && /^\/(?!\/)[\w\-./]+$/.test(branding.logo) ? branding.logo : '/assets/logo.svg';
   return {
@@ -109,6 +109,7 @@ function publicBranding(branding, { passkey = false, sso = false, passwordReset 
     auth: {
       passkey: Boolean(passkey),
       sso: Boolean(sso),
+      ...(ssoApp ? { ssoApp } : {}),
       passwordReset: Boolean(passwordReset), // "forgot password" by email is set up
       turnstile: typeof turnstile === 'string' ? turnstile : '', // the bot check's site key (public), empty when off
     },

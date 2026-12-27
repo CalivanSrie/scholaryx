@@ -121,6 +121,7 @@ public class ServerPlugin extends Plugin {
             call.reject("This app opens one server only", "not_allowed");
             return;
         }
+        new NoticeStore(getContext()).stop();
         choice.forget();
         call.resolve();
         startAgain();

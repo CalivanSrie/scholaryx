@@ -264,6 +264,51 @@ async function privacyChecks({ check, root }) {
       assert.equal((await call('POST', `/api/privacy/office/requests/${r.id}/prepare-export`, { user: dpo, body: { version: 1, password: PASSWORD } })).status, x.exportReady() ? 409 : 404);
     });
 
+    await check('privacy: a request to see the data held about a person is due within 30 days however long the setting is, as the law asks; other requests follow the setting, and the page names both', async () => {
+      const { addDays } = require('../../server/lib/exams/common');
+      const kept = w.settings.getOverrides().privacy;
+      const setDays = (requestDays) => w.settings.saveOverrides({ ...w.settings.getOverrides(), privacy: { ...kept, requestDays } });
+      const dueOn = async (who, kind) => (await call('POST', '/api/privacy/requests', { user: await user(who), body: { kind } })).out.request.dueOn;
+      const seen = [];
+      try {
+        setDays(60);
+        assert.equal(await dueOn('teacher', 'access'), addDays(x.today(), 30));
+        assert.equal(await dueOn('teacher', 'erasure'), addDays(x.today(), 60));
+        seen.push((await call('GET', '/api/privacy/me', { user: await user('teacher') })).out);
+        setDays(20);
+        assert.equal(await dueOn('admin', 'access'), addDays(x.today(), 20), 'a shorter setting counts for every request');
+        seen.push((await call('GET', '/api/privacy/me', { user: await user('admin') })).out);
+      } finally {
+        w.settings.saveOverrides({ ...w.settings.getOverrides(), privacy: kept });
+      }
+      assert.deepEqual(seen.map((me) => [me.requestDays, me.accessDays]), [[60, 30], [20, 20]]);
+
+      const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'scx-privacy-page-'));
+      try {
+        for (const sub of ['core', 'pages']) fs.mkdirSync(path.join(dir, sub));
+        fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}\n');
+        fs.writeFileSync(path.join(dir, 'core', 'api.js'), 'export const api = async () => ({});\n');
+        fs.writeFileSync(path.join(dir, 'core', 'errors.js'), 'export const errorText = String;\n');
+        fs.writeFileSync(path.join(dir, 'core', 'dom.js'), 'export const h = (tag, props, ...children) => ({ tag, props, children, classList: { add() {} }, addEventListener() {}, setAttribute() {} });\n');
+        fs.writeFileSync(path.join(dir, 'core', 'i18n.js'), 'export const t = (key, vars) => (vars ? `${key} ${Object.values(vars).join("/")}` : key);\nexport const formatDate = String;\n');
+        fs.writeFileSync(path.join(dir, 'pages', 'privacy-notice-part.js'), 'let me = {};\nexport const answer = (value) => { me = value; };\nexport const privacyMe = async () => me;\n');
+        fs.copyFileSync(path.join(root, 'public', 'js', 'pages', 'privacy-requests.js'), path.join(dir, 'pages', 'privacy-requests.js'));
+        const load = (name) => import(require('node:url').pathToFileURL(path.join(dir, 'pages', name)).href);
+        const page = await load('privacy-requests.js');
+        const server = await load('privacy-notice-part.js');
+        const introOf = async (me) => {
+          let shown = [];
+          server.answer(me);
+          await page.render({ replaceChildren: (...parts) => { shown = parts; } });
+          return shown[0].children.flatMap((p) => p.children || []).filter((c) => typeof c === 'string' && c.startsWith('privacy.requests.intro'));
+        };
+        assert.deepEqual(await introOf(seen[0]), ['privacy.requests.introAccess 60/30']);
+        assert.deepEqual(await introOf(seen[1]), ['privacy.requests.intro 20']);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
     await check('privacy: requests are absent without the records key; held or inactive accounts get 404 on person-level writes; limits answer 429', async () => {
       const vault = require('../../server/lib/vault');
       const real = vault.hasKey;

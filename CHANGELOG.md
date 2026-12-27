@@ -7,6 +7,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-27
+
+Updating from 1.2.0: back up first. What needs something from you is in
+[docs/UPDATING.md](docs/UPDATING.md#changes-since-v100).
+
+### Added
+
+- A link to the front page of a demo site says that it is a demo when it is shared in a chat or on social media, with a
+  picture of the system.
+- Notifications on the phone in the Android app, with sound and vibration. Each person turns them on under "My account";
+  the app then checks about every 15 minutes, without Firebase. PostgreSQL gets the table `scx_notice_keys`.
+- "Add to my calendar" on the timetable and the calendar links page puts classes, exams and other dates into the calendar
+  of the phone or computer, once, without a calendar permission. The Android app offers only calendar apps, and says so
+  when the phone has none.
+- Google sign-in in the Android app. It opens the phone's browser, and a button there leads back to the app. Like
+  fingerprint sign-in it needs `SCX_ANDROID_APP` on the server.
+- Before a visitor chooses a sample account, a demo site says that it is only an example, that no real data may be
+  entered and that it is used at one's own risk, with links to the terms of use and the privacy notice.
+- The Android app carries the list of the libraries inside it with the full text of their licences. Its first page leads
+  there, and `THIRD_PARTY_LICENSES.md` has the same list.
+- A record of visits for the 90 days that Thai law asks of service providers: who connected, when, from which address and
+  device, with which accounts, and what was opened, never what was typed. Every line is sealed, and only someone on the
+  server can read it (`npm run traffic`). It is off until `SCX_TRAFFIC_LOG_DAYS` is set.
+- On a demo server `npm run site-mode -- status` says when the demo data was last put back, whether that failed, and when
+  the next time is.
+
+### Changed
+
+- The standard privacy notice, terms of use and cookie notice describe the systems as they are now, and follow the Thai
+  rules of 2026 on requests for access. A real installation gets them as drafts to check and publish.
+- The legal texts of a demo site name no person, address or provider, so nobody publishes a notice in the name of
+  someone else.
+- The guides were checked against the code. Among other things they no longer say that optional systems start switched
+  off: most are on in a new installation. The data inventory names every system that keeps personal data, and the
+  security guides cover the keys of phones, calendar links, the demo and the signing key of the app.
+
+### Fixed
+
+- A request to see the data held about a person is due within 30 days, also when the privacy office set a longer time.
+- The contact, question and feedback forms of a demo site no longer promise a reply.
+- The back office of a demo site no longer has an empty "Systems" tab.
+- In the Android app the clock and battery of the phone could stay dark, and hard to read, on the dark head of a page that
+  was slow to appear.
+- In the Android app the clock and battery could not be read above dark pages on Android 8 and 9, nor on later phones
+  whose Android System WebView is older than version 140.
+- The Android app asks for an update when Google Chrome or Android System WebView is too old for the pages (older than
+  version 113). It used to show a sign-in page that did nothing.
+- A screen reader no longer reads out whole lists by itself while a page opens.
+- On a slow phone or connection the note "Loading…" could show the internal name of the text instead of the words.
+- After a sign-in of an account has changed, for example when it is first joined to a university account, its pages with
+  personal data stay closed for 24 hours. Every page now says so, and until when. Closed pages used to say that the item
+  was not found or deleted, or stayed empty.
+
 ## [1.2.0] - 2026-12-26
 
 Updating from 1.1.0: back up first. What needs something from you is in

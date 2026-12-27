@@ -195,6 +195,9 @@ async function security(svc) {
   if (!keys.twoFactor) detail.push('two_factor_key_missing');
   if (!keys.records && svc.featureOn('studentRecords')) detail.push('records_key_missing');
   if (!value.siteHttps) detail.push('site_not_https');
+  const { traffic } = svc.host();
+  const visits = typeof traffic === 'function' ? traffic() : null;
+  if (visits && visits.failing) detail.push('traffic_not_written');
   const status = chain && !chain.ok ? 'fail' : detail.length ? 'warn' : audit ? 'ok' : 'unknown';
   if (!audit) detail.push('audit_pending');
   return { status, value, detail };

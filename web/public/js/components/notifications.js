@@ -40,7 +40,7 @@ function words(n) {
     case 'case_decided': return t('workflow.notice.decided', { who: n.who, title, decision: t(`workflow.decision.${n.decision}`) });
     case 'case_stuck': return t('workflow.notice.stuck', { title });
     case 'case_effect_stuck': return t('approvals.notice.effectStuck', { title });
-    case 'hold': return t('hold.notice.account', { reason: t(`hold.reason.${n.reason}`), who: n.who || t('hold.someone'), until: formatDateTime(n.until) });
+    case 'hold': return t(n.who ? 'hold.notice.account' : 'hold.notice.system', { reason: t(`hold.reason.${n.reason}`), who: n.who, until: formatDateTime(n.until) });
     case 'hold_source': return t(n.paused ? 'hold.notice.sourcePaused' : 'hold.notice.source', { source: t(`hold.source.${n.source}`), who: n.who || t('hold.someone'), until: formatDateTime(n.until) });
     case 'hold_source_paused': return t('hold.notice.sourceYou', { source: t(`hold.source.${n.source}`), until: formatDateTime(n.until) });
     default: return title;

@@ -169,6 +169,17 @@ module.exports = function feeds(svc) {
     return db.revokeCalendarFeeds({ userId, reason: 'account', at: svc.nowIso() });
   };
 
+  svc.file = async (user, { sources = '', lang = '' } = {}, { origin = '', host = '' } = {}) => {
+    requireActive(user);
+    const asked = String(sources).split(',').filter(Boolean);
+    if (asked.some((k) => !svc.SOURCE_KEYS.includes(k))) throw svc.invalid({ sources: 'invalid' });
+    if (lang && !langs().includes(lang)) throw svc.invalid({ lang: 'invalid' });
+    const keys = svc.sourcesOn().filter((k) => !asked.length || asked.includes(k));
+    const events = keys.length ? (await svc.sources.eventsFor(user, keys, lang || languages.defaultLang(svc.settings))).filter((e) => !e.cancelled) : [];
+    if (!events.length) throw svc.fail(409, 'calendar_empty');
+    return { body: renderCalendar({ name: 'Scholaryx', events, now: svc.clock(), host, origin }), events: events.length };
+  };
+
   svc.fetch = async (path, { origin = '', host = '' } = {}) => {
     const m = typeof path === 'string' ? FEED_PATH.exec(path) : null;
     if (!m) throw svc.fail(404, 'not_found');

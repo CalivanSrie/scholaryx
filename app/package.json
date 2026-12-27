@@ -1,6 +1,6 @@
 {
   "name": "scholaryx-app",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "Scholaryx mobile app. A Capacitor shell that displays the Scholaryx web pages; it has no screens of its own.",
   "engines": {
@@ -15,6 +15,7 @@
     "capacitor:copy:before": "node scripts/server-address.js && node scripts/identity.js",
     "release:android": "node scripts/release-android.js",
     "release:check": "node scripts/release-check.js",
+    "licenses": "node scripts/app-licenses.js",
     "release": "node scripts/release-check.js && cap sync"
   },
   "dependencies": {

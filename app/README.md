@@ -1,8 +1,7 @@
 # Scholaryx — mobile app
 
-Apart from a first page to choose a server and a page for when there is no connection, this app has **no screens of its
-own**. It opens the Scholaryx web pages
-(`../web`) inside a native shell built with [Capacitor](https://capacitorjs.com) 9.2.1.
+Apart from a first page to choose a server, a page for when there is no connection and a page with the licences of its
+libraries, this app has **no screens of its own**. It opens the Scholaryx web pages (`../web`) inside a native shell built with [Capacitor](https://capacitorjs.com) 9.2.1.
 Fix or restyle a screen once in the web project, and the app shows the change on next launch.
 
 ```
@@ -14,17 +13,33 @@ app/
   www/offline.html        shown when the server cannot be reached; every sync packs it, with its styles, picture and
                           scripts, into www/offline-page.html, because the app can load only that one file then.
                           On Android the small line under the button names the cause (ERR_… or HTTP 5xx); a page the
-                          server answers with 4xx is shown as it is (ShellWebViewClient.java)
+                          server answers with 4xx is shown as it is (ShellWebViewClient.java). It also asks for an
+                          update when the web view of the phone is older than android.minWebViewVersion
+  www/bars.js             keeps the clock of the phone readable on the pages inside the app
+  www/licenses.html       the libraries inside the app and their license texts (licenses.css); made by a script
   android/                the Android project (Android 8 and later)
   ios/                    the iOS project (iOS 16 and later)
   scripts/server-address.js  writes www/server-address.js from server.url before every sync, for the offline page
   scripts/identity.js     writes the app's name, id and version into android/ and ios/ before every sync
   scripts/release-check.js  stops a release build that is not https
   scripts/release-android.js  builds the signed Android app from the settings in the private folder
+  scripts/app-licenses.js  writes www/licenses.html and the list in ../THIRD_PARTY_LICENSES.md; run it by hand after a
+                          library changed
 ```
 
-**Tried so far:** the Android app, as a test and as a release build, on an Android 17 emulator. The iOS project has
-not been built or run yet: that needs a Mac.
+**Older phones:** Android shows the pages with Android System WebView (Android 8 and 9: Google Chrome), which the Play
+Store keeps up to date. It must be version 113 or later, the oldest one the pages were tried in; with an older one the
+app asks for an update instead of opening the system. Up to version 139 the pages stay between the bars of the phone
+instead of lying behind them, and Android 8 and 9 never get a later one.
+
+**Tried so far:** the Android app, as a test and as a release build, on an Android 17 emulator; the test build also on a
+foldable phone with Android 17, on Android 14 with a web view of version 113, and on Android 8, where the emulator has a
+Chrome that is too old for the pages, so only the app itself was tried. On a real Android phone
+with a real https address (December 2026): signing in with the keyboard and with a fingerprint, saving a PDF, opening the
+print window, attaching a file and a photo from the camera, and changing the server. On the same phone with a test server:
+Google sign-in through the phone's browser (with a stand-in for Google), a notification that came by itself after 15
+minutes, and a date handed to Google Calendar. With the screen reader TalkBack on the emulator: signing in, the front
+page, the timetable and a request form. The iOS project has not been built or run yet: that needs a Mac.
 
 ## The app shows only the internal system
 
@@ -69,6 +84,7 @@ The web view of an app does not download files or print by itself. `web/public/j
 | | Android (`ShellPlugin.java`) | iOS |
 |---|---|---|
 | Download a document | the phone's "Save as" window | the share window (Save to Files, Print, other apps), with `@capacitor/filesystem` and `@capacitor/share` |
+| Add to my calendar | the calendar app of the phone opens the file (`CalendarApps.java`; other apps that read such files are not offered). Without one, the app says so and offers the "Save as" window. The app asks for no calendar permission | the share window |
 | Print a page | the phone's print window, which can also save a PDF | the print buttons are hidden; print a downloaded PDF from the share window |
 | Back | the back key or gesture goes back a page; on the first page it puts the app away | swipe from the left edge |
 
@@ -76,7 +92,7 @@ The app asks for no access to the files on the phone. Its data is left out of An
 
 ## Files kept on the phone
 
-The app itself is small (about 1.5 MB) because the pages come from the server. The phone keeps the scripts, styles,
+The app itself is small (about 1.7 MB) because the pages come from the server. The phone keeps the scripts, styles,
 texts, fonts and icons of the pages this person opens; nothing is downloaded ahead. Their addresses carry a version, so
 the phone does not ask about them again, and an update of the server is used at once. Personal data and documents are
 never kept this way.
@@ -85,7 +101,22 @@ never kept this way.
 - "Clear files saved in the app" on the account page does it at any time; the person stays signed in. iOS has no such
   button yet; the system clears the files when it needs room.
 
-## University sign-in (Microsoft, your own sign-in server)
+## Notifications on the phone (Android)
+
+People turn them on themselves: account page → "Notifications on this phone". Only then does the phone ask for permission.
+
+- The app asks your server for new notices about every 15 minutes (`NoticeWorker.java`). Android may wait longer to save
+  the battery. No Firebase project and no other company's service is needed.
+- The phone holds a key of its own that can only read new notices. It is not a sign-in and does not keep one alive, so
+  staff are still signed out after a while without use. The server keeps only a hash of the key.
+- Signing out on that phone, another person signing in on it, a new password, "sign out on all other devices" and
+  switching the account off all end the key. The account page lists the phones and can turn each one off.
+- On the lock screen the text stays hidden unless the phone is set to show everything.
+- The accounts of a demo site are shared, so the switch is not shown there.
+- Notices have appeared on the emulator, about 15 minutes apart. On a real phone the app asked the server on time, but a
+  notice on its screen, the sound and the vibration have not been seen or tried yet.
+
+## University sign-in (Microsoft, Google, your own sign-in server)
 
 The web view only opens the address in `server.url`. Any other address opens in the phone's browser, and a
 sign-in that finishes there signs the person in to the browser, not to the app. `server.allowNavigation`
@@ -105,9 +136,13 @@ lists the other addresses the sign-in passes through, so it stays inside the app
 - `server.url` must be the same address as the site's public address (`SCX_PUBLIC_URL` on the server), because
   the sign-in returns to that address.
 - **Google:** Google refuses sign-in inside an app's web view (error `disallowed_useragent`), so
-  `accounts.google.com` is not listed: adding it would only show that error inside the app. Google sign-in in
-  the app needs the system browser and a link back into the app (a native plugin), which is not done yet.
-  Until then, people sign in with a password, or use Google sign-in on the website.
+  `accounts.google.com` is not listed: adding it would only show that error inside the app. The Android app opens
+  the phone's browser instead. The person picks the account there and presses "Go back to the app"
+  (`SignInPlugin.java`). Set `SCX_ANDROID_APP` on the server as in the next part; without it, and in an app older than
+  1.3.0, there is no button. At Google nothing changes: the website's settings are used. The browser itself is not
+  signed in. It gets a code that works once and for two minutes, and only the app that started can use it.
+  Tried on the emulator with a stand-in for Google, also with the app closed by Android in between; **not yet with a
+  real Google account**. On an iPhone there is no button yet.
 
 Capacitor's documentation says `server.url` and `allowNavigation` are not meant for a store release; see
 "Going live" below.
@@ -128,7 +163,9 @@ sides are set up the app shows no fingerprint button, and people sign in with a 
 4. An app installed from Google Play is signed with Google's key: add that key's fingerprint (Play Console → App
    signing) after a comma.
 
-It has been tried up to the phone's own passkey window; a whole sign-in on a real address has not been tried yet.
+A whole sign-in with a fingerprint has been tried on a real phone and a real address. A phone where no place to keep
+passkeys has been chosen offers only "use another device": choose one first in the phone's settings (Passwords, passkeys
+& accounts).
 
 **iOS** is not done yet: it needs the Associated Domains capability (`webcredentials:your-domain`) and
 `/.well-known/apple-app-site-association` on the web server, with the team id of an Apple Developer account.
@@ -146,6 +183,22 @@ photo to WebP before sending, so nothing extra is needed in the app for that.
   that; a phone without a camera can still install the app and goes straight to the files. Originals taken by the camera
   stay in the app's own folder until the next start, at least an hour (`AppCache.java`).
 
+## Licences inside the app
+
+The `.apk` holds libraries that Gradle adds, and their licenses ask that the text goes along with them.
+`www/licenses.html` has the list and the full texts. The first page of an app that lets people choose their server links to
+it ("Open source licences"). An app for one university carries the same page, but nothing in it links there yet.
+
+Make the page and the list in `THIRD_PARTY_LICENSES.md` again when a version in `package.json` or
+`android/variables.gradle` changes:
+
+1. Run `npm ci` and build the app once, so that Gradle has downloaded the libraries.
+2. In `android/`: `gradlew :app:dependencies --configuration releaseRuntimeClasspath --console=plain > libraries.txt`
+3. Here, with `ANDROID_HOME` set: `npm run licenses -- android/libraries.txt`. Then delete `libraries.txt`.
+
+The script copies the texts from the libraries themselves and stops when one has a license it does not know. A normal
+build does not run it. `npm run check` in `web/` says when the versions no longer match.
+
 ## Going live
 
 **Android in one step:** make a folder `mobile-app` in the private folder with a file `app.json`:
@@ -156,8 +209,9 @@ photo to WebP before sending, so nothing extra is needed in the app for that.
 
 Then run `npm run release:android` with `JAVA_HOME` (Java 21 or later) and `ANDROID_HOME` set. It checks the settings,
 makes a signing key on the first run (`signing.p12` with its password in `signing.properties`), and puts the signed
-`.apk`, and an `.aab` for Google Play, in the same folder. `docs/APP-STORES.md` has what the stores ask for. Nothing in the repository changes. **Keep a copy of both signing files somewhere else:**
-without them the app can never be updated again.
+`.apk`, and an `.aab` for Google Play, in the same folder. `docs/APP-STORES.md` has what the stores ask for. Nothing in
+the repository changes. **Keep a copy of both signing files somewhere else:** without them the app can never be updated
+again.
 
 **One app for any university (Android):** add `"choose": true` to `app.json`. The app then starts with a page of its own
 where people type the address of their university's system or open the demo, which is the address in `url`. It connects

@@ -1,8 +1,10 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const { readAuthCookie, authCookie, appendCookie, HttpError } = require('./http');
 const { deviceLabel } = require('./device');
 const { facultyNames } = require('./org');
+const { rememberPerson } = require('./request-person');
 
 const COOKIE = 'scx_sid';
 const userCache = new WeakMap();
@@ -39,6 +41,7 @@ function createAuth({ db, sessions, secureCookies, idleMinutes = {}, fresh = asy
     // would keep an unattended admin or staff screen signed in forever.
     const background = req.headers['x-scholaryx-background'] === '1' && (req.method === 'GET' || req.method === 'HEAD');
     if (user && !background) await sessions.touch(token, session);
+    if (user) rememberPerson(req, { id: user.id, role: user.role, token });
     userCache.set(req, user);
     return user;
   }
@@ -54,6 +57,8 @@ function createAuth({ db, sessions, secureCookies, idleMinutes = {}, fresh = asy
     if (req) await sessions.destroy(tokenOf(req));
     const token = await sessions.create(user.id, req ? deviceLabel(req.headers['user-agent']) : '');
     appendCookie(res, authCookie(COOKIE, token, { maxAge: sessions.ttlSeconds, secure: secureNow() }));
+    if (req) rememberPerson(req, { id: user.id, role: user.role, token });
+    return crypto.hash('sha256', token, 'base64url').slice(0, 16);
   }
 
   async function endSession(req, res) {

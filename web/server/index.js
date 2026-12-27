@@ -580,6 +580,7 @@ async function buildSite(mode, siteHost, opened) {
       query: url.searchParams, // the language links keep a search, a category or a page number
       linkLive, // a button to a page that is off is left out
       legal: await legalPages(),
+      demo,
     });
     const html = withAssetVersions(banner(built, lang), publicDir);
     const headers = {
@@ -875,7 +876,7 @@ async function buildSite(mode, siteHost, opened) {
       if (page && page.legal && page.legal !== 'privacy' && !(await legalLive(page.legal))) throw new HttpError(404, 'not_found');
       if (page && page.siteMode && (!siteHost || siteMode.lockedMode())) throw new HttpError(404, 'not_found');
       if (page) {
-        const user = await auth.currentUser(req);
+        const user = page.view === 'login' && url.searchParams.get('app') === '1' ? null : await auth.currentUser(req);
         if (await applyAccess.pageRefused(apiCtx, req, pathname, user)) throw new HttpError(404, 'not_found');
         if (page.auth && !user) {
           const query = new URLSearchParams(auth.wasIdle(req) ? { reason: 'idle' } : {});

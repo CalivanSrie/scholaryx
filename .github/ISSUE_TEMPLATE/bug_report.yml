@@ -1,0 +1,60 @@
+name: Bug report · แจ้งข้อผิดพลาด
+description: Something in Scholaryx does not work as it should. English or Thai is fine.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everyone can read this report.** Leave out names, student numbers, real documents, passwords and the addresses of your servers.
+        Did you find a way to break in or to see other people's data? Do not write it here: use **Security → Report a vulnerability**.
+
+        **ทุกคนอ่านรายงานนี้ได้** กรุณาอย่าใส่ชื่อบุคคล รหัสนักศึกษา เอกสารจริง รหัสผ่าน หรือที่อยู่เซิร์ฟเวอร์ของท่าน
+        หากพบช่องโหว่ด้านความปลอดภัย อย่าแจ้งที่นี่ ให้ใช้ **Security → Report a vulnerability**
+  - type: input
+    id: version
+    attributes:
+      label: Scholaryx version · รุ่น
+      description: In web/package.json, or on the System health page of the back office
+      placeholder: "1.3.0"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do, step by step? · ทำอะไรบ้างตามลำดับ
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect, and what happened instead? · คาดว่าจะเกิดอะไร และเกิดอะไรขึ้นจริง
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Browser or phone · เบราว์เซอร์หรือโทรศัพท์
+      placeholder: Chrome on Windows 11
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database · ฐานข้อมูล
+      options:
+        - PostgreSQL
+        - json (trying it out)
+        - I do not know · ไม่ทราบ
+  - type: textarea
+    id: log
+    attributes:
+      label: Lines from the server log · ข้อความจากบันทึกของเซิร์ฟเวอร์
+      description: Read them first and take out names, addresses and keys.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it · ก่อนส่ง
+      options:
+        - label: This report holds no personal data, real document, password or key. · รายงานนี้ไม่มีข้อมูลส่วนบุคคล เอกสารจริง รหัสผ่าน หรือกุญแจ
+          required: true
+        - label: It is not a security problem. · ไม่ใช่ช่องโหว่ด้านความปลอดภัย
+          required: true

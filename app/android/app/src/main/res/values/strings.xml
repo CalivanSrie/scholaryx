@@ -4,5 +4,10 @@
     <string name="title_activity_main">Scholaryx</string>
     <string name="package_name">org.scholaryx.app</string>
     <string name="custom_url_scheme">org.scholaryx.app</string>
+    <string name="notices_channel">Notifications</string>
+    <plurals name="notices_new">
+        <item quantity="one">%d new notification</item>
+        <item quantity="other">%d new notifications</item>
+    </plurals>
     <string name="asset_statements" translatable="false">[]</string>
 </resources>

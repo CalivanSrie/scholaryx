@@ -1,5 +1,6 @@
 package org.scholaryx.app;
 
+import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -35,6 +36,9 @@ public class MainActivity extends BridgeActivity {
         config = new ServerChoice(this).load();
         registerPlugin(ShellPlugin.class);
         registerPlugin(ServerPlugin.class);
+        registerPlugin(NoticesPlugin.class);
+        registerPlugin(SignInPlugin.class);
+        SignInPlugin.restore(savedInstanceState);
         if (passkeys) {
             registerPlugin(PasskeyPlugin.class);
         }
@@ -72,6 +76,43 @@ public class MainActivity extends BridgeActivity {
         );
         if (needsLocalNetwork()) {
             askLocalNetwork.launch(LOCAL_NETWORK);
+        }
+        openNotice(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openNotice(intent);
+        openSignIn(intent);
+    }
+
+    @Override
+    public void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        SignInPlugin.keep(state);
+    }
+
+    private void openSignIn(Intent intent) {
+        if (intent == null || getBridge() == null || !SignInPlugin.isWaiting()) {
+            return;
+        }
+        String page = SignInPlugin.pageFor(intent.getDataString(), getBridge().getServerUrl());
+        if (page != null) {
+            intent.setData(null);
+            getBridge().getWebView().loadUrl(page);
+        }
+    }
+
+    private void openNotice(Intent intent) {
+        String id = intent == null ? null : intent.getStringExtra(NoticeBoard.OPEN);
+        if (id == null || getBridge() == null) {
+            return;
+        }
+        intent.removeExtra(NoticeBoard.OPEN);
+        String page = new NoticeStore(this).page(id);
+        if (page != null) {
+            getBridge().getWebView().loadUrl(page);
         }
     }
 

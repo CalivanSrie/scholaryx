@@ -14,7 +14,6 @@ const MODES = ['demo', 'real'];
 const PROVIDERS = ['cloudflare', 'google', 'amazon', 'aws', 'azure', 'microsoft', 'digitalocean', 'hetzner', 'vultr', 'linode', 'oracle', 'vercel', 'netlify', 'heroku',
   'sendgrid', 'mailgun', 'postmark', 'resend', 'sentry', 'algolia', 'turnstile', 'anthropic', 'openai', 'gmail', 'outlook', 'arkadianguard'];
 const DOMAIN = /\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|th|dev|app|ai|cloud|info|biz|me|us|uk|eu|asia)\b/gi;
-const OWN_DOMAINS = new Set(['edu.arkadianhaus.com', 'arkadianhaus.com']);
 const TOPICS = {
   privacy: [
     [/Personal Data Protection Act B\.E\. 2562/, /พ\.ศ\. 2562/],
@@ -54,6 +53,8 @@ const OLD_NOTICE = {
 const READER = 'u_legal_reader';
 
 const textOf = (doc, lang) => [doc.title[lang], ...doc.blocks.map((b) => b.text[lang])].join('\n');
+const headsOf = (doc) => doc.blocks.filter((b) => b.kind === 'heading').map((b) => b.text);
+const editionOf = (L, kind, templates = 1) => (L.documentOf(kind, 'demo').edition || { number: templates }).number;
 
 function ownerWords(root) {
   const line = fs.readFileSync(path.join(root, 'server', 'index.js'), 'utf8').split('\n')[0].replace(/^\/\/\s*/, '');
@@ -68,8 +69,7 @@ function cleanText(text, root, where) {
   for (const w of words) assert.ok(!lower.includes(w), `${where}: a word of the owner's name`);
   for (const bad of ['github', 'linkedin', 'http://', 'https://']) assert.ok(!lower.includes(bad), `${where}: ${bad}`);
   for (const p of PROVIDERS) assert.ok(!new RegExp(`\\b${p}\\b`).test(lower), `${where}: names the outside service ${p}`);
-  const domains = [...new Set((lower.match(DOMAIN) || []).map((d) => d.replace(/^.*@/, '')))].filter((d) => !OWN_DOMAINS.has(d));
-  assert.deepEqual(domains, [], `${where}: names another domain`);
+  assert.deepEqual(lower.match(DOMAIN) || [], [], `${where}: names a domain or an e-mail address`);
 }
 
 function filesUnder(dir, skip = () => false) {
@@ -141,7 +141,8 @@ async function upgradeScenario(db, legal, old) {
   assert.equal(snapshot(await everything(db)), afterReal, 'no row changed on the second start');
 
   const demo1 = await legal.migrateLegalAtStart({ db, mode: 'demo', log: { log() {} } });
-  assert.deepEqual(demo1.published.map((p) => `${p.kind}:${p.number}`).sort(), ['cookies:1', 'privacy:2', 'terms:1']);
+  const number = { cookies: editionOf(legal, 'cookies'), privacy: editionOf(legal, 'privacy', 2), terms: editionOf(legal, 'terms') };
+  assert.deepEqual(Object.fromEntries(demo1.published.map((p) => [p.kind, p.number])), number);
   const was = await db.getPrivacyNotice(old.id);
   assert.equal(was.status, 'retired', 'the old edition is kept, retired');
   assert.equal(was.number, 1);
@@ -149,7 +150,7 @@ async function upgradeScenario(db, legal, old) {
   assert.ok(await db.getPrivacyAck({ noticeId: old.id, userId: READER }), 'the acknowledgement of the old edition is kept');
   const current = (await db.listPrivacyNotices({ kind: 'privacy', audience: 'everyone', status: 'published', limit: 5 }));
   assert.equal(current.length, 1);
-  assert.equal(current[0].number, 2);
+  assert.equal(current[0].number, number.privacy);
   assert.equal(legal.contentOf(current[0]), legal.contentOf(legal.documentOf('privacy', 'demo')));
   const pending = await db.unackedNotice({ userId: READER, audiences: ['everyone', 'students'] });
   assert.ok(pending && pending.id === current[0].id, 'the reader of the old edition is asked to read the new one');
@@ -200,7 +201,7 @@ async function s13bLegalChecks({ check, root }) {
     assert.deepEqual(L.KINDS, ['privacy', 'terms', 'cookies']);
     for (const mode of MODES) {
       for (const kind of L.KINDS) {
-        const doc = L.documentOf(kind, mode);
+        const doc = L.standardText(kind, mode);
         const where = `${mode} ${kind}`;
         const read = svc.readNotice({ kind, audience: 'everyone', title: doc.title, blocks: doc.blocks });
         assert.deepEqual(read.title, doc.title, `${where}: the title was changed by the check`);
@@ -221,20 +222,60 @@ async function s13bLegalChecks({ check, root }) {
           assert.match(textOf(doc, 'th'), th, `${where} (th): ${th}`);
         }
       }
-      assert.ok(L.documentOf('privacy', mode).blocks.length > 30, `${mode}: the privacy notice is the full one, not the short first edition`);
+      assert.ok(L.standardText('privacy', mode).blocks.length > 30, `${mode}: the privacy notice is the full one, not the short first edition`);
+      if (mode === 'real') for (const kind of L.KINDS) assert.equal(L.contentOf(L.documentOf(kind, mode)), L.contentOf(L.standardText(kind, mode)), `${kind}: an institution always gets the template`);
     }
     const { NOTICE } = require(path.join(root, 'scripts', 'lib', 'demo-privacy-notice.js'));
     assert.equal(L.contentOf(NOTICE), L.contentOf(L.documentOf('privacy', 'demo')), 'the demo data script publishes the same notice as the server');
   });
 
-  await check('s13b legal: no document names a person, a profile, an outside service or a domain other than the demo site\'s own; normal mode names no domain at all', async () => {
+  await check('s13b legal: the texts that every installation gets, in normal and in demo mode, name no person, profile, outside service, domain or e-mail address, so nobody publishes a notice in the name of someone else', async () => {
     const L = legal();
-    for (const mode of MODES) {
-      for (const kind of L.KINDS) {
-        const doc = L.documentOf(kind, mode);
-        for (const lang of ['en', 'th']) cleanText(textOf(doc, lang), root, `${mode} ${kind} ${lang}`);
-        if (mode === 'real') for (const lang of ['en', 'th']) assert.deepEqual(textOf(doc, lang).match(DOMAIN) || [], [], `real ${kind} ${lang}: an install's text names no domain or e-mail`);
+    for (const mode of MODES) for (const kind of L.KINDS) for (const lang of ['en', 'th']) cleanText(textOf(L.standardText(kind, mode), lang), root, `${mode} ${kind} ${lang}`);
+  });
+
+  await check('s13b legal: a demo that brings its own texts publishes them with the number and the date of their last edition, its sections and editions numbered for it; without them a demo publishes the templates, and normal mode always does', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-legal-own-'));
+    try {
+      const place = (name, texts) => {
+        const folder = path.join(tmp, name, 'server', 'lib', 'legal');
+        fs.cpSync(path.join(root, 'server', 'lib', 'legal'), folder, { recursive: true });
+        const file = path.join(tmp, name, 'scripts', 'fixtures', 'site', 'legal.json');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        if (texts) fs.writeFileSync(file, JSON.stringify(texts));
+        return require(path.join(folder, 'index.js'));
+      };
+      const text = (name) => ({
+        title: { en: `${name} of a demo`, th: `${name} ของเดโม` },
+        editions: [{ date: '2026-03-01', en: 'the first edition.', th: 'ฉบับแรก' }, { date: '2026-05-09', mark: 'x', en: 'a second part.', th: 'ส่วนที่สอง' }],
+        sections: [{ en: 'First', th: 'แรก', parts: [{ en: 'One.', th: 'หนึ่ง' }, [{ en: 'a', th: 'ก' }, { en: 'b', th: 'ข' }]] }, { en: 'Changes', th: 'การเปลี่ยนแปลง', parts: ['editions'] }],
+      });
+      const bare = place('bare', null);
+      const own = place('own', { privacy: text('Privacy'), terms: text('Terms') });
+      for (const kind of own.KINDS) {
+        assert.equal(bare.contentOf(bare.documentOf(kind, 'demo')), bare.contentOf(bare.standardText(kind, 'demo')), `${kind}: a demo without its own texts`);
+        assert.equal(own.contentOf(own.documentOf(kind, 'real')), own.contentOf(own.standardText(kind, 'real')), `${kind}: normal mode`);
       }
+      assert.equal(own.contentOf(own.documentOf('cookies', 'demo')), own.contentOf(own.standardText('cookies', 'demo')), 'a document it does not bring is the template');
+      const terms = own.documentOf('terms', 'demo');
+      assert.deepEqual(headsOf(terms), [{ en: '1. First', th: '1. แรก' }, { en: '2. Changes', th: '2. การเปลี่ยนแปลง' }]);
+      assert.deepEqual(terms.blocks.filter((b) => b.kind === 'list').map((b) => b.text), [
+        { en: 'a\nb', th: 'ก\nข' },
+        { en: 'Edition 1, 1 March 2026: the first edition.\nEdition 2, 9 May 2026: a second part.', th: 'ฉบับที่ 1, 1 มีนาคม 2569: ฉบับแรก\nฉบับที่ 2, 9 พฤษภาคม 2569: ส่วนที่สอง' },
+      ]);
+      const db = await jsonDb(root, path.join(tmp, 'db.json'));
+      try {
+        const quiet = { log() {} };
+        const first = await own.migrateLegalAtStart({ db, mode: 'demo', log: quiet });
+        assert.deepEqual(Object.fromEntries(first.published.map((p) => [p.kind, p.number])), { privacy: 2, terms: 2, cookies: 1 });
+        const kept = await db.listPrivacyNotices({ kind: 'terms', status: 'published', limit: 5 });
+        assert.deepEqual(kept.map((n) => [n.number, n.publishedAt.slice(0, 10), n.title.en]), [[2, '2026-05-09', 'Terms of a demo']], 'a database made anew does not start again at edition 1');
+        assert.deepEqual((await own.migrateLegalAtStart({ db, mode: 'demo', log: quiet })).published, [], 'a second start changes nothing');
+      } finally {
+        await db.close();
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 
@@ -244,7 +285,7 @@ async function s13bLegalChecks({ check, root }) {
     for (const must of ['scx_sid', 'scx_lang', 'scx_2fa', 'scx_att']) assert.ok(names.includes(must), `the code scan found ${must}`);
     for (const lang of ['en', 'th']) {
       const real = textOf(L.documentOf('cookies', 'real'), lang);
-      const demo = textOf(L.documentOf('cookies', 'demo'), lang);
+      const demo = textOf(L.standardText('cookies', 'demo'), lang);
       for (const n of names) {
         assert.ok(real.includes(n), `normal-mode cookie notice (${lang}) does not name ${n}`);
         const spaced = n.startsWith('scx_') ? `scx_demo_${n.slice(4)}` : n;
@@ -363,10 +404,10 @@ async function s13bLegalChecks({ check, root }) {
           assert.match(html, new RegExp(`<html lang="${lang}"`));
           assert.ok(html.includes(`<h1 class="pn-title" id="pn-title">${doc.title[lang]}</h1>`), `${p} ${lang}: the heading`);
           assert.ok(html.includes(`<title>${doc.title[lang]} · `), `${p} ${lang}: the tab title`);
-          assert.match(html, /<p class="pn-meta" id="pn-meta">[^<]*1[^<]*<\/p>/, `${p} ${lang}: edition and date`);
+          assert.match(html, new RegExp(`<p class="pn-meta" id="pn-meta">[^<\\d]*${editionOf(L, kind)}\\b[^<]*</p>`), `${p} ${lang}: edition and date`);
           const body = article(html);
-          for (const s2 of L.SECTIONS[kind]) assert.ok(body.includes(`<h2 class="pv-notice-heading">${s2.number}. ${s2[lang]}</h2>`), `${p} ${lang}: section ${s2.number}`);
-          cleanText(body.replace(/<[^>]+>/g, ' '), root, `${p} ${lang}`);
+          for (const head of headsOf(doc)) assert.ok(body.includes(`<h2 class="pv-notice-heading">${head[lang]}</h2>`), `${p} ${lang}: section ${head[lang]}`);
+          if (!doc.edition) cleanText(body.replace(/<[^>]+>/g, ' '), root, `${p} ${lang}`);
           assert.ok(!/<p class="pn-message" id="pn-message" role="status">/.test(html), `${p} ${lang}: no "not published" message`);
         }
       }
@@ -395,7 +436,7 @@ async function s13bLegalChecks({ check, root }) {
       const published = await after.listPrivacyNotices({ status: 'published', limit: 9 });
       const drafts = await after.listPrivacyNotices({ status: 'draft', limit: 9 });
       await check('s13b legal: a normal-mode server start leaves the published documents alone and offers the current templates to the privacy office as drafts', async () => {
-        assert.deepEqual(published.map((n) => `${n.kind}:${n.number}:${n.createdBy}`).sort(), ['cookies:1:system', 'privacy:1:system', 'terms:1:system']);
+        assert.deepEqual(published.map((n) => `${n.kind}:${n.number}:${n.createdBy}`).sort(), ['cookies', 'privacy', 'terms'].map((kind) => `${kind}:${editionOf(legal(), kind)}:system`));
         assert.deepEqual(drafts.map((n) => n.kind).sort(), ['cookies', 'privacy', 'terms']);
         for (const d of drafts) assert.equal(legal().contentOf(d), legal().contentOf(legal().documentOf(d.kind, 'real')));
       });
@@ -422,4 +463,4 @@ async function s13bLegalChecks({ check, root }) {
   }
 }
 
-module.exports = { s13bLegalChecks };
+module.exports = { s13bLegalChecks, TOPICS, PROVIDERS, DOMAIN, textOf, headsOf, ownerWords, cookiesInCode, storageInCode };

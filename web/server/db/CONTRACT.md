@@ -1020,6 +1020,20 @@ createdAt, lastFetchedAt, fetches, revokedAt, version`.
   answers the count. Without `userId` or `all` it throws.
 - `calendarInvigilatedSlots({ userId, from, to, limit })`: read-only over the exam slots (see ExamSlot under exam timetable): slots with a `published` snapshot that are not `cancelled`, whose snapshot `invigilatorIds` holds the person and whose snapshot `date` is
   between the dates `from` and `to` (inclusive; either may be left out), by snapshot `date`, `start` and slot id; `limit` default 500 → `[{ id, sectionId, kind, cancel, published }]` (`cancel` true: a cancellation waiting to be published; `published`: the snapshot). Without `userId` it returns `[]`. One query.
+
+### Optional: notifications on a phone
+
+Needed only for the switch "Notifications on this phone" in the mobile app; without these methods the switch is not shown. PostgreSQL table `scx_notice_keys`,
+json `noticeKeys`. Built-in adapters: `notice-keys-*.js`. The key itself is never stored, only its `sha256` hex.
+NoticeKey: `{ id ('dn_' + uuid), userId, sessionId (the short id of the sign-in it belongs to), tokenHash (unique), device, lang, createdAt, lastUsedAt }`.
+
+- `addNoticeKey(key, { max })` → the row. A hash or id that exists gives `ConflictError('token')`. The person's oldest other rows beyond `max` (default 10) are removed.
+- `getNoticeKey(id)` / `findNoticeKeyByHash(hash)` → the row or `null`; `listNoticeKeys(userId)` → newest first.
+- `moveNoticeKey({ id, userId, sessionId })` → `true` when this person has the row; it now belongs to that sign-in.
+- `touchNoticeKey({ id, at })` → sets `lastUsedAt` only when it is empty or at least 10 minutes older than `at`; answers whether it wrote.
+- `deleteNoticeKeys({ id, userId, sessionId, unusedBefore })` → how many rows were removed: those that match all the given conditions (`unusedBefore` compares
+  `lastUsedAt`, or `createdAt` for a key that was never used). Without `id`, `userId` or `unusedBefore` it throws.
+
 ### Optional: data quality
 
 Needed only while `dataQuality` is on. Postgres table `scx_quality_ignores`; the json file keeps the

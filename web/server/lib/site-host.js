@@ -9,7 +9,8 @@ const { createNetwork, limitKeyOf } = require('./network');
 const { createRateLimiter, createFailureLock } = require('./rate-limit');
 const { createPrivateStore } = require('./private-store');
 const { useCookieSpace, readAuthCookie } = require('./http');
-const { applySecurityHeaders, secureCookiesFrom } = require('./security');
+const { applySecurityHeaders, secureCookiesFrom, clientIp } = require('./security');
+const { createTrafficLog, trafficDays } = require('./traffic-log');
 const { createJobs } = require('./jobs');
 const { markSessionsReset } = require('./session-db');
 const { withTimers } = require('./timers');
@@ -91,6 +92,8 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
   const addressLimit = createRateLimiter({ max: 5, windowMinutes: 30 });
   const quickTryLimit = createRateLimiter({ max: 60, windowMinutes: 10 });
   const demoSignInLimit = createRateLimiter({ max: DEMO_SIGN_INS.max, windowMinutes: DEMO_SIGN_INS.windowMinutes });
+  const keepVisits = trafficDays();
+  const traffic = keepVisits ? createTrafficLog({ dir: sm.privateRoot(), days: keepVisits, log }) : null;
   const fails = createPrivateStore(path.join(sm.privateRoot(), 'site-mode-locks.json'), { saveDelayMs: 200 });
   fails.prune((value, key) => key === 'locks' || key === 'devices');
   const ownerLock = createFailureLock({
@@ -435,7 +438,7 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
     clearSessions('demo');
     resetOwed = false;
     const { day, hour } = sm.bangkokDay();
-    const patch = hour >= 3 ? { demoResetOn: day } : {};
+    const patch = { demoResetAt: new Date().toISOString(), ...(hour >= 3 ? { demoResetOn: day } : {}) };
     if ((sm.readState().resetRequestedAt || '') === asked) patch.resetPending = false;
     sm.writeState(patch);
     resetRetry.clear();
@@ -461,7 +464,10 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
       } catch (err) {
         log.error(`[site-mode] demo reset: ${err.message}; it is tried again`);
         if (err.code === 'requests_running' || err.code === 'jobs_running') resetRetry.soon(asked);
-        else resetRetry.later(asked, RESET_RETRY_MAX_MS);
+        else {
+          resetRetry.later(asked, RESET_RETRY_MAX_MS);
+          sm.writeState({ demoResetFailedAt: new Date().toISOString() });
+        }
       } finally {
         if (inUse && !site && !stopped && !halfRestored(config)) {
           try {
@@ -551,6 +557,7 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
   function start() {
     return serial(async () => {
       if (stopped) return;
+      if (traffic) traffic.start();
       const wanted = sm.current();
       resetOwed = wanted === 'demo' && resetOnStart();
       try {
@@ -575,6 +582,7 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
   }
 
   async function handle(req, res) {
+    if (traffic) traffic.watch(req, res, clientIp(req, Boolean(config.app.server.trustProxy)));
     if (!site || busy || (active === 'real' && realBarred())) {
       applySecurityHeaders(res, { secureCookies: secureNow() });
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '5', 'Cache-Control': 'no-store', Connection: 'close' });
@@ -602,10 +610,12 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
     if (jobs) jobs.stop();
     fails.flush();
     await serial(closeSite);
+    if (traffic) await traffic.close();
   }
 
   function flushNow() {
     fails.flush();
+    if (traffic) traffic.flush();
     if (site && typeof site.flush === 'function') site.flush();
   }
 
@@ -669,6 +679,7 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
     ownerLock,
     ownerDevice,
     busy: () => busy,
+    traffic: () => (traffic ? traffic.state() : null),
   };
 
   return { start, handle, close, flush: flushNow, switchTo, resetNow, markNote, api, current: () => site, mode: () => active };

@@ -169,6 +169,9 @@ function checkReadiness({ config, settings, env = process.env, paths, envFiles =
   add('confirm', 'key-copy', 'key_copy', {}, 'A copy of the private secrets.env, SCX_BACKUP_KEY and SCX_ADMISSIONS_KEY is kept apart from the backups.');
   add('confirm', 'disk', 'disk', {}, 'The disk that holds the data is encrypted. Assignment hand-ins, problem-report photos and thesis files stored by version 1.0.0 are not encrypted until npm run uploads:organize has run once.', 'docs/UPDATING.md');
   add('confirm', 'history', 'history', {}, 'The change history is also sent to another computer.', 'SECURITY.md, section 11');
+  const visits = Number(env.SCX_TRAFFIC_LOG_DAYS) || 0;
+  if (visits) add('ok', 'traffic', 'traffic_ok', { n: visits }, `Visits are recorded for ${visits} days.`);
+  else add('confirm', 'traffic', 'traffic_off', {}, 'A record of visits (who connected, when and from which address) is kept somewhere for at least 90 days, as Thai law asks of service providers.', 'Set SCX_TRAFFIC_LOG_DAYS=90 in .env, or keep it in the log of your web server or network (SECURITY.md, section 11).');
   add('confirm', 'updates', 'updates', {}, 'Someone is responsible for installing updates soon after they come out.');
   add('confirm', 'outside-test', 'outside_test', {}, 'Someone outside the team has tested the installation.');
   return items;

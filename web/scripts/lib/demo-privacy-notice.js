@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 'use strict';
 
-const { privacyNotice, SECTIONS, CONTACT_EMAIL } = require('../../server/lib/legal/privacy');
+const { documentOf } = require('../../server/lib/legal');
 
-module.exports = { NOTICE: privacyNotice('demo'), SECTIONS, CONTACT_EMAIL };
+const { title, blocks } = documentOf('privacy', 'demo');
+
+module.exports = { NOTICE: { title, blocks } };

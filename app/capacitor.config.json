@@ -14,6 +14,7 @@
   },
   "android": {
     "allowMixedContent": false,
+    "minWebViewVersion": 113,
     "includePlugins": [
       "@capacitor/app-launcher"
     ]
@@ -23,7 +24,8 @@
   },
   "plugins": {
     "SystemBars": {
-      "style": "DARK"
+      "style": "DARK",
+      "initialViewportFitValueHint": "cover"
     }
   }
 }

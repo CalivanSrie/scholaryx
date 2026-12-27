@@ -1,0 +1,18 @@
+body:has(> .licences) {
+  grid-template-columns: minmax(0, 1fr);
+  place-items: start center;
+  padding: calc(env(safe-area-inset-top) + 1rem) max(1rem, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 1.5rem) max(1rem, env(safe-area-inset-left));
+}
+html:has(.licences) { scroll-padding-top: calc(env(safe-area-inset-top) + 4.25rem); }
+.licences { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; width: 100%; max-width: max(46rem, 50vw); line-height: 1.5; overflow-wrap: anywhere; }
+.licences::before { content: ""; position: fixed; inset: 0 0 auto; z-index: 1; height: env(safe-area-inset-top); background: rgb(11 22 64 / .88); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.licences h1 { margin: 0; }
+.licences h2 { margin: 1rem 0 0; font-size: 1.125rem; line-height: 1.4; }
+.licences a { color: #9CD3FF; }
+.licences__back { justify-self: start; display: inline-flex; align-items: center; gap: .25rem; min-height: 3rem; }
+.licences ul { display: grid; gap: .25rem; margin: 0; padding: 0; list-style: none; font-size: .9375rem; }
+.licences details { border: 1px solid rgb(150 180 255 / .26); border-radius: .75rem; background: rgb(255 255 255 / .05); }
+.licences details > p { padding: 0 1rem .5rem; font-size: .875rem; }
+.licences summary { padding: .75rem 1rem; font-weight: 600; cursor: pointer; }
+.licences pre { margin: 0; padding: .75rem 1rem 1rem; font-family: ui-monospace, monospace; font-size: .75rem; line-height: 1.5; white-space: pre-wrap; }
+.licences :focus-visible { outline: 2px solid #5EC2FF; outline-offset: 2px; }

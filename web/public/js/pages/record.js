@@ -17,7 +17,6 @@ import { pendingSection, closedSection } from '../components/record/pending.js';
 import { loadPhotos, photoOutcome, photoCard } from '../components/record/photo.js';
 import { viewsSection, historySection } from '../components/record/people.js';
 import { studentSearch } from '../components/record/search.js';
-import { holdBanner } from '../components/hold-notice.js';
 import { changeDetail } from '../components/record/case-detail.js';
 
 const params = new URLSearchParams(location.search);
@@ -389,8 +388,6 @@ start(async () => {
   $('#record-back').addEventListener('click', back);
   history.replaceState({ rec: 'view' }, '', location.href);
   S.me = me;
-  const banner = holdBanner(me);
-  if (banner) root().before(banner);
   const student = params.get('student') || '';
   const change = params.get('change') || '';
   const ownRecord = Boolean(me && me.records && me.records.own);

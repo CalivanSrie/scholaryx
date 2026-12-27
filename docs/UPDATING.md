@@ -167,6 +167,30 @@ the backup made in step 1.
 - **A fork with its own admissions adapter** has to add `deleteRound` and keep `academicYear` of a round
   (`web/server/db/ADMISSIONS_CONTRACT.md`). Without `deleteRound` admissions do not start.
 
+### 1.3.0 (2026-12-27): notifications on the phone, a calendar file and new legal texts
+
+- **PostgreSQL gets the table `scx_notice_keys`.** The server adds it at start-up. If yours may not change tables, do it
+  yourself as in [When the database user may not change tables](#when-the-database-user-may-not-change-tables).
+- **New drafts of the legal texts.** The standard privacy notice, terms of use and cookie notice now also describe
+  notifications on a phone and their cookie `scx_notices`, passkeys, calendar links, the bot check, connected systems,
+  payment slips, leave with medical certificates, what the app keeps on the phone, backups, and the times the Thai rules
+  of 2026 give for answering a request. A real installation gets them as drafts and keeps showing the text it published.
+  Compare them with yours in the privacy office and publish what fits, before people turn notifications on. The
+  templates are not legal advice.
+- **A request to see one's own data is due within 30 days**, also when the privacy office set a longer time. Requests
+  that were sent before the update keep the date they had, so look at the open ones once.
+- **A record of visits, if you need one.** Thai law asks service providers to keep traffic data for at least 90 days. If
+  your web server or network does not do it already, set `SCX_TRAFFIC_LOG_DAYS=90` in `.env`, after your privacy notice
+  says so ([SECURITY.md](../SECURITY.md#11-other)). It is off until then.
+- **Demo sites.** The legal texts of the demo no longer name anybody, because other people run demos too: say who runs
+  yours where you link to it. Its banner, the window with the sample accounts and the three public forms now warn that it
+  is only an example.
+- **The Android app.** Notifications, "Add to my calendar" into a calendar app and Google sign-in need app 1.3.0. Google
+  sign-in also needs `SCX_ANDROID_APP` on the server ([app/README.md](../app/README.md)). Older apps keep working without
+  them. If you build your own app, build it again.
+- **A fork with its own database adapter** adds the methods under "Optional: notifications on a phone" in
+  `web/server/db/CONTRACT.md`. Without them the switch is not shown.
+
 ## Database changes at start-up
 
 The server brings your data up to date when it starts. It only adds; nothing is deleted unless an entry under

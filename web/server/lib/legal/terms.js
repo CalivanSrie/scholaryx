@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 'use strict';
 
-const { DEMO_SITE, DEMO_EMAIL, paragraph, list, sections, numbered } = require('./blocks');
+const { paragraph, list, sections, numbered } = require('./blocks');
 
 const SECTIONS = numbered([
   ['About these terms', 'ข้อกำหนดนี้'],
@@ -31,14 +31,14 @@ const DEMO = {
   blocks: [
     section(1),
     paragraph(
-      `These Terms of Use apply to the Scholaryx demonstration site at ${DEMO_SITE} (the "demo site"). The demo site is operated by ArkadianHaus, an independent software developer brand based in Thailand ("we", "us", "our"). ArkadianHaus is a brand name, not a registered company. The demo site shows how the Scholaryx software works, using a fictional sample university. By using the demo site you agree to these terms. If you do not agree, please do not use it.`,
-      `ข้อกำหนดและเงื่อนไขการใช้งานฉบับนี้ใช้กับเว็บไซต์สาธิต Scholaryx ที่ ${DEMO_SITE} ("เว็บไซต์สาธิต") ซึ่งดำเนินการโดย ArkadianHaus แบรนด์ของนักพัฒนาซอฟต์แวร์อิสระในประเทศไทย ("เรา") ArkadianHaus เป็นชื่อแบรนด์ ไม่ใช่บริษัทที่จดทะเบียน เว็บไซต์สาธิตมีไว้แสดงการทำงานของซอฟต์แวร์ Scholaryx โดยใช้มหาวิทยาลัยตัวอย่างที่สมมติขึ้น การใช้เว็บไซต์สาธิตถือว่าท่านยอมรับข้อกำหนดนี้ หากท่านไม่ยอมรับ โปรดอย่าใช้เว็บไซต์สาธิต`,
+      'These Terms of Use apply to this demonstration site of the Scholaryx software (the "demo site"). The demo site is run by the institution, organisation or person that installed it ("we", "us", "our"). It shows how the Scholaryx software works, using a fictional sample university. By using the demo site you agree to these terms. If you do not agree, please do not use it.',
+      'ข้อกำหนดและเงื่อนไขการใช้งานฉบับนี้ใช้กับเว็บไซต์สาธิตของซอฟต์แวร์ Scholaryx แห่งนี้ ("เว็บไซต์สาธิต") ซึ่งดำเนินการโดยสถาบัน องค์กร หรือบุคคลที่ติดตั้งเว็บไซต์นี้ ("เรา") เว็บไซต์สาธิตมีไว้แสดงการทำงานของซอฟต์แวร์ Scholaryx โดยใช้มหาวิทยาลัยตัวอย่างที่สมมติขึ้น การใช้เว็บไซต์สาธิตถือว่าท่านยอมรับข้อกำหนดนี้ หากท่านไม่ยอมรับ โปรดอย่าใช้เว็บไซต์สาธิต',
     ),
 
     section(2),
     paragraph(
-      'Visitors sign in with shared demonstration accounts of a student, a teacher, a member of staff, an approver and an administrator. The text and files that you send are replaced with sample content before they are saved. Anyone who uses the same account can see the choices, dates and short numbers that you enter, and that something was sent. Everything that visitors enter is deleted every night at 03:00 Bangkok time (UTC+7), and whenever the service restarts. Some features of a real installation are switched off on the demo site, such as sending e-mail, online applications for admission and single sign-on, and uploads are limited in size.',
-      'ผู้เยี่ยมชมเข้าสู่ระบบด้วยบัญชีสาธิตที่ใช้ร่วมกัน ได้แก่ บัญชีนักศึกษา อาจารย์ บุคลากร ผู้อนุมัติ และผู้ดูแลระบบ ข้อความและไฟล์ที่ท่านส่งจะถูกแทนด้วยเนื้อหาตัวอย่างก่อนบันทึก ผู้ที่ใช้บัญชีเดียวกันจะเห็นตัวเลือก วันที่ และตัวเลขสั้นๆ ที่ท่านกรอก รวมถึงเห็นว่ามีการส่งรายการ ทุกสิ่งที่ผู้เยี่ยมชมกรอกจะถูกลบทุกคืนเวลา 03:00 น. ตามเวลาประเทศไทย (UTC+7) และทุกครั้งที่บริการเริ่มทำงานใหม่ ความสามารถบางอย่างของระบบจริงถูกปิดไว้บนเว็บไซต์สาธิต เช่น การส่งอีเมล การสมัครเข้าศึกษาออนไลน์ และการเข้าสู่ระบบแบบรวมศูนย์ และมีการจำกัดขนาดไฟล์ที่อัปโหลด',
+      'Visitors sign in with shared demonstration accounts of a student, a teacher, a member of staff, an approver and an administrator. The text and files that you send are replaced with sample content before they are saved. Anyone who uses the same account can see the choices, dates and short numbers that you enter, and that something was sent. Everything that visitors enter is deleted automatically every night at 03:00 Bangkok time (UTC+7), and on some demo sites also each time the service starts. Some features of a real installation are switched off on the demo site, such as sending e-mail, online applications for admission and single sign-on, and uploads are limited in size.',
+      'ผู้เยี่ยมชมเข้าสู่ระบบด้วยบัญชีสาธิตที่ใช้ร่วมกัน ได้แก่ บัญชีนักศึกษา อาจารย์ บุคลากร ผู้อนุมัติ และผู้ดูแลระบบ ข้อความและไฟล์ที่ท่านส่งจะถูกแทนด้วยเนื้อหาตัวอย่างก่อนบันทึก ผู้ที่ใช้บัญชีเดียวกันจะเห็นตัวเลือก วันที่ และตัวเลขสั้นๆ ที่ท่านกรอก รวมถึงเห็นว่ามีการส่งรายการ ทุกสิ่งที่ผู้เยี่ยมชมกรอกจะถูกลบโดยอัตโนมัติทุกคืนเวลา 03:00 น. ตามเวลาประเทศไทย (UTC+7) และเว็บไซต์สาธิตบางแห่งลบทุกครั้งที่บริการเริ่มทำงานใหม่ด้วย ความสามารถบางอย่างของระบบจริงถูกปิดไว้บนเว็บไซต์สาธิต เช่น การส่งอีเมล การสมัครเข้าศึกษาออนไลน์ และการเข้าสู่ระบบแบบรวมศูนย์ และมีการจำกัดขนาดไฟล์ที่อัปโหลด',
     ),
 
     section(3),
@@ -55,7 +55,7 @@ const DEMO = {
     list(
       [
         'enter real personal data, about yourself or anyone else, or upload real documents or photographs;',
-        'use the demo site for any unlawful purpose, or in breach of the Computer-Related Crime Act B.E. 2550 (2007);',
+        'use the demo site for any unlawful purpose, or in breach of the Computer-Related Crime Act B.E. 2550 (2007) and its amendments;',
         'try to gain access to parts of the demo site, or to the server behind it, that are not offered to visitors;',
         'upload malicious software, or content that is unlawful, defamatory or obscene, or that infringes the rights of others;',
         'disrupt or overload the demo site, or try to get around its security measures or limits;',
@@ -63,7 +63,7 @@ const DEMO = {
       ],
       [
         'กรอกข้อมูลส่วนบุคคลจริงของท่านหรือของผู้อื่น หรืออัปโหลดเอกสารหรือรูปภาพจริง',
-        'ใช้เว็บไซต์สาธิตเพื่อวัตถุประสงค์ที่ผิดกฎหมาย หรือฝ่าฝืนพระราชบัญญัติว่าด้วยการกระทำความผิดเกี่ยวกับคอมพิวเตอร์ พ.ศ. 2550',
+        'ใช้เว็บไซต์สาธิตเพื่อวัตถุประสงค์ที่ผิดกฎหมาย หรือฝ่าฝืนพระราชบัญญัติว่าด้วยการกระทำความผิดเกี่ยวกับคอมพิวเตอร์ พ.ศ. 2550 และที่แก้ไขเพิ่มเติม',
         'พยายามเข้าถึงส่วนของเว็บไซต์สาธิตหรือเครื่องแม่ข่ายเบื้องหลังที่ไม่ได้เปิดให้ผู้เยี่ยมชมใช้',
         'อัปโหลดโปรแกรมไม่พึงประสงค์ หรือเนื้อหาที่ผิดกฎหมาย หมิ่นประมาท ลามกอนาจาร หรือละเมิดสิทธิของผู้อื่น',
         'รบกวนหรือทำให้เว็บไซต์สาธิตทำงานเกินกำลัง หรือพยายามหลบเลี่ยงมาตรการความปลอดภัยหรือข้อจำกัดของเว็บไซต์',
@@ -71,8 +71,8 @@ const DEMO = {
       ],
     ),
     paragraph(
-      `If you find a security problem, please report it to us by e-mail at ${DEMO_EMAIL} instead of making use of it.`,
-      `หากท่านพบปัญหาด้านความปลอดภัย โปรดแจ้งเราทางอีเมล ${DEMO_EMAIL} แทนการใช้ประโยชน์จากปัญหานั้น`,
+      'If you find a security problem, please report it to us instead of making use of it.',
+      'หากท่านพบปัญหาด้านความปลอดภัย โปรดแจ้งเราแทนการใช้ประโยชน์จากปัญหานั้น',
     ),
 
     section(5),
@@ -89,8 +89,8 @@ const DEMO = {
 
     section(7),
     paragraph(
-      'The Scholaryx software is licensed under the MIT License. The sample university, its people and its content are fictional and are provided only for the demonstration. The names Scholaryx and ArkadianHaus are brand names of ArkadianHaus.',
-      'ซอฟต์แวร์ Scholaryx เผยแพร่ภายใต้สัญญาอนุญาต MIT มหาวิทยาลัยตัวอย่าง บุคคล และเนื้อหาในเว็บไซต์สาธิตเป็นข้อมูลสมมติและมีไว้เพื่อการสาธิตเท่านั้น ชื่อ Scholaryx และ ArkadianHaus เป็นชื่อแบรนด์ของ ArkadianHaus',
+      'The Scholaryx software is licensed under the MIT License. The sample university, its people and its content are fictional and are provided only for the demonstration. The names Scholaryx and ArkadianHaus belong to the makers of the software.',
+      'ซอฟต์แวร์ Scholaryx เผยแพร่ภายใต้สัญญาอนุญาต MIT มหาวิทยาลัยตัวอย่าง บุคคล และเนื้อหาในเว็บไซต์สาธิตเป็นข้อมูลสมมติและมีไว้เพื่อการสาธิตเท่านั้น ชื่อ Scholaryx และ ArkadianHaus เป็นของผู้พัฒนาซอฟต์แวร์',
     ),
 
     section(8),
@@ -119,20 +119,20 @@ const DEMO = {
 
     section(12),
     paragraph(
-      'We may update these terms. Each published edition has its own number and publication date, shown at the top of this page, and applies from that date. Earlier editions are kept and are available on request.',
-      'เราอาจปรับปรุงข้อกำหนดนี้ ข้อกำหนดแต่ละฉบับที่เผยแพร่มีเลขฉบับและวันที่เผยแพร่ของตนเอง แสดงไว้ที่ด้านบนของหน้านี้ และมีผลตั้งแต่วันที่เผยแพร่ ข้อกำหนดฉบับก่อนหน้ายังคงเก็บไว้และขอดูได้',
+      'We may update these terms. The edition and the date at the top of this page show which text applies and from when; the numbers start again when the demo data is made anew.',
+      'เราอาจปรับปรุงข้อกำหนดนี้ เลขฉบับและวันที่ด้านบนของหน้านี้แสดงว่าข้อความใดใช้บังคับและตั้งแต่เมื่อใด โดยเลขฉบับจะเริ่มนับใหม่เมื่อมีการสร้างข้อมูลสาธิตชุดใหม่',
     ),
 
     section(13),
     paragraph(
-      'These terms are governed by the laws of Thailand. Please contact us first: most issues can be settled by e-mail. If a dispute cannot be settled, the competent Thai courts have jurisdiction.',
-      'ข้อกำหนดนี้อยู่ภายใต้บังคับของกฎหมายไทย โปรดติดต่อเราก่อน เนื่องจากเรื่องส่วนใหญ่ตกลงกันได้ทางอีเมล หากไม่สามารถระงับข้อพิพาทได้ ให้ศาลไทยที่มีเขตอำนาจเป็นผู้พิจารณา',
+      'These terms are governed by the laws of Thailand. Please contact us first: most issues can be settled that way. If a dispute cannot be settled, the competent Thai courts have jurisdiction.',
+      'ข้อกำหนดนี้อยู่ภายใต้บังคับของกฎหมายไทย โปรดติดต่อเราก่อน เนื่องจากเรื่องส่วนใหญ่ตกลงกันได้ หากไม่สามารถระงับข้อพิพาทได้ ให้ศาลไทยที่มีเขตอำนาจเป็นผู้พิจารณา',
     ),
 
     section(14),
     paragraph(
-      `For any question about these terms, contact ArkadianHaus by e-mail at ${DEMO_EMAIL}, with "Terms" in the subject line.`,
-      `หากท่านมีคำถามเกี่ยวกับข้อกำหนดนี้ โปรดติดต่อ ArkadianHaus ทางอีเมล ${DEMO_EMAIL} และระบุคำว่า "Terms" ในหัวเรื่อง`,
+      'For any question about these terms, contact the institution, organisation or person that runs this demo site, as the Privacy Notice explains.',
+      'หากท่านมีคำถามเกี่ยวกับข้อกำหนดนี้ โปรดติดต่อสถาบัน องค์กร หรือบุคคลที่ดำเนินการเว็บไซต์สาธิตนี้ ตามที่อธิบายในประกาศความเป็นส่วนตัว',
     ),
   ],
 };
@@ -160,6 +160,9 @@ const REAL = {
       [
         'Keep your password secret and do not share your account with anyone.',
         'Set up two-step sign-in when the system asks you to.',
+        'Remove a passkey, and turn off notifications, on a device that you lose or give away. You can do both on your account page.',
+        'Keep private links, such as your calendar link, to yourself: anyone who has the link can read what it holds. Stop a link that others have seen.',
+        'Get the mobile application only from the University or from a place that it names, and keep it up to date.',
         'Sign out when you have finished, especially on a shared device.',
         'Tell the University at once if you think that someone else has used your account.',
         'You are responsible for what is done with your account, unless you have reported that it was misused.',
@@ -167,6 +170,9 @@ const REAL = {
       [
         'เก็บรักษารหัสผ่านเป็นความลับ และไม่ให้ผู้อื่นใช้บัญชีของท่าน',
         'ตั้งค่าการเข้าสู่ระบบสองขั้นตอนเมื่อระบบแจ้งให้ตั้งค่า',
+        'ลบพาสคีย์และปิดการแจ้งเตือนของอุปกรณ์ที่ท่านทำหายหรือให้ผู้อื่นไปแล้ว ทำได้ทั้งสองอย่างที่หน้าบัญชีของท่าน',
+        'เก็บลิงก์ส่วนตัว เช่น ลิงก์ปฏิทิน ไว้กับตนเอง เนื่องจากผู้ที่มีลิงก์อ่านรายการในลิงก์ได้ และหยุดลิงก์ที่มีผู้อื่นเห็นแล้ว',
+        'รับแอปพลิเคชันจากมหาวิทยาลัยหรือแหล่งที่มหาวิทยาลัยระบุเท่านั้น และอัปเดตให้เป็นรุ่นล่าสุด',
         'ออกจากระบบเมื่อใช้งานเสร็จ โดยเฉพาะบนอุปกรณ์ที่ใช้ร่วมกับผู้อื่น',
         'แจ้งมหาวิทยาลัยทันทีหากท่านเห็นว่ามีผู้อื่นใช้บัญชีของท่าน',
         'ท่านเป็นผู้รับผิดชอบต่อการกระทำที่เกิดขึ้นผ่านบัญชีของท่าน เว้นแต่ท่านได้แจ้งแล้วว่าบัญชีถูกใช้โดยมิชอบ',
@@ -180,7 +186,7 @@ const REAL = {
     ),
     list(
       [
-        'use the system for any unlawful purpose, or in breach of the Computer-Related Crime Act B.E. 2550 (2007);',
+        'use the system for any unlawful purpose, or in breach of the Computer-Related Crime Act B.E. 2550 (2007) and its amendments;',
         'gain or try to gain access to data, accounts or parts of the system that you are not authorised to use;',
         'submit false information or forged documents, or pretend to be another person;',
         'upload malicious software, or content that is unlawful, defamatory or obscene, or that infringes the rights of others;',
@@ -189,7 +195,7 @@ const REAL = {
         'use the personal data of others that you see in the system for anything other than your studies or duties.',
       ],
       [
-        'ใช้ระบบเพื่อวัตถุประสงค์ที่ผิดกฎหมาย หรือฝ่าฝืนพระราชบัญญัติว่าด้วยการกระทำความผิดเกี่ยวกับคอมพิวเตอร์ พ.ศ. 2550',
+        'ใช้ระบบเพื่อวัตถุประสงค์ที่ผิดกฎหมาย หรือฝ่าฝืนพระราชบัญญัติว่าด้วยการกระทำความผิดเกี่ยวกับคอมพิวเตอร์ พ.ศ. 2550 และที่แก้ไขเพิ่มเติม',
         'เข้าถึงหรือพยายามเข้าถึงข้อมูล บัญชี หรือส่วนของระบบที่ท่านไม่ได้รับอนุญาต',
         'ให้ข้อมูลเท็จหรือยื่นเอกสารปลอม หรือแอบอ้างเป็นบุคคลอื่น',
         'อัปโหลดโปรแกรมไม่พึงประสงค์ หรือเนื้อหาที่ผิดกฎหมาย หมิ่นประมาท ลามกอนาจาร หรือละเมิดสิทธิของผู้อื่น',
@@ -207,8 +213,8 @@ const REAL = {
 
     section(6),
     paragraph(
-      'Documents, approvals and signatures made through the system are electronic transactions under the Electronic Transactions Act B.E. 2544 (2001). Documents issued by the system may carry a verification code, which anyone who holds the document can check on the verification page.',
-      'เอกสาร การอนุมัติ และลายมือชื่อที่ทำผ่านระบบเป็นธุรกรรมทางอิเล็กทรอนิกส์ตามพระราชบัญญัติว่าด้วยธุรกรรมทางอิเล็กทรอนิกส์ พ.ศ. 2544 เอกสารที่ออกโดยระบบอาจมีรหัสตรวจสอบ ซึ่งผู้ถือเอกสารตรวจสอบได้ที่หน้าตรวจสอบเอกสาร',
+      'Documents, approvals and signatures made through the system are electronic transactions under the Electronic Transactions Act B.E. 2544 (2001) and its amendments. Documents issued by the system may carry a verification code, which anyone who holds the document can check on the verification page.',
+      'เอกสาร การอนุมัติ และลายมือชื่อที่ทำผ่านระบบเป็นธุรกรรมทางอิเล็กทรอนิกส์ตามพระราชบัญญัติว่าด้วยธุรกรรมทางอิเล็กทรอนิกส์ พ.ศ. 2544 และที่แก้ไขเพิ่มเติม เอกสารที่ออกโดยระบบอาจมีรหัสตรวจสอบ ซึ่งผู้ถือเอกสารตรวจสอบได้ที่หน้าตรวจสอบเอกสาร',
     ),
 
     section(7),

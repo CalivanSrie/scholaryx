@@ -57,6 +57,8 @@ export async function render(box) {
   const draw = async (fresh) => {
     const data = await privacyMe(fresh);
     const mine = Array.isArray(data.requests) ? data.requests : [];
+    const days = data.requestDays || 30;
+    const access = data.accessDays || days;
     const kind = h('select', {}, ...KINDS.map((k) => h('option', { value: k }, t(`privacy.kind.${k}`))));
     const explain = h('p', { class: 'field__hint', 'aria-live': 'polite' }, t(`privacy.kindHelp.${KINDS[0]}`));
     kind.addEventListener('change', () => { explain.textContent = t(`privacy.kindHelp.${kind.value}`); });
@@ -67,7 +69,7 @@ export async function render(box) {
     const submit = h('button', { type: 'submit', class: 'btn btn--primary' }, t('privacy.requests.send'));
     const form = h('form', { class: 'pv-panel' },
       h('h2', { class: 'pv-title' }, t('privacy.requests.title')),
-      h('p', { class: 'pv-hint' }, t('privacy.requests.intro', { days: data.requestDays || 30 })),
+      h('p', { class: 'pv-hint' }, access < days ? t('privacy.requests.introAccess', { days, access }) : t('privacy.requests.intro', { days })),
       h('p', { class: 'pv-hint' }, t('privacy.requests.noChange')),
       field(t('privacy.requests.kind'), kind), explain,
       field(t('privacy.requests.text'), text, t('privacy.requests.textHint')),

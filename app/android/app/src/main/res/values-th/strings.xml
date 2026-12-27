@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="notices_channel">การแจ้งเตือน</string>
+    <plurals name="notices_new">
+        <item quantity="other">มีเรื่องใหม่ %d เรื่อง</item>
+    </plurals>
+</resources>

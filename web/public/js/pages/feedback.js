@@ -4,6 +4,7 @@ import { $, h } from '../core/dom.js';
 import { t, pick, hasText } from '../core/i18n.js';
 import { formatDate } from '../core/format.js';
 import { errorText } from '../core/errors.js';
+import { nothingHere } from '../components/states.js';
 import { field, say } from './office-tabs.js';
 
 const P = 'fbk';
@@ -169,7 +170,10 @@ async function mineView(box, focusId) {
 
 start(async () => {
   const { me } = await boot({ page: 'feedback', titleKey: 'feedback.pageTitle' });
-  if (!(me && me.feedback && me.feedback.send)) return;
+  if (!(me && me.feedback && me.feedback.send)) {
+    $(`.${P}-page`).replaceChildren(nothingHere());
+    return;
+  }
   const options = await api('/feedback/options');
   const params = new URLSearchParams(location.search);
   followView($(`#${P}-view-follow`));

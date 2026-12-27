@@ -67,7 +67,7 @@ async function stage(root, me, { wide = true, page = 'home', hash = '', summary 
     'core/i18n.js': 'export const t = (k) => k;\n',
     'core/brand.js': 'export const wordmark = () => "W";\nexport const institutionName = () => "U";\n',
     'core/api.js': 'export const api = () => Promise.resolve(globalThis.__scxNav.summary);\n',
-    'core/app-shell.js': 'export const inApp = false;\nexport const opensInApp = () => true;\n',
+    'core/app-shell.js': 'export const inApp = false;\nexport const opensInApp = () => true;\nexport const stopPhoneNotices = async () => {};\n',
     'core/features.js': 'export const featureOn = () => true;\n',
     'core/menus.js': read(root, 'public', 'js', 'core', 'menus.js'),
     'core/credit.js': read(root, 'public', 'js', 'core', 'credit.js'),

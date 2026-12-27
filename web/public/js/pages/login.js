@@ -17,6 +17,7 @@ const ERRORS = {
   account_disabled: 'login.error.disabled',
   demo_password_live: 'login.error.demoPassword',
   missing_fields: 'login.error.missing',
+  app_sign_in_expired: 'sso.error.expired',
 };
 
 /** Too many wrong passwords says how long to wait; offline and other limits come from errorText. */
@@ -128,15 +129,19 @@ start(async () => {
   });
   if (branding.auth.passkey && !inApp) offerPasskey({ onDone: () => goHome(), onError: (err) => showText(passkeyText(err)) });
 
+  const appSignIn = branding.auth.ssoApp ? await import('../core/app-sign-in.js') : null;
+  const goOutside = appSignIn && appSignIn.starter();
   $('#btn-university').addEventListener('click', () => {
-    if (branding.auth.sso) location.assign('/api/auth/sso');
+    errorBox.hidden = true;
+    if (goOutside) goOutside(next).catch(() => showError('sso.error.failed'));
+    else if (branding.auth.sso) location.assign('/api/auth/sso');
     else toast(t('login.universityOff'));
   });
 
   // Only show the options the institution has turned on in the back office.
   passkeyBtn.hidden = !branding.auth.passkey;
-  $('#btn-university').hidden = branding.auth.sso !== true; // shown only when the admin has it fully set up
-  $('#login-or').hidden = !branding.auth.passkey && !branding.auth.sso;
+  $('#btn-university').hidden = branding.auth.sso !== true && !goOutside;
+  $('#login-or').hidden = !branding.auth.passkey && !branding.auth.sso && !goOutside;
   $('#forgot-row').hidden = !branding.auth.passwordReset;
   offerServerChange($('#server-row'), $('#change-server'));
 
@@ -162,7 +167,28 @@ start(async () => {
   if (ssoResult) {
     const known = ['off', 'failed', 'expired', 'cancelled', 'no_account', 'domain_not_allowed', 'account_disabled', 'account_conflict', 'privileged_account'];
     showError(`sso.error.${known.includes(ssoResult) ? ssoResult : 'failed'}`);
-    history.replaceState(null, '', '/login');
+  }
+  const appCode = params.get('signed-in');
+  const leftForApp = location.hash.slice(1);
+  if (ssoResult || appCode || params.has('app')) history.replaceState(null, '', '/login');
+  if (appCode && goOutside) {
+    submit.setAttribute('aria-busy', 'true');
+    submit.textContent = t('login.submitting');
+    appSignIn.finish(appCode).then((res) => {
+      next = backTo(res.next);
+      return res.twoFactor ? codeStep(res) : goHome(res.home);
+    }).catch((err) => {
+      showText(loginErrorText(err));
+      submit.removeAttribute('aria-busy');
+      submit.textContent = t('login.submit');
+    });
+  }
+  if (params.get('app') === '1' && appSignIn && !inApp) {
+    if (!ssoResult && appSignIn.isCode(leftForApp)) appSignIn.showWayBack(form, branding.auth.ssoApp, leftForApp);
+    else {
+      if (!ssoResult) showError('sso.error.expired');
+      errorBox.after(...appSignIn.wayBack(branding.auth.ssoApp));
+    }
   }
 });
 

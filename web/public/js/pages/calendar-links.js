@@ -8,6 +8,7 @@ import { toast } from '../core/toast.js';
 import { skeletons, errorState } from '../components/states.js';
 import { confirmBox } from '../components/confirm.js';
 import { withProof } from '../components/proof-dialog.js';
+import { calendarFileButton } from '../components/calendar-file.js';
 
 const SOURCE_KEYS = ['classes', 'exams', 'academic', 'assignments', 'bookings', 'appointments', 'activities'];
 const NUMBERS = [['pastDays', 0, 90], ['futureDays', 30, 400], ['maxFeeds', 1, 5], ['idleDays', 30, 730]];
@@ -39,10 +40,21 @@ async function load() {
     Object.assign(state, await api('/calendar/feeds'));
   } catch (err) {
     list.replaceChildren(errorState(load, err));
+    $('#cal-create').hidden = true;
     return;
   }
+  $('#cal-create').hidden = state.locked;
   drawList();
   drawForm();
+  drawFile();
+}
+
+function drawFile() {
+  if (!$('#cal-file').hidden) return;
+  $('#cal-file').hidden = !state.sources.length;
+  $('#cal-file-sources').replaceChildren(...state.sources.map((key) => h('label', { class: 'cal-check' },
+    h('input', { type: 'checkbox', value: key, checked: true }), h('span', {}, sourceName(key)))));
+  $('#cal-file-actions').replaceChildren(calendarFileButton(() => [...document.querySelectorAll('#cal-file-sources input:checked')].map((x) => x.value)));
 }
 
 function drawList() {

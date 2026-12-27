@@ -86,6 +86,9 @@ confirm. It changes nothing. Run it as the account that runs the server, before 
   by itself: a teacher, staff or admin account is joined to a university account only when its owner, already
   signed in with its password, then signs in with the university account. An account holding any admin right is
   never joined by itself, whether it is found by email or by number.
+- The Android app signs in with Google through the phone's browser. The browser is not signed in: it gets a code that
+  works once and for two minutes, opens only the app named in `SCX_ANDROID_APP`, and is worth nothing without the secret
+  that the app kept when it started.
 - Change roles carefully. The permission table is in `server/lib/access.js`; one file, checked on every page
   and API call.
 
@@ -327,6 +330,10 @@ Empty means no scan, and nothing about it is shown. Once set:
   are locked for everyone; the university sign-in, directory sync, translations and admissions are off; email goes
   only to `SCX_DEMO_EMAIL_DOMAIN` (none when it is empty); uploads are smaller (`SCX_DEMO_UPLOAD_MB`,
   `SCX_DEMO_QUOTA_MB`).
+- Visitors share the demo accounts, so the text and files they send are replaced with samples before they are saved
+  (`server/lib/demo-text.js`); choices, dates and short numbers stay as sent until the nightly reset. A banner on
+  every page and a note beside the try-out buttons ask them not to enter real data. The sample admin can look at the
+  back office but changes nothing.
 - `SCX_SITE_MODE_LOCK=real` (or `demo`) fixes the mode and hides every switch.
 
 ## 9. Email and the bot check
@@ -343,6 +350,11 @@ Empty means no scan, and nothing about it is shown. Once set:
 `app/capacitor.config.json` points at a computer on your desk (`http://10.0.2.2:3000`) with
 `"cleartext": true`, for trying it out on an emulator. Before publishing the app, change `server.url` to your
 https address and set `"cleartext": false`; `npm run release` in `app/` stops until both are done.
+`npm run release:android` leaves that file alone: it takes your address from the private folder and refuses one that
+is not https ([app/README.md](app/README.md#going-live)).
+
+Keep the signing key of your app (`signing.p12` and its password) off the web server and keep a copy of it: whoever
+has it can sign an update of your app, and without it you cannot.
 
 ## 11. Other
 
@@ -355,6 +367,21 @@ https address and set `"cleartext": false`; `npm run release` in `app/` stops un
 - **Logs.** Server logs and the change history never hold passwords, tokens or secret values. Send the server log
   and the change history to another computer as well (syslog or a log service), so someone who takes over the
   server cannot wipe their tracks.
+- **Record of visits (computer traffic data).** Section 26 of the Thai Computer-Related Crime Act and the ministry's
+  notification of 2021 (B.E. 2564) ask service providers to keep traffic data for at least 90 days. The list of
+  providers in it is broad: it names digital services for education and has no exception for small or free sites. This
+  is not legal advice, so ask your legal office. If your web server or network does not keep such a record already, set
+  `SCX_TRAFFIC_LOG_DAYS=90` (up to 730) in `.env`, and say in your privacy notice that you keep it.
+  - One line is written for each page or function that is opened: time, address, browser and system, account, role, a
+    mark of the session, the page or function, and the answer. A code shows which lines come from the same browser, also
+    when it used several accounts. What people type, keys inside addresses and the values after `?` are never written.
+    The files of a page, and a page refreshing itself, are left out.
+  - The lines are in `traffic/` in the private folder, one file a day, and the file of a day is deleted when its days are
+    over. Every line is sealed together with the one before it, so `npm run traffic` finds a line that was changed or
+    removed. Whoever controls the server could still replace the whole record and its key: send the files to another
+    computer as well if that matters to you.
+  - Only someone who works on the server can read it (`npm run traffic -- people`, `-- list`); the back office does not
+    show it. Keep the clock of the server in step with a time server.
 - **Personal data.** What the system keeps about people, where, for how long and who else receives it is listed
   in [docs/DATA-INVENTORY.md](docs/DATA-INVENTORY.md).
 
@@ -429,6 +456,11 @@ https address and set `"cleartext": false`; `npm run release` in `app/` stops un
 - With PostgreSQL, sessions are kept in the database as SHA-256 hashes, so sign-out, a role change or a closed
   account applies to every process at once. Scheduled jobs hold a lease, so a job runs once across processes, and
   automatic reminder mails are recorded (as key hashes) before they are sent, so they are never sent twice.
+- Notifications on a phone (Android app) use a key of their own: 32 random bytes, kept on the server only as a SHA-256
+  hash, that reads the new notices of one person and nothing else. It is not a sign-in and keeps none alive. It ends at
+  sign-out on that phone, with a new password, when the account is switched off and after 30 days without a check, and
+  a person has at most 10. No push service of another company is used. A calendar link is a secret address of the same
+  kind, which its owner can stop or replace at any time.
 - Client addresses are read from `X-Forwarded-For` or `CF-Connecting-IP` only from configured proxies; headers
   from any other source are ignored and logged once.
 - Small counts on the executive dashboard and in statistics files are hidden with one institution-wide pattern,
@@ -455,3 +487,12 @@ Report privately, never in a public issue, so the fix can go out before the prob
 
 Say what you found, how to repeat it, and what it lets someone do. We answer, fix it, release a new version and
 credit you in the release notes if you want. This project has no bug bounty.
+
+### Testing it yourself
+
+You are welcome to look for weaknesses, and we would like to hear what you find. Please:
+
+- **test a copy of your own.** `npm run sample` in `web/` fills one with made-up people, so nobody's data is at risk;
+- **leave the installations of other people alone**, and that includes our live demo: other visitors use it, and it runs on
+  services of other companies whose rules we cannot set aside;
+- report what you find privately, as above, and let the fix come out before you write about it.

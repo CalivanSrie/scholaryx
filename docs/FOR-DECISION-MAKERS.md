@@ -15,12 +15,16 @@ must sign, come back, and ask again whether it is done. Staff look for papers an
 4. The student follows each step and downloads the finished document. It carries a code, so an employer or another
    university can check that the document is real.
 
+The Android app can also show notifications on the phone to people who turn them on. iPhones have none.
+
 ## Start small
 
 Begin with document requests in one faculty or office. Everything else (student records, grades, registration, fees,
-scholarships, admissions, the university website) stays hidden until you decide to switch it on.
+scholarships, the university website) can be switched off, and then it is not shown. Most of it is on at first, so your
+IT team switches off what you will not use yet. Admissions starts off.
 
-You can look at it today, with nothing to install: [live demo](https://edu.arkadianhaus.com), with made-up data.
+You can look at it today, with nothing to install: [live demo](https://edu.arkadianhaus.com), with made-up data. Do not
+enter real personal data there: what you type or attach is saved as a sample, and everything is deleted every night.
 
 ## What it costs
 
@@ -32,7 +36,9 @@ You can look at it today, with nothing to install: [live demo](https://edu.arkad
 
 - An IT team that already runs servers and databases. Without one, this is not the right choice.
 - Someone in the registry who decides which documents and approval steps go online first.
-- Your data protection officer, to review the privacy notice and how long data is kept.
+- Your data protection officer, to check the privacy notice, terms of use and cookie notice (drafts from templates,
+  not legal advice), to set how long data is kept, and to answer privacy requests. A request to see one's data is due
+  within 30 days.
 - A security test by someone outside the team before real student data goes in.
 
 ## Risks to know
