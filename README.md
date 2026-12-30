@@ -54,10 +54,13 @@ What you get in return:
 
 Every page works on a phone, a tablet and a computer, in English and Thai. The university, its people and all data in
 these pictures are made up, and the photos were made with AI. You can press every button yourself in the
-[live demo](https://edu.arkadianhaus.com), or watch one request go from the student to the finished document, in 76
-seconds and without sound:
-[English](https://github.com/CalivanSrie/scholaryx/releases/download/v1.3.0/scholaryx-tour-en.mp4) ·
-[Thai](https://github.com/CalivanSrie/scholaryx/releases/download/v1.3.0/scholaryx-tour-th.mp4).
+[live demo](https://edu.arkadianhaus.com), or watch one request go from the student to the finished document on YouTube:
+
+- **On a computer, about a minute:** [English](https://youtu.be/gPQpE9_3BPE) · [Thai](https://youtu.be/H6QnTxwGN9o)
+- **On a phone, 45 seconds:** [English](https://www.youtube.com/shorts/sWqWhMbVcB4) ·
+  [Thai](https://www.youtube.com/shorts/FTlyu0cYmag)
+
+The voice in these films was made with AI.
 
 ### 🖥️ On a computer
 
