@@ -206,10 +206,13 @@ registerType('activity-attendance', {
     const student = ctx.state.students.get(key);
     if (!student) return { errors: [{ column: 'student_number', code: 'unknown_reference' }] };
     if (student.id === ctx.user.id) return { errors: [{ column: 'student_number', code: 'own_request' }] };
-    if (!svc.rights.fits(student, a)) return { errors: [{ column: 'student_number', code: 'invalid' }] };
+    if (!svc.rights.fits(student, a)) return { errors: [{ column: 'student_number', code: 'unknown_reference' }] };
     if (a.signUp === 'required') {
       const seat = await ctx.db.getSignUp({ activityId: a.id, userId: student.id });
-      if (!seat || seat.status !== 'signed_up') return { errors: [{ column: 'student_number', code: 'invalid' }] };
+      if (!seat || seat.status !== 'signed_up') {
+        const known = seat || svc.rights.managesRoot(ctx.user) || svc.rights.homeUnits(student).includes(a.unitId);
+        return { errors: [{ column: 'student_number', code: known ? 'invalid' : 'unknown_reference' }] };
+      }
     }
     return { value: { activityId: a.id, unitId: a.unitId, sessionId: session.id, userId: student.id } };
   },

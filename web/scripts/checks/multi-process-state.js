@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -10,6 +10,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { startServer, send } = require('./fuzz-server');
 const { testPort } = require('../lib/ports');
+const { concurrencyChecks } = require('./concurrency-safety');
 
 const hex = () => crypto.randomBytes(4).toString('hex');
 const HOUR = 3600e3;
@@ -179,7 +180,7 @@ async function settingsChecks({ check, root }) {
       assert.equal(withFileLock(file, () => 'saved', { log: quiet }), 'saved');
       assert.equal(fs.existsSync(file), false);
       fs.writeFileSync(file, '');
-      assert.equal(withFileLock(file, () => 'saved', { waitMs: 50, log: quiet }), 'saved');
+      assert.throws(() => withFileLock(file, () => 'saved', { waitMs: 50, log: quiet }), (err) => err.code === 'lock_busy', 'no lock, no work');
       assert.equal(fs.existsSync(file), true, 'the lock of another process is left alone');
     });
 
@@ -408,6 +409,7 @@ async function liveChecks({ check, root }) {
 async function multiProcessStateChecks({ check, root }) {
   await settingsChecks({ check, root });
   await memoryChecks({ check });
+  await concurrencyChecks({ check, root });
   if (process.env.SCX_DB_ADAPTER === 'postgres' && process.env.SCX_DB_URL) await liveChecks({ check, root });
 }
 

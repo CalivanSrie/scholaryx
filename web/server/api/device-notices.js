@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -67,8 +67,8 @@ function register(route, ctx) {
     }
 
     const { startSession, endSession, endAllSessions, endSessionById } = auth;
-    auth.startSession = async (res, user, req) => {
-      const sessionId = await startSession(res, user, req);
+    auth.startSession = async (res, user, req, options) => {
+      const sessionId = await startSession(res, user, req, options);
       const id = cookieId(req);
       if (id) {
         await quietly('a phone could not be tied to its new sign-in', async () => {
@@ -120,11 +120,10 @@ function register(route, ctx) {
     const current = (await auth.listSessions(req, user.id)).find((s) => s.current);
     if (!current) throw new HttpError(401, 'unauthorized');
     const token = crypto.randomBytes(32).toString('base64url');
-    const cookieLang = /(?:^|;\s*)scx_lang=([a-z]{2,3})(?:;|$)/.exec(String(req.headers.cookie || ''));
     const known = (await ctx.noticesFor(user)).items.map(idOf);
     const key = await db.addNoticeKey({
       id: `dn_${crypto.randomUUID()}`, userId: user.id, sessionId: current.id, tokenHash: hashOf(token), device: deviceLabel(req.headers['user-agent']),
-      lang: cookieLang ? cookieLang[1] : null, createdAt: new Date().toISOString(),
+      lang: languages.cookieOf(req.headers.cookie) || null, createdAt: new Date().toISOString(),
     }, { max: MAX_KEYS });
     setCookie(res, key.id);
     audit('notice_key_created', user, key.id);

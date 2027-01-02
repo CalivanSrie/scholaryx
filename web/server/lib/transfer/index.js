@@ -6,6 +6,9 @@ const { HttpError } = require('../http');
 const S = require('../grades/scale');
 const live = require('./live');
 const { createFileStore } = require('../integrity/files');
+const { turnFor } = require('../upload-quota');
+const { eachRow } = require('../unused-files');
+const { startWithRecord } = require('../workflow/start-with');
 
 const TYPE = 'transfer.request';
 const DB_METHODS = ['getTransferRequest', 'listTransferRequests', 'countTransferRequests', 'saveTransferRequest', 'createTransferCredits', 'listTransferCredits', 'getTransferCredit', 'voidTransferCredit'];
@@ -177,6 +180,7 @@ function createTransfer({ db, settings, access, features = null, engine = () => 
 
   async function filesOk(student, ids) {
     if (!Array.isArray(ids) || ids.length > MAX_FILES || !ids.every((id) => typeof id === 'string' && files && files.find(student.studentId, id))) throw invalid({ evidenceIds: 'invalid' });
+    for (const id of ids) if (!(await files.keep(student.studentId, id))) throw invalid({ evidenceIds: 'invalid' });
     return [...new Set(ids)];
   }
 
@@ -241,14 +245,15 @@ function createTransfer({ db, settings, access, features = null, engine = () => 
     r.caseId = caseId;
     r.submittedDigest = submittedDigest(r);
     r.digest = fullDigest(r);
-    const saved = await db.saveTransferRequest({ ...r, status: 'pending' }, { expectedVersion: r.version || 0 });
-    try {
-      await e.start({ id: caseId, type: TYPE, subjectUserId: student.id, createdBy: creator.id, unitId: student.orgUnitId || null, title: { en: 'Credit transfer request', th: 'คำขอเทียบโอนหน่วยกิต' }, payload: { requestId: r.id, count: r.items.length, digest: r.submittedDigest, decisions: r.digest } });
-    } catch (err) {
-      await db.saveTransferRequest({ ...saved, status: 'withdrawn', caseId: null }, { expectedVersion: saved.version }).catch(() => {});
-      throw err;
-    }
-    return saved;
+    const next = { ...r, status: 'pending' };
+    return startWithRecord({
+      db, step: ['saveTransferRequest', next, { expectedVersion: r.version || 0 }], record: { ...next, version: (r.version || 0) + 1 }, log,
+      start: (save) => e.start({
+        id: caseId, type: TYPE, subjectUserId: student.id, createdBy: creator.id, unitId: student.orgUnitId || null, title: { en: 'Credit transfer request', th: 'คำขอเทียบโอนหน่วยกิต' },
+        payload: { requestId: r.id, count: r.items.length, digest: r.submittedDigest, decisions: r.digest }, save: save && save.create,
+      }),
+      undo: (made) => db.saveTransferRequest({ ...made, status: 'withdrawn', caseId: null }, { expectedVersion: made.version }).catch(() => {}),
+    });
   }
 
   svc.submit = async (user, body, { prove }) => {
@@ -276,7 +281,7 @@ function createTransfer({ db, settings, access, features = null, engine = () => 
   svc.withdraw = async (user, id) => {
     const r = typeof id === 'string' && ID.test(id) ? await db.getTransferRequest(id) : null;
     if (!r || r.userId !== user.id) throw fail(404, 'not_found');
-    if (r.status === 'draft') {
+    if (r.status === 'draft' || (r.status === 'pending' && !(await caseOf(r)))) {
       const saved = await db.saveTransferRequest({ ...r, status: 'withdrawn' }, { expectedVersion: r.version });
       return { request: requestOut(saved) };
     }
@@ -343,9 +348,18 @@ function createTransfer({ db, settings, access, features = null, engine = () => 
 
   svc.saveEvidence = async (user, buffer) => {
     if (!isStudent(user) || !files) throw fail(404, 'not_found');
-    const saved = await files.save(user.studentId, buffer);
+    const saved = await files.save(user.studentId, buffer, { turn: turnFor(uploads, user, buffer) });
     return { id: saved.id, size: saved.size };
   };
+
+  svc.kept = files ? {
+    db, files,
+    named: async () => {
+      const ids = new Set();
+      await eachRow((page) => db.listTransferRequests(page), (r) => (r.evidenceIds || []).forEach((id) => ids.add(id)));
+      return ids;
+    },
+  } : null;
 
   svc.decideItems = async (user, id, body) => {
     const r = typeof id === 'string' && ID.test(id) ? await db.getTransferRequest(id) : null;

@@ -68,7 +68,7 @@ function createDictionaries(publicDir) {
 
 /** The language to show: ?lang=, then the visitor's saved choice (cookie), then the institution default. */
 function pickLang(url, cookies, settings, user = null, device = '') {
-  return languages.choose({ query: url.searchParams.get('lang'), cookie: cookies.scx_lang, user, device }, settings);
+  return languages.choose({ query: url.searchParams.get('lang'), cookie: languages.savedChoice(cookies).value, user, device }, settings);
 }
 
 function safeHost(value) {
@@ -1165,7 +1165,7 @@ function robotsTxt(origin, { folder = '', pages = [] } = {}) {
 }
 
 /** Every public page in both languages, each pointing at its other-language twin. */
-function sitemapXml(origin, defaultLang, paths = PUBLIC_PATHS, langs = LANGS) {
+function sitemapXml(origin, defaultLang, paths = PUBLIC_PATHS, langs = LANGS, { signIn = true } = {}) {
   const hrefFor = (p, code) => `${origin}${code === defaultLang ? p : `${p}?lang=${code}`}`;
   const urls = paths.flatMap((p) => langs.map((code) => `  <url>
     <loc>${esc(hrefFor(p, code))}</loc>
@@ -1173,10 +1173,9 @@ ${(langs.length > 1 ? langs : []).map((alt) => `    <xhtml:link rel="alternate" 
   </url>`));
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-${urls.join('\n')}
-  <url>
+${[...urls, ...(signIn ? [`  <url>
     <loc>${esc(`${origin}/login`)}</loc>
-  </url>
+  </url>`] : [])].join('\n')}
 </urlset>
 `;
 }

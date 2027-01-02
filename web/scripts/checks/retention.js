@@ -58,7 +58,7 @@ async function retentionChecks({ check, root }) {
   try {
     await check('retention: every kind starts off, the public list is empty, the office sees every kind of a system that is on with its range and default, kinds without adapter methods are absent', async () => {
       const keys = x.liveKinds().map((k) => k.key);
-      assert.deepEqual(keys, ['signIns', 'gradeViews', 'recordViews', 'dataAccess', 'announcementPeople', 'metricSnapshots', 'apiCalls', 'webhookDeliveries', 'calendarFeedsRevoked', 'feedbackNamed', 'issuePhotos', 'privacyRequestsClosed', 'siteMessages']);
+      assert.deepEqual(keys, ['signIns', 'gradeViews', 'recordViews', 'dataAccess', 'classListViews', 'assistViews', 'integrityViews', 'announcementPeople', 'metricSnapshots', 'apiCalls', 'webhookDeliveries', 'calendarFeedsRevoked', 'feedbackNamed', 'issuePhotos', 'privacyRequestsClosed', 'siteMessages', 'unusedFiles']);
       assert.deepEqual((await call('GET', '/api/retention/kinds', { user: await user('student') })).out, { kinds: [] });
       const office = (await call('GET', '/api/retention/rules', { user: await user('dpoA') })).out;
       assert.equal(office.kinds.length, keys.length);

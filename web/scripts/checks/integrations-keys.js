@@ -56,6 +56,21 @@ async function integrationsKeyChecks({ check, root }) {
       }
     });
 
+    await check('integrations keys asvs3 4.1.5: every answer is signed for the key that asked, together with the address that was asked, so the other system sees when it was changed or belongs to another question', async () => {
+      const { verify } = require('../../server/lib/integrations/egress');
+      const k = await keyFor('igA', { scopes: ['org.read'] });
+      const other = await keyFor('igA', { scopes: ['org.read'] });
+      const asked = '/api/v1/org/units?limit=1';
+      const r = await api(asked, { key: k.secret });
+      const header = r.res.headers['x-scholaryx-signature'];
+      const now = x.clock();
+      assert.equal(verify(sha(k.secret), `GET ${asked}\n${r.res.sent}`, header, { now }), true);
+      for (const [what, key, text] of [
+        ['a changed answer', k, `GET ${asked}\n${r.res.sent.replace('"id"', '"Id"')}`], ['another question', k, `GET /api/v1/org/units\n${r.res.sent}`], ['another key', other, `GET ${asked}\n${r.res.sent}`],
+      ]) assert.equal(verify(sha(key.secret), text, header, { now }), false, what);
+      assert.equal(verify(sha(k.secret), `GET ${asked}\n${r.res.sent}`, header, { now: now + 301000 }), false, 'an old answer');
+    });
+
     await check('integrations keys: allowFrom limits the caller address (403 address_not_allowed, logged), a missing scope is 403 scope_missing, the per-key limit answers 429 with Retry-After', async () => {
       const k = await keyFor('igA', { scopes: ['org.read'], allowFrom: ['203.0.113.0/24', '2001:db8::1'], ratePerMinute: 3 });
       assert.deepEqual((await db.getApiKey(k.key.id)).allowFrom, ['203.0.113.0/24', '2001:db8::1']);

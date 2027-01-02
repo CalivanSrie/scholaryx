@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { HttpError } = require('./http');
 const { sha256 } = require('./uploads');
+const { turnFor } = require('./upload-quota');
 const { checkUpload } = require('./file-checks/pool');
 const { subjectUnit } = require('./workflow/types');
 const { assertOwnOpen } = require('./protected-holds');
@@ -201,19 +202,20 @@ function createRecordPhotoFlow({ db, access, uploads, settings, features = null,
       requireOn();
       await refuseSecond(user.id);
       await tidy(user.id);
-      const saved = [];
-      let row;
-      try {
-        saved.push(await uploads.save(photo, { owner: user.studentId, area: AREA, ext: 'webp' }));
-        saved.push(await uploads.save(avatar, { owner: user.studentId, area: AREA, ext: 'webp' }));
-        row = await addRow(user, {
-          kind: 'photo', storeId: saved[0], sha256: sha256(photo), size: photo.length, width: shape.width, height: shape.height,
-          avatarStoreId: saved[1], avatarSha256: sha256(avatar), avatarSize: avatar.length, crop,
-        });
-      } catch (err) {
-        for (const id of saved) await dropFile(id);
-        throw err;
-      }
+      const row = await turnFor(uploads, user, photo.length + avatar.length)(async () => {
+        const saved = [];
+        try {
+          saved.push(await uploads.save(photo, { owner: user.studentId, area: AREA, ext: 'webp' }));
+          saved.push(await uploads.save(avatar, { owner: user.studentId, area: AREA, ext: 'webp' }));
+          return await addRow(user, {
+            kind: 'photo', storeId: saved[0], sha256: sha256(photo), size: photo.length, width: shape.width, height: shape.height,
+            avatarStoreId: saved[1], avatarSha256: sha256(avatar), avatarSize: avatar.length, crop,
+          });
+        } catch (err) {
+          for (const id of saved) await dropFile(id);
+          throw err;
+        }
+      });
       return startCase(user, row);
     });
   }

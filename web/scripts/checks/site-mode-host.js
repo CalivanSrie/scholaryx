@@ -42,11 +42,16 @@ async function bodyChecks({ check }) {
     ['form', (req) => H.readFormBody(req), 'a=1'],
   ];
   const READ_AT = 120;
+  const OWN_PATH = '/cut-off-check';
 
   async function exchange(read, { send, length, chunk, cutAt }) {
     let finished;
     const outcome = new Promise((r) => { finished = r; });
     const server = http.createServer(async (req, res) => {
+      if (req.url !== OWN_PATH) {
+        res.writeHead(404).end();
+        return;
+      }
       const gone = new Promise((r) => req.socket.once('close', r));
       await sleep(READ_AT);
       if (send === 'before') await gone;
@@ -60,7 +65,7 @@ async function bodyChecks({ check }) {
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const headers = length === null ? { 'Transfer-Encoding': 'chunked' } : { 'Content-Length': String(length) };
-    const out = http.request({ host: '127.0.0.1', port: server.address().port, method: 'POST', headers });
+    const out = http.request({ host: '127.0.0.1', port: server.address().port, path: OWN_PATH, method: 'POST', headers });
     out.on('error', () => {});
     const answer = new Promise((r) => {
       out.on('response', (res) => {

@@ -2,6 +2,7 @@
 
 const { clientIp } = require('./security');
 const { deviceLabel } = require('./device');
+const { createGuessLimiter, isShared } = require('./attempts');
 
 const RETENTION_DAYS = 180;
 const COALESCE_MS = { too_many_attempts: 15 * 60000, default: 60000 };
@@ -9,9 +10,84 @@ const FAILED_PER_DAY = 50;
 const MEMORY_MAX = 20000;
 const METHODS = new Set(['password', 'passkey', 'sso', 'two_step']);
 
-function createSignIns({ db, features, config, demo = false }) {
+const DAY_MS = 86400000;
+const DAY_MINUTES = 24 * 60;
+const MANY_FAILURES = 5;
+const UNUSED_DAYS = 175;
+const NOT_A_GUESS = new Set(['account_disabled', 'account_conflict', 'demo_password', 'temporary_password_expired', 'not_confirmed']);
+
+function createSignIns({ db, features, config, demo = false, mail = null }) {
   const trustProxy = () => Boolean(((config && config.app && config.app.server) || {}).trustProxy);
   const usable = () => typeof db.addSignIn === 'function' && features.on('signInStats');
+
+  const failures = new Map();
+  const toldOn = new Map();
+  const isoOf = (ms) => new Date(ms).toISOString();
+
+  function makeRoom(map) {
+    if (map.size >= MEMORY_MAX) map.delete(map.keys().next().value);
+  }
+
+  const triesOfAll = createGuessLimiter(db, 'sign-in-watch', { max: MANY_FAILURES, windowMinutes: DAY_MINUTES, memory: null });
+  const toldByAll = createGuessLimiter(db, 'sign-in-told', { max: 1, windowMinutes: DAY_MINUTES, memory: null });
+
+  async function countFailure(user, reason, now) {
+    if (NOT_A_GUESS.has(reason)) return;
+    if (isShared(db)) {
+      await triesOfAll.take(user.id);
+      return;
+    }
+    const before = failures.get(user.id);
+    failures.delete(user.id);
+    makeRoom(failures);
+    failures.set(user.id, { n: before && now - before.at < DAY_MS ? before.n + 1 : 1, at: now });
+  }
+
+  async function failuresBefore(user, now) {
+    if (isShared(db)) {
+      const many = await triesOfAll.isBlocked(user.id);
+      await triesOfAll.reset(user.id);
+      return many ? MANY_FAILURES : 0;
+    }
+    const tries = failures.get(user.id);
+    failures.delete(user.id);
+    return tries && now - tries.at < DAY_MS ? tries.n : 0;
+  }
+
+  async function firstToday(key, now) {
+    if (isShared(db)) return (await toldByAll.take(key)) === 0;
+    if (now - (toldOn.get(key) ?? -Infinity) < DAY_MS) return false;
+    toldOn.delete(key);
+    makeRoom(toldOn);
+    toldOn.set(key, now);
+    return true;
+  }
+
+  async function tell(user, kind, details, now) {
+    if (await firstToday(`${user.id}|${kind}`, now)) mail.unusualSignIn(user, kind, details);
+  }
+
+  async function longUnused(user, now) {
+    if (!usable() || typeof db.listSignIns !== 'function' || typeof db.countSignInsBefore !== 'function') return false;
+    const since = isoOf(now - UNUSED_DAYS * DAY_MS);
+    if (!(Date.parse(user.createdAt || '') < Date.parse(since))) return false;
+    if ((await db.listSignIns(user.id, { from: since, to: isoOf(now), ok: true, limit: 1 })).length) return false;
+    return (await db.countSignInsBefore({ before: since })) > 0;
+  }
+
+  async function watch(user, { ok, reason, ended }, now) {
+    if (demo || !mail || typeof mail.unusualSignIn !== 'function') return;
+    if (!ok) {
+      await countFailure(user, reason, now);
+      if (ended) await tell(user, 'second_step', {}, now);
+      return;
+    }
+    const unused = longUnused(user, now);
+    unused.catch(() => {});
+    const count = await failuresBefore(user, now);
+    if (count >= MANY_FAILURES) await tell(user, 'after_failures', { count }, now);
+    else if (await unused) await tell(user, 'long_unused', {}, now);
+  }
 
   const seen = new Map();
   const perDay = new Map();
@@ -37,8 +113,9 @@ function createSignIns({ db, features, config, demo = false }) {
     return true;
   }
 
-  function record(req, user, { ok, method, reason = '' }, now = Date.now()) {
-    if (!user || !user.id || !usable() || !METHODS.has(method)) return;
+  function record(req, user, { ok, method, reason = '', ended = false }, now = Date.now()) {
+    if (!user || !user.id || !METHODS.has(method)) return;
+    watch(user, { ok, reason, ended }, now).catch((err) => console.warn(`[sign-ins] could not look for unusual sign-ins: ${err.message}`));
     const row = {
       userId: user.id,
       ok: Boolean(ok),
@@ -48,6 +125,10 @@ function createSignIns({ db, features, config, demo = false }) {
       device: req && !demo ? deviceLabel(req.headers && req.headers['user-agent']) : '',
     };
     if (!row.ok && !allowFailure(user.id, row.ip, row.reason, now)) return;
+    if (!usable()) {
+      console.log(`[sign-in] ${row.ok ? 'let in' : `refused (${row.reason})`}: account ${row.userId} by ${method}${row.ip ? ` from ${row.ip}` : ''}`);
+      return;
+    }
     db.addSignIn(row).catch((err) => console.warn(`[sign-ins] not recorded: ${err.message}`));
   }
 

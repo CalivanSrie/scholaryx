@@ -9,7 +9,7 @@
  *     namespace prefix they use and with XML entities decoded
  *   - other files Word would import when opening (altChunk: RTF, HTML, MHT), sub-documents, frames
  *   - DOCTYPE in any XML part (entity tricks against programs that read the file later), unfinished tags,
- *     XML in an encoding other than UTF-8, UTF-16 or a plain 8-bit one
+ *     XML that is not valid UTF-8 or UTF-16, or that declares another encoding than its bytes have
  *   - a main document that is not where _rels/.rels points or not of the Word document type
  *   - broken, password-protected or oversized zips (zip bombs), odd file paths, duplicate entries,
  *     and bytes before or after the zip
@@ -17,6 +17,8 @@
  */
 
 const zlib = require('node:zlib');
+const { isAscii, isUtf8 } = require('node:buffer');
+const { wordNames } = require('./details');
 
 const MAX_ENTRIES = 2000;
 const MAX_TOTAL_UNPACKED = 100 * 1024 * 1024;
@@ -31,7 +33,10 @@ const BLOCKED_RELATIONSHIPS = new Set([
 ]);
 const BLOCKED_ELEMENTS = new Set(['altChunk', 'OLEObject', 'subDoc']);
 const XML_START = /^[ \t\r\n]*<(\?|!--|!DOCTYPE|[A-Za-z_][\w.-]*(:[A-Za-z_][\w.-]*)?[ \t\r\n/>])/i;
-const PLAIN_ENCODING =/^(utf-?8|utf-?16(le|be)?|us-ascii|ascii|iso-8859-\d{1,2}|windows-125\d|latin-?1)$/i;
+const XML_TYPE = /[/+]xml[ \t]*(;|$)/i;
+const DECLARATION_START = /^[ \t\r\n]*<\?xml[ \t\r\n]/;
+const DECLARATION = /^<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*(?:"[\w.-]*"|'[\w.-]*')(?:[ \t\r\n]+encoding[ \t\r\n]*=[ \t\r\n]*(?:"([\w.-]+)"|'([\w.-]+)'))?(?:[ \t\r\n]+standalone[ \t\r\n]*=[ \t\r\n]*(?:"[a-z]*"|'[a-z]*'))?[ \t\r\n]*\?>/;
+const ENCODINGS = { utf8: /^utf-?8$/i, le: /^utf-?16(le)?$/i, be: /^utf-?16(be)?$/i };
 
 function fail(reason) {
   return { ok: false, reason };
@@ -68,6 +73,7 @@ function readZip(buf) {
   let total = 0;
   for (let i = 0; i < count; i++) {
     if (pos + 46 > eocd || buf.readUInt32LE(pos) !== 0x02014b50) return fail('broken_zip');
+    const kind = (buf.readUInt32LE(pos + 38) >>> 28) & 0xf;
     const flags = buf.readUInt16LE(pos + 8);
     const method = buf.readUInt16LE(pos + 10);
     const crc = buf.readUInt32LE(pos + 16);
@@ -83,6 +89,7 @@ function readZip(buf) {
     if (flags & 0x41) return fail('locked'); // encrypted
     if (method !== 0 && method !== 8) return fail('broken_zip');
     if (!name || name.length > 255 || /[\\:\0]|^\/|(^|\/)\.\.(\/|$)/.test(name)) return fail('bad_path');
+    if (![0, 4, 8].includes(kind)) return fail('bad_path');
     const key = name.toLowerCase();
     if (seen.has(key)) return fail('duplicate_entry');
     seen.add(key);
@@ -133,9 +140,9 @@ function tagEnd(xml, from) {
 class BrokenXml extends Error {}
 
 /**
- * A part's text when the part is XML by its name (.xml, .rels) or by its content (UTF-8, or UTF-16 with
- * or without its mark), or null when it is not XML (pictures and other binary parts). Throws BrokenXml
- * for XML in any other encoding.
+ * A part's text when the part is XML by its name (.xml, .rels), its content type or its content (UTF-8,
+ * or UTF-16 with or without its mark), or null when it is not XML (pictures and other binary parts).
+ * Throws BrokenXml for XML in any other encoding, or whose bytes and declared encoding do not match.
  */
 function xmlText(data, named) {
   if (data.length >= 8) {
@@ -143,21 +150,32 @@ function xmlText(data, named) {
       if ([0xfeff, 0x3c].includes(data[read](0)) && data[read](4) < 0x80) throw new BrokenXml();
     }
   }
-  const [a, b, c] = data;
-  const utf16 = (part) => part.toString('utf16le');
-  const utf16be = (part) => Buffer.from(part.subarray(0, part.length & ~1)).swap16().toString('utf16le');
-  let decode = (part) => part.toString('utf8');
+  const [a, b, c, d] = data;
+  if (a === 0x4c && b === 0x6f && c === 0xa7 && d === 0x94) throw new BrokenXml();
+  const decoders = {
+    utf8: (part) => part.toString('utf8'),
+    le: (part) => part.toString('utf16le'),
+    be: (part) => Buffer.from(part.subarray(0, part.length & ~1)).swap16().toString('utf16le'),
+  };
+  let kind = 'utf8';
   let skip = a === 0xef && b === 0xbb && c === 0xbf ? 3 : 0;
-  if (a === 0xff && b === 0xfe) [decode, skip] = [utf16, 2];
-  else if (a === 0xfe && b === 0xff) [decode, skip] = [utf16be, 2];
-  else if (a !== 0 && b === 0) decode = utf16;
-  else if (a === 0 && b !== 0) decode = utf16be;
+  if (a === 0xff && b === 0xfe) [kind, skip] = ['le', 2];
+  else if (a === 0xfe && b === 0xff) [kind, skip] = ['be', 2];
+  else if (a !== 0 && b === 0) kind = 'le';
+  else if (a === 0 && b !== 0) kind = 'be';
   const body = data.subarray(skip);
-  if (!named && !/^[ \t\r\n]*(<|$)/.test(decode(body.subarray(0, 64)))) return null;
-  const text = decode(body);
+  if (!named && !/^[ \t\r\n]*(<|$)/.test(decoders[kind](body.subarray(0, 64)))) return null;
+  const text = decoders[kind](body);
   if (!named && !XML_START.test(text)) return null;
-  const declared = /^<\?xml[^>]*?\sencoding\s*=\s*["']([^"']*)["']/.exec(text);
-  if (declared && !PLAIN_ENCODING.test(declared[1].trim())) throw new BrokenXml();
+  const valid = kind === 'utf8' ? isUtf8(body) : body.length % 2 === 0 && text.isWellFormed();
+  if (!valid || text.includes('\0') || !/^[ \t\r\n]*(<|$)/.test(text)) throw new BrokenXml();
+  if (DECLARATION_START.test(text)) {
+    const declaration = DECLARATION.exec(text);
+    if (!declaration) throw new BrokenXml();
+    const encoding = declaration[1] ?? declaration[2];
+    const plainAscii = kind === 'utf8' && /^(us-)?ascii$/i.test(encoding || '') && isAscii(body);
+    if (encoding && !plainAscii && !ENCODINGS[kind].test(encoding)) throw new BrokenXml();
+  }
   return text;
 }
 
@@ -194,10 +212,34 @@ function* tags(xml) {
   for (const piece of xmlPieces(xml)) if (piece.tag !== undefined) yield piece;
 }
 
-/** An attribute's value from a tag, whatever its namespace prefix ('' if absent). */
+const TAG_NAME = /^\/?[^\s/=]+/;
+const NEXT_ATTRIBUTE = /[\s/]*([^\s/="'<>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
+const TAG_REST = /[\s/]*$/y;
+
+function attributes(tag) {
+  const out = new Map();
+  let at = (TAG_NAME.exec(tag) || [''])[0].length;
+  for (;;) {
+    NEXT_ATTRIBUTE.lastIndex = at;
+    const m = NEXT_ATTRIBUTE.exec(tag);
+    if (!m) break;
+    if (out.has(m[1])) throw new BrokenXml();
+    out.set(m[1], m[2] ?? m[3]);
+    at = NEXT_ATTRIBUTE.lastIndex;
+  }
+  TAG_REST.lastIndex = at;
+  if (!TAG_REST.test(tag)) throw new BrokenXml();
+  return out;
+}
+
 function attr(tag, name) {
-  const m = new RegExp(`\\s(?:[\\w.-]+:)?${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
-  return m ? decodeXml(m[1] ?? m[2]) : '';
+  let value = null;
+  for (const [key, given] of attributes(tag)) {
+    if (key.slice(key.indexOf(':') + 1) !== name) continue;
+    if (value !== null) throw new BrokenXml();
+    value = decodeXml(given);
+  }
+  return value ?? '';
 }
 
 /**
@@ -250,25 +292,30 @@ function partName(target) {
   return /[\\:]/.test(path) || !parts.length ? null : parts.join('/');
 }
 
-/** The content type [Content_Types].xml gives a part: its Override, else the Default for its extension. */
-function contentTypeOf(types, part) {
-  const key = part.toLowerCase();
-  const dot = key.lastIndexOf('.');
-  const ext = dot > key.lastIndexOf('/') ? key.slice(dot + 1) : '';
-  let byDefault = '';
+/** A lookup of the content type [Content_Types].xml gives a part: its Override, else the Default for its extension. */
+function contentTypes(types) {
+  const overrides = new Map();
+  const defaults = new Map();
   for (const { name, tag } of tags(types)) {
-    if (name === 'Override' && partName(attr(tag, 'PartName'))?.toLowerCase() === key) return attr(tag, 'ContentType').trim();
-    if (name === 'Default' && ext && attr(tag, 'Extension').trim().toLowerCase() === ext) byDefault = attr(tag, 'ContentType').trim();
+    if (name === 'Override') {
+      const key = partName(attr(tag, 'PartName'))?.toLowerCase();
+      if (key && !overrides.has(key)) overrides.set(key, attr(tag, 'ContentType').trim());
+    } else if (name === 'Default') defaults.set(attr(tag, 'Extension').trim().toLowerCase(), attr(tag, 'ContentType').trim());
   }
-  return byDefault;
+  return (part) => {
+    const key = part.toLowerCase();
+    if (overrides.has(key)) return overrides.get(key);
+    const dot = key.lastIndexOf('.');
+    return (dot > key.lastIndexOf('/') && defaults.get(key.slice(dot + 1))) || '';
+  };
 }
 
 /** The main document is the one part _rels/.rels points to, it exists, and it has the Word document type. */
-function mainDocumentOk(rootRels, types, names) {
+function mainDocumentOk(rootRels, typeOf, names) {
   const main = [...tags(rootRels)].filter((t) => t.name === 'Relationship' && /\/officeDocument$/i.test(attr(t.tag, 'Type').trim()));
   if (main.length !== 1) return false;
   const part = partName(attr(main[0].tag, 'Target'));
-  return Boolean(part) && names.has(part.toLowerCase()) && contentTypeOf(types, part) === MAIN_TYPE;
+  return Boolean(part) && names.has(part.toLowerCase()) && typeOf(part) === MAIN_TYPE;
 }
 
 /**
@@ -283,12 +330,15 @@ function checkDocx(buf) {
     if (!byName.has(required)) return fail('not_word');
   }
 
-  const texts = new Map();
-  for (const entry of zip.entries) {
+  let rootRels = '';
+  let details = false;
+  let typeOf = () => '';
+  const typesPart = byName.get('[Content_Types].xml');
+  for (const entry of [typesPart, ...zip.entries.filter((e) => e !== typesPart)]) {
     if (BLOCKED_PATH.test(entry.name)) return fail('active_content');
     let text;
     try {
-      text = xmlText(unpack(buf, entry), /\.(xml|rels)$/i.test(entry.name));
+      text = xmlText(unpack(buf, entry), /\.(xml|rels)$/i.test(entry.name) || XML_TYPE.test(typeOf(entry.name)));
     } catch (err) {
       return fail(err instanceof BrokenXml ? 'broken_xml' : 'broken_zip');
     }
@@ -296,24 +346,25 @@ function checkDocx(buf) {
     if (entry.size > MAX_XML_PART) return fail('too_complex');
     if (/<!DOCTYPE|<!ENTITY/i.test(text)) return fail('active_content');
 
-    if (entry.name === '[Content_Types].xml') {
+    if (entry === typesPart) {
       if (/macroEnabled|vbaProject|activeX|oleObject/i.test(text)) return fail('active_content');
       if (!text.includes(MAIN_TYPE)) return fail('not_word');
     }
-    if (entry.name === '[Content_Types].xml' || entry.name === '_rels/.rels') texts.set(entry.name, text);
+    if (entry.name === '_rels/.rels') rootRels = text;
+    if (wordNames(entry.name, text)) details = true;
 
     try {
       const found = checkPart(text);
       if (found) return found;
+      if (entry === typesPart) typeOf = contentTypes(text);
     } catch (err) {
       if (err instanceof BrokenXml) return fail('broken_xml');
       throw err;
     }
   }
-  if (texts.size < 2) return fail('not_word');
   const names = new Set(zip.entries.map((e) => e.name.toLowerCase()));
-  if (!mainDocumentOk(texts.get('_rels/.rels'), texts.get('[Content_Types].xml'), names)) return fail('not_word');
-  return { ok: true };
+  if (!mainDocumentOk(rootRels, typeOf, names)) return fail('not_word');
+  return details ? { ok: true, details } : { ok: true };
 }
 
 /**
@@ -334,4 +385,4 @@ function checkPart(text) {
   return null;
 }
 
-module.exports = { checkDocx, readZip };
+module.exports = { checkDocx, readZip, xmlText, attributes, BrokenXml };

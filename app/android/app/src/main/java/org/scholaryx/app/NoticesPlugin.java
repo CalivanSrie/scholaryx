@@ -33,11 +33,15 @@ public class NoticesPlugin extends Plugin {
 
     @PluginMethod
     public void info(PluginCall call) {
-        call.resolve(new JSObject().put("on", !store.key().isEmpty()).put("allowed", board.allowed()));
+        OwnPage.only(this, call, () -> call.resolve(new JSObject().put("on", !store.key().isEmpty()).put("allowed", board.allowed())));
     }
 
     @PluginMethod
     public void allow(PluginCall call) {
+        OwnPage.only(this, call, () -> ask(call));
+    }
+
+    private void ask(PluginCall call) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !board.allowed()) {
             requestPermissionForAlias(NOTICES, call, "answered");
             return;
@@ -52,6 +56,10 @@ public class NoticesPlugin extends Plugin {
 
     @PluginMethod
     public void start(PluginCall call) {
+        OwnPage.only(this, call, () -> begin(call));
+    }
+
+    private void begin(PluginCall call) {
         String key = call.getString("key");
         String address = ServerChoice.originOf(getBridge().getServerUrl(), new ServerChoice(getContext()).plainAllowed());
         if (!NoticeStore.isKey(key) || address == null) {
@@ -75,7 +83,9 @@ public class NoticesPlugin extends Plugin {
 
     @PluginMethod
     public void stop(PluginCall call) {
-        store.stop();
-        call.resolve();
+        OwnPage.only(this, call, () -> {
+            store.stop();
+            call.resolve();
+        });
     }
 }

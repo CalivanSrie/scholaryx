@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { HttpError } = require('../http');
 const { checkUpload } = require('../file-checks/pool');
+const { turnFor } = require('../upload-quota');
 const workflow = require('../workflow');
 const AR = require('../academics/rules');
 const { formatDate } = require('../languages');
@@ -292,17 +293,23 @@ async function upload(ctx, applicant, id, buffer, docKey) {
   await checkUpload(buffer, 'student');
   if ((await ownApplication(ctx, applicant, id)).status !== 'draft') throw fail(409, 'application_changed');
   if (!isOpen(round)) throw fail(409, 'round_closed');
-  const mine = await db.listApplicantFiles(applicant.id);
-  if (mine.filter((f) => !f.used).length >= MAX_UNUSED) throw fail(409, 'too_many_files');
   const x = gate.forCtx(ctx);
-  const stored = await x.writeFile(applicant.id, buffer);
-  let row;
-  try {
-    row = await db.addApplicationFile({ id: stored.id, applicationId: a.id, docKey: key, size: stored.size, sha256: stored.sha256 });
-  } catch (err) {
-    await x.removeFile(applicant.id, stored.id).catch(() => false);
-    throw err;
-  }
+  let mine = [];
+  const usageOf = async () => {
+    mine = await db.listApplicantFiles(applicant.id);
+    return { files: mine.length, bytes: mine.reduce((sum, f) => sum + (Number(f.size) || 0), 0) };
+  };
+  const row = await turnFor(ctx.uploads, applicant, buffer, { usageOf })(async () => {
+    if (!mine.length) await usageOf();
+    if (mine.filter((f) => !f.used).length >= MAX_UNUSED) throw fail(409, 'too_many_files');
+    const stored = await x.writeFile(applicant.id, buffer);
+    try {
+      return await db.addApplicationFile({ id: stored.id, applicationId: a.id, docKey: key, size: stored.size, sha256: stored.sha256 });
+    } catch (err) {
+      await x.removeFile(applicant.id, stored.id).catch(() => false);
+      throw err;
+    }
+  });
   for (const old of mine.filter((f) => f.applicationId === a.id && f.docKey === key && f.used)) {
     const gone = await db.deleteApplicationFile(old.id).catch(() => null);
     if (gone) await x.removeFile(applicant.id, old.id).catch(() => false);

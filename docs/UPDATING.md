@@ -191,6 +191,68 @@ the backup made in step 1.
 - **A fork with its own database adapter** adds the methods under "Optional: notifications on a phone" in
   `web/server/db/CONTRACT.md`. Without them the switch is not shown.
 
+### 1.4.0 (2027-01-02): a security round
+
+- **Update soon.** Until 1.3.0, a long message of spaces on the public contact forms could hold up the server without a
+  sign-in, the server stopped when PostgreSQL closed a connection that was not in use, and a prepared Word file could pass
+  the upload check.
+- **The first sign-in after the update takes a little longer**, once for each person, because the password hash is made
+  stronger. Each one worked out takes about 32 MB of memory, two at a time.
+- **Passwords of more than 256 characters** no longer work, because the rest was cut off before without a word. Those
+  people use "Forgot password", or an administrator sets a new one.
+- **Teachers are signed out after 60 minutes without use.** To keep the old way, set `session.idleMinutes.teacher` to `0`
+  in `app.json` of the private folder.
+- **Administrators with two-step sign-in on** are asked for the password and a code when they change how somebody signs in.
+  Tell the help desk to have the authenticator app at hand.
+- **More mail about security.** Owners of accounts hear of changes to their sign-in and of unusual sign-ins. Check that mail
+  is set up, and tell people that these letters are real and never ask for a password.
+- **Links to the university sign-in on other websites** lead to the sign-in page, where people press the button once more.
+- **Programs that read the server log:** every line now starts with the time in UTC and a level.
+- **Programs and pages of your own** that ask for `/i18n/`, `/.well-known/`, styles, scripts or pictures over plain http get
+  403. Use https. Files of your own in `web/public` are sent only if their kind is in `MIME` of `server/lib/static.js`.
+- **Roles of your own** need the right "Ask for documents and follow own requests" to send, open or cancel requests. The built-in roles have
+  it.
+- **Links on other websites to an address under `/api/`** that needs a sign-in no longer work; link to the page instead.
+- **Several proxies in a row:** check `SCX_TRUST_PROXY_HOPS`; only the part of `X-Forwarded-Host` and `X-Forwarded-Proto`
+  that your own proxy added counts.
+- **The Android app.** Version 1.4.0 refuses unencrypted connections and is not copied to a new phone; people sign in again
+  there. Older apps keep working.
+- **Stop every server process before the update,** also when several serve one site: an older process does not know the new
+  hashes and seals. Back up the database, the uploads and the private folder **together**, and restore them together.
+- **Going back to an older version** needs that backup. Older versions cannot open backup files made by this one, backup codes
+  made or strengthened by it, or data sealed with a key typed by hand or with `SCX_SEAL_CIPHER` and `SCX_SEAL_MAC`.
+- **PostgreSQL gets the column `sso_unlinked` in `scx_users` and three indexes.** The server adds them at start-up. If
+  yours may not change tables, do it yourself before the first start as in
+  [When the database user may not change tables](#when-the-database-user-may-not-change-tables).
+- **Older data is encrypted at the first start.** Values in the database are done before the server takes requests, files in
+  the background; the log says how many, and names what it could not encrypt. When nothing is left, data that is not
+  encrypted is refused. `npm run db:restore` and `npm run db:from-json` take care of that for the database. After you put an
+  older database or older files back in any other way, stop the server and run `npm run uploads:organize -- --restored`;
+  without it, what is not encrypted in them is not read (nothing is deleted).
+- **Teachers set up two-step sign-in** at their next sign-in, like administrators and staff. To keep the old rule, set
+  `security.twoFactor.requiredRoles` to `["admin", "staff"]` in `app.json` of the private folder before you start.
+- **New administrators wait for a second administrator.** With only one, run `npm run admin:confirm` on the server.
+- **Resetting a password sends a link** once email and the site address are set up, and the administrator sees no password. A
+  program of yours that calls `POST /api/admin/users/:id/password` gets `{ "sent": { "email", "hours" } }` instead of
+  `{ "temporaryPassword" }`. If the address of the account is wrong, change it first.
+- **University sign-in.** Open Admin → Security and save once, so that the exact name of the provider is kept. If you use
+  `trustSso`, people with two-step sign-in are asked for their code again unless the provider says that it asked for a second
+  step; list the values yours sends in `security.twoFactor.ssoTwoStepValues`.
+- **A session belongs to one browser.** Programs that take a session cookie must send the same `User-Agent` as at the sign-in.
+- **Each person may keep 5 GB and 5,000 files.** Who has more cannot add any until you raise `SCX_UPLOAD_TOTAL_MB` or
+  `SCX_UPLOAD_TOTAL_FILES`. Nothing is deleted because of the limit.
+- **PDF and Word files that name their author** are kept only after the sender agrees. Programs that upload get
+  409 `file_details` and repeat the call with the header `X-Scholaryx-Keep-Details: 1`.
+- **A new rule for how long data is kept** covers files for credit transfer, theses and integrity cases that nothing uses. It is
+  off until you turn it on, and a file it deletes cannot be brought back, so make a backup of the uploads first.
+- **New edition of the cookie notice.** A real installation gets it as a draft: on https every cookie now begins with `__Host-`.
+- **Optional:** a copy of the logs on another computer (`SCX_LOG_TO`), https up to the server itself (`SCX_HTTPS`), secrets from
+  a key vault (`<name>_FILE`), strict mode (`SCX_STRICT`), and host names of their own for the public website and for
+  applicants (`SCX_WEBSITE_URL`, `SCX_APPLY_URL`). All are off; `.env.example` describes them.
+- **A fork with its own database adapter** reads `web/server/db/CONTRACT.md` again. Without `listUnsealedValues` and
+  `replaceUnsealedValues`, values that are not encrypted are still read and the log says so; without `withUploadTurn`,
+  `sendRegRequest` and `closeRegRequest` the server works as before.
+
 ## Database changes at start-up
 
 The server brings your data up to date when it starts. It only adds; nothing is deleted unless an entry under

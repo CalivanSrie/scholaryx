@@ -86,7 +86,7 @@ const groupList = (v) => (Array.isArray(v)
     .map((g) => ({ title: asText(g.title), note: asText(g.note), items: Array.isArray(g.items) ? g.items.filter((i) => typeof i === 'string') : [] }))))
   : groupsFromText(v));
 const keptLines = (v, max) => cut(asText(v).replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(UNSAFE_TEXT, '').trim()).filter(Boolean).join('\n'), max);
-const cellOf = (v) => text(typeof v === 'number' && Number.isFinite(v) ? String(v) : asText(v).replace(/\s*\|\s*/g, ' / '), TABLE.cell);
+const cellOf = (v) => text(typeof v === 'number' && Number.isFinite(v) ? String(v) : asText(v).split('|').map((part) => part.trim()).join(' / '), TABLE.cell);
 
 const usedCells = (cells) => cells.slice(0, cells.findLastIndex(Boolean) + 1);
 function finishTable(head, rows) {

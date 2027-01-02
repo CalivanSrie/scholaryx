@@ -42,6 +42,7 @@ registerType('transfer-credits', {
     { key: 'country', required: true, type: 'text', max: 2, name: { en: 'Country', th: 'ประเทศ' }, help: { en: 'The two-letter country code (ISO 3166), for example TH.', th: 'รหัสประเทศสองตัวอักษร (ISO 3166) เช่น TH' }, example: 'TH' },
   ],
   scopeColumn: 'student_id',
+  hiddenIds: ['student_id'],
   async unitsOf(value, ctx) {
     const student = await ctx.db.findUserById(value.studentId);
     return [student ? student.orgUnitId || null : null];

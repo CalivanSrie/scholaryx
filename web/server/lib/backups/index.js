@@ -272,8 +272,7 @@ function createBackups({
       const sha256 = await sha256Of(ready);
       const size = fs.statSync(ready).size;
       const target = path.join(dirNow, file);
-      if (fs.existsSync(target)) throw codeError('backup_exists');
-      fs.renameSync(ready, target);
+      A.putNew(ready, target);
       const row = svc.records.add({ ...base, file, size, sha256, finishedAt: new Date(svc.clock()).toISOString(), ok: true, manifest: { appVersion: appVersion(), tables: (made && made.tables) || {} } });
       return row;
     } catch (err) {

@@ -27,6 +27,7 @@ function createAssignments({ db, settings, access, features = null, uploads = nu
   svc.timezone = () => AR.settingsOf(settings).timezone;
   svc.academics = createAcademics({ db, settings, access });
   svc.rights = createRights({ db, access });
+  svc.uploads = uploads;
   svc.files = uploads && uploads.dir ? createFileArea(uploads.dir) : null;
   svc.grades = () => {
     if (!svc.featureOn('grades')) return null;

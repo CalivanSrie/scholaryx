@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -17,7 +17,7 @@ const PHONE = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/143.0 M
 
 async function trafficLogChecks({ check, root }) {
   const lib = path.join(root, 'server', 'lib');
-  const { createTrafficLog, readTraffic, trafficDays, addressOf, filesIn } = require(path.join(lib, 'traffic-log'));
+  const { createTrafficLog, readTraffic, trafficDays, addressOf, worthKeeping, filesIn } = require(path.join(lib, 'traffic-log'));
   const { rememberPerson, personOf } = require(path.join(lib, 'request-person'));
 
   async function world(fn, { days = 90, log = silent } = {}) {
@@ -113,6 +113,25 @@ async function trafficLogChecks({ check, root }) {
       const asked = route.replace(/:(?:\w*token|\w*secret|code)\b/gi, 'S3CRET').replace(/:\w+/g, 'x');
       assert.ok(!addressOf(asked).includes('S3CRET'), `${route} would write its key: add it to SECRET_PARTS in server/lib/traffic-log.js`);
     }
+  });
+
+  await check('traffic record: a key stays hidden however its address is written, also in the list of refused requests, and a name cannot bring hidden characters into the record', () => {
+    for (const asked of ['/api/./calendar/feed/SECRET', '//api/calendar/feed/SECRET', '/api//verify/SECRET', '/api/x/%2e%2e/verify/SECRET', '/api\\verify\\SECRET']) {
+      assert.ok(!addressOf(asked).includes('SECRET'), asked);
+      const written = [];
+      const denials = require(path.join(lib, 'denial-log')).createDenialLog({ audit: (e) => written.push(e.name), timer: false });
+      denials.record({ ip: '203.0.113.7', method: 'POST', path: asked, code: 'forbidden' });
+      assert.equal(written.length, 1);
+      assert.ok(!written[0].includes('SECRET'), written[0]);
+    }
+    assert.equal(addressOf('/a/./b'), '/a/./b', 'other addresses are written as they were asked for');
+    assert.equal(addressOf('/x?%E2%80%A8a&%C2%9Bb&%E2%80%AEc'), '/x?\\u2028a&\\u009bb&\\u202ec');
+  });
+
+  await check('traffic record: calling a request a background one hides only what a page asks for by itself', () => {
+    const asks = (url) => worthKeeping({ method: 'GET', url, headers: { 'x-scholaryx-background': '1' } }, 200);
+    for (const url of ['/api/me', '/api/notifications', '/api/workflow/summary']) assert.equal(asks(url), false, url);
+    for (const url of ['/api/access-log.csv', '/api/docgen/documents?subjectUserId=u1', '/api/me/sign-ins', '/home']) assert.equal(asks(url), true, url);
   });
 
   await check('traffic record: files of a page, the page refreshing itself and health calls are left out, also when the browser gave up on them; refused, failed and sent requests and pages that were left early are kept', async () => {

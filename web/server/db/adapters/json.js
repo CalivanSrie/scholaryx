@@ -16,6 +16,7 @@ const { userExpectation } = require('../user-expectation');
 const { freshRightIds, nextRightIds, keepConfirmed } = require('../grant-marks');
 const L = require('../../lib/academics/legacy');
 const { useOf } = require('./section-use-json');
+const { historyRow } = require('./registration-json');
 // Comparisons shared with the postgres adapter: faculty names as access checks compare them, document order.
 const { facultyKey, uniqueFaculties, compareByName, compareByUse, newestWrittenFirst } = require('../ordering');
 
@@ -73,23 +74,29 @@ module.exports = async function createJsonAdapter(options, { root }) {
     fs.renameSync(tmp, file);
   };
   if (deferred) process.once('exit', flushDeferred);
-  function persist() {
+  function write() {
     if (closed) return Promise.reject(new Error('the json database is closed'));
     if (deferred) {
       pending = true;
       return writing;
     }
-    writing = writing.then(async () => {
+    writing = writing.catch(() => {}).then(async () => {
       await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
       const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-      await fsp.writeFile(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-      await fsp.chmod(tmp, 0o600);
-      await fsp.rename(tmp, file);
+      try {
+        await fsp.writeFile(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+        await fsp.chmod(tmp, 0o600);
+        await fsp.rename(tmp, file);
+      } catch (err) {
+        await fsp.rm(tmp, { force: true }).catch(() => {});
+        throw err;
+      }
     });
     return writing;
   }
 
   let data;
+  const { persist, saveTogether } = require('./together-json')({ write, casesOf: () => data.cases, conflict: (field) => new (require('..').ConflictError)(field) });
   let createdFromSeed = false;
   if (fs.existsSync(file)) {
     if (fs.statSync(file).mode & 0o077) await fsp.chmod(file, 0o600).catch(() => {});
@@ -151,6 +158,17 @@ module.exports = async function createJsonAdapter(options, { root }) {
     for (const name of ['seatHolds', 'sectionLinks', 'attendancePlans']) data[name] = (data[name] || []).filter((x) => !gone.has(x.sectionId));
   }
 
+  function putCase(c, undo = []) {
+    const { ConflictError } = require('..');
+    if (data.cases.some((x) => x.id === c.id)) throw new ConflictError('id');
+    if (c.reference && data.cases.some((x) => x.reference === c.reference)) throw new ConflictError('reference');
+    const at = c.createdAt || new Date().toISOString();
+    const stored = { ...copy(c), createdAt: at, updatedAt: c.updatedAt || at };
+    data.cases.push(stored);
+    undo.push(() => { data.cases = data.cases.filter((x) => x !== stored); });
+    return copy(stored);
+  }
+
   const itemById = (id) => data.items.find((i) => i.id === id) || null;
 
   function withItem(r) {
@@ -161,7 +179,7 @@ module.exports = async function createJsonAdapter(options, { root }) {
     };
   }
 
-  return {
+  const adapter = {
     name: 'json',
     file,
     close: () => {
@@ -326,6 +344,10 @@ module.exports = async function createJsonAdapter(options, { root }) {
       if (patch.ssoSubject !== undefined) {
         if (patch.ssoSubject) u.ssoSubject = patch.ssoSubject;
         else delete u.ssoSubject;
+      }
+      if (patch.ssoUnlinked !== undefined) {
+        if (patch.ssoUnlinked) u.ssoUnlinked = true;
+        else delete u.ssoUnlinked;
       }
       for (const key of ['name', 'email', 'faculty', 'role', 'active', 'staffFaculties', 'passwordHash', 'mustChangePassword', 'advisorId', 'twoFactor', 'invitedAt']) {
         if (patch[key] !== undefined) u[key] = Array.isArray(patch[key]) ? [...patch[key]] : patch[key];
@@ -875,7 +897,7 @@ module.exports = async function createJsonAdapter(options, { root }) {
         .sort((a, b) => a.sectionId.localeCompare(b.sectionId) || a.userId.localeCompare(b.userId));
     },
 
-    async setEnrollment(e, { seats = false, from = null, waitlistMax = null } = {}) {
+    async setEnrollment(e, { seats = false, from = null, waitlistMax = null, history = null } = {}) {
       const { ConflictError } = require('..');
       const section = A.sections.find((s) => s.id === e.sectionId);
       if (!section) throw new ConflictError('section');
@@ -895,16 +917,20 @@ module.exports = async function createJsonAdapter(options, { root }) {
       const i = A.enrollments.findIndex((x) => x.sectionId === e.sectionId && x.userId === e.userId);
       if (from && !from.includes(i >= 0 ? A.enrollments[i].status : null)) throw new ConflictError('status');
       if (Number.isInteger(waitlistMax) && A.enrollments.filter((x) => x.sectionId === e.sectionId && x.userId !== e.userId && x.status === 'waitlisted').length >= waitlistMax) throw new ConflictError('waitlist_full');
+      const past = history ? historyRow(history) : null;
       if (i >= 0) A.enrollments[i] = stored;
       else A.enrollments.push(stored);
+      if (past) data.enrolmentHistory.push(past);
       await persist();
       return copy(stored);
     },
 
-    async removeEnrollment(sectionId, userId, { status = null } = {}) {
+    async removeEnrollment(sectionId, userId, { status = null, history = null } = {}) {
       const i = A.enrollments.findIndex((x) => x.sectionId === sectionId && x.userId === userId && (!status || x.status === status));
       if (i < 0) return false;
+      const past = history ? historyRow(history) : null;
       A.enrollments.splice(i, 1);
+      if (past) data.enrolmentHistory.push(past);
       await persist();
       return true;
     },
@@ -1160,14 +1186,9 @@ module.exports = async function createJsonAdapter(options, { root }) {
     },
 
     async createCase(c) {
-      const { ConflictError } = require('..');
-      if (data.cases.some((x) => x.id === c.id)) throw new ConflictError('id');
-      if (c.reference && data.cases.some((x) => x.reference === c.reference)) throw new ConflictError('reference');
-      const at = c.createdAt || new Date().toISOString();
-      const stored = { ...copy(c), createdAt: at, updatedAt: c.updatedAt || at };
-      data.cases.push(stored);
+      const stored = putCase(c);
       await persist();
-      return copy(stored);
+      return stored;
     },
 
     async getCase(id) {
@@ -1552,7 +1573,7 @@ module.exports = async function createJsonAdapter(options, { root }) {
 
     ...require('./section-use-json')({ data }),
     ...require('./grades-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
-    ...require('./registration-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
+    ...require('./registration-json')({ data, persist, copy, ConflictError: require('..').ConflictError, putCase }),
     ...require('./exams-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
     ...require('./assistance-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
     ...require('./absences-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
@@ -1589,5 +1610,10 @@ module.exports = async function createJsonAdapter(options, { root }) {
     ...require('./backups-json')({ data }),
     ...require('./admission-enrolments-json')({ data, persist, copy, ConflictError: require('..').ConflictError }),
     ...require('./ops-json')({ data, persist }),
+    ...require('../sealed-places').sealedPlacesJson({ data, persist }),
+    ...require('./account-facts-json')({ data, copy }),
+    ...require('./view-history-json')({ data, persist }),
   };
+  adapter.saveTogether = saveTogether({ ...adapter });
+  return adapter;
 };

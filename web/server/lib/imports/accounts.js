@@ -5,6 +5,7 @@ const { ROLES } = require('../access');
 const { nameKey } = require('../teaching');
 const { unitName } = require('../org');
 const { createAccountRules } = require('../account-rules');
+const { allAccounts } = require('../account-facts');
 const { registerType } = require('./index');
 const grants = require('../grants');
 
@@ -86,7 +87,7 @@ function rulesOf(ctx) {
 
 async function prepare(ctx) {
   const rules = rulesOf(ctx);
-  const users = await ctx.db.listUsers({ limit: 1000000 });
+  const users = await allAccounts(ctx.db);
   const byLogin = new Map();
   const byId = new Map();
   for (const u of users) {
@@ -126,7 +127,10 @@ async function checkAll(items, ctx) {
   const emails = new Set();
   const names = new Set();
   const errors = [];
-  for (const { line, value: { account, invite } } of items) {
+  const makesAdmin = ({ value }) => ctx.access.grantsAdmin(value.account.role);
+  const oneAtATime = Boolean(ctx.secondAdmin) && items.some(makesAdmin) && await ctx.secondAdmin.needed(ctx.user);
+  for (const item of items) {
+    const { line, value: { account, invite } } = item;
     const id = lower(account.studentId);
     const email = lower(account.email);
     if (ids.has(id)) errors.push({ line, column: 'student_id', code: 'duplicate_in_file' });
@@ -142,6 +146,7 @@ async function checkAll(items, ctx) {
     }
     try {
       rules.assertMayGrant(ctx.user, account);
+      if (oneAtATime && makesAdmin(item)) errors.push({ line, column: 'role', code: 'second_admin_needed' });
     } catch (err) {
       if (!(err instanceof HttpError)) throw err;
       errors.push({ line, column: 'role', code: err.code });
@@ -191,12 +196,9 @@ async function commit(items, ctx) {
 async function exportRows(ctx, query) {
   const role = str(query.get('role'), 10);
   const state = str(query.get('state'), 10);
-  const users = await ctx.db.listUsers({
-    q: str(query.get('q'), 100),
-    role: ROLES.includes(role) ? role : '',
-    active: state === 'active' ? true : state === 'off' ? false : undefined,
-    limit: 1000000,
-  });
+  const q = str(query.get('q'), 100);
+  const filter = { role: ROLES.includes(role) ? role : '', active: state === 'active' ? true : state === 'off' ? false : undefined };
+  const users = q ? await ctx.db.listUsers({ ...filter, q, limit: 1000000 }) : await allAccounts(ctx.db, filter);
   const rules = rulesOf(ctx);
   return users.map((u) => exportRow(u, rules)).sort((a, b) => a.student_id.localeCompare(b.student_id));
 }

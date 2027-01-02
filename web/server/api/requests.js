@@ -57,9 +57,11 @@ function publicRequest(r, files = [], { staff = false } = {}) {
     form: form ? { fields: form.fields || [], answers: form.answers || {}, at: form.at } : null,
     assignee: assigneeOf(r.history),
     hasContact: Boolean(r.contact),
-    ...(r.student !== undefined ? { student: r.student } : {}),
+    ...(r.student !== undefined ? { student: studentShown(r.student) } : {}),
   };
 }
+
+const studentShown = (s) => (s ? { id: s.id, name: s.name, studentId: s.studentId, faculty: s.faculty || '', orgUnitId: s.orgUnitId || null } : null);
 
 /** Adds each request's files in one database call. */
 async function withFiles(db, list, options = {}) {
@@ -132,6 +134,7 @@ function register(route, ctx) {
   const shown = async (req, user, list) => localizeSigners(db, await withFiles(db, list), negotiate(req, ctx.settings, user), ctx.settings, ctx.access.tree());
 
   route('GET', '/api/requests', async ({ req, user, query }) => {
+    ctx.access.require(user, 'requests.own');
     const status = str(query.get('status'), 20);
     const list = await db.listRequests(user.id, {
       q: str(query.get('q'), 100),
@@ -141,12 +144,14 @@ function register(route, ctx) {
   }, { feature: 'requests' });
 
   route('GET', '/api/requests/:id', async ({ req, user, params }) => {
+    ctx.access.require(user, 'requests.own');
     const r = await db.getRequest(user.id, params.id);
     if (!r) throw new HttpError(404, 'not_found');
     return { request: (await shown(req, user, [r]))[0] };
   }, { feature: 'requests' });
 
   route('POST', '/api/requests', async ({ user, body, res }) => {
+    ctx.access.require(user, 'requests.own');
     const itemId = str(body.itemId, 64);
     const item = itemId ? await db.getItem(itemId) : null;
     if (!item) throw new HttpError(400, 'unknown_item');
@@ -177,6 +182,7 @@ function register(route, ctx) {
 
   // After staff send a request back, the student fixes it and sends it again (with new answers if it is an online form).
   route('POST', '/api/requests/:id/resubmit', async ({ user, params, body }) => {
+    ctx.access.require(user, 'requests.own');
     const r = await db.getRequest(user.id, params.id);
     if (!r) throw new HttpError(404, 'not_found');
     if (r.status !== 'attention') throw new HttpError(409, 'not_waiting_for_you');
@@ -205,6 +211,7 @@ function register(route, ctx) {
 
   // The student no longer needs it. Only before staff start, or while it waits for the student.
   route('POST', '/api/requests/:id/cancel', async ({ user, params, body }) => {
+    ctx.access.require(user, 'requests.own');
     const r = await db.getRequest(user.id, params.id);
     if (!r) throw new HttpError(404, 'not_found');
     if (!CANCELLABLE.has(r.status)) throw new HttpError(409, 'not_cancellable');
@@ -224,6 +231,7 @@ function register(route, ctx) {
 
   // A question or an answer for the staff who handle it.
   route('POST', '/api/requests/:id/messages', async ({ user, params, body }) => {
+    ctx.access.require(user, 'requests.own');
     const r = await db.getRequest(user.id, params.id);
     if (!r) throw new HttpError(404, 'not_found');
     if (r.status === 'cancelled') throw new HttpError(409, 'request_closed');

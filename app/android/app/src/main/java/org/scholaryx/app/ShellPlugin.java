@@ -35,6 +35,10 @@ public class ShellPlugin extends Plugin {
 
     @PluginMethod
     public void saveFile(PluginCall call) {
+        OwnPage.only(this, call, () -> askPlace(call));
+    }
+
+    private void askPlace(PluginCall call) {
         String name = call.getString("name");
         if (name == null || name.isEmpty() || call.getString("data") == null) {
             call.reject("name and data are required");
@@ -85,8 +89,8 @@ public class ShellPlugin extends Plugin {
             call.reject("data is required");
             return;
         }
-        getBridge().execute(() -> {
-            File file = new File(new File(getContext().getCacheDir(), "calendar"), "scholaryx.ics");
+        OwnPage.only(this, call, () -> {
+            File file = new File(AppCache.calendarFolder(getContext()), "scholaryx.ics");
             File folder = file.getParentFile();
             try {
                 if (!folder.isDirectory() && !folder.mkdirs()) {
@@ -110,28 +114,47 @@ public class ShellPlugin extends Plugin {
     @PluginMethod
     public void haptic(PluginCall call) {
         int kind = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY;
-        getActivity().runOnUiThread(() -> getBridge().getWebView().performHapticFeedback(kind));
-        call.resolve();
+        OwnPage.only(this, call, () -> {
+            getActivity().runOnUiThread(() -> getBridge().getWebView().performHapticFeedback(kind));
+            call.resolve();
+        });
     }
 
     @PluginMethod
     public void canTakePhotos(PluginCall call) {
-        boolean yes = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(getContext().getPackageManager()) != null;
-        call.resolve(new JSObject().put("yes", yes));
+        OwnPage.only(this, call, () -> {
+            boolean yes = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(getContext().getPackageManager()) != null;
+            call.resolve(new JSObject().put("yes", yes));
+        });
     }
 
     @PluginMethod
     public void cacheInfo(PluginCall call) {
-        getBridge().execute(() -> call.resolve(AppCache.info(getContext())));
+        OwnPage.only(this, call, () -> call.resolve(AppCache.info(getContext())));
     }
 
     @PluginMethod
     public void clearCache(PluginCall call) {
-        getActivity().runOnUiThread(() -> call.resolve(AppCache.clear(getBridge().getWebView())));
+        OwnPage.only(this, call, () -> {
+            AppCache.dropFiles(getContext());
+            getActivity().runOnUiThread(() -> call.resolve(AppCache.clear(getBridge().getWebView())));
+        });
+    }
+
+    @PluginMethod
+    public void dropFiles(PluginCall call) {
+        OwnPage.only(this, call, () -> {
+            AppCache.dropFiles(getContext());
+            call.resolve();
+        });
     }
 
     @PluginMethod
     public void print(PluginCall call) {
+        OwnPage.only(this, call, () -> printPage(call));
+    }
+
+    private void printPage(PluginCall call) {
         String title = call.getString("title", "Scholaryx");
         getActivity().runOnUiThread(() -> {
             try {

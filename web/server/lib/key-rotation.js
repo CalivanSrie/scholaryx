@@ -1,17 +1,19 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
 const fs = require('node:fs');
 const path = require('node:path');
 const vault = require('./vault');
+const { sameSecret } = require('./same-secret');
+const { keyOf } = require('./crypto-suites');
 
 const KEY_NAMES = { ...vault.KEY_NAMES, admissions: 'SCX_ADMISSIONS_KEY' };
 const PREVIOUS_NAMES = { ...vault.PREVIOUS_NAMES, admissions: 'SCX_ADMISSIONS_KEY_PREVIOUS' };
 const KINDS = ['files', 'twoFactor', 'records', 'admissions'];
-const MAGIC = Buffer.from('SCXE1');
+const HEAD_BYTES = 5;
 const TEXT_MARK = 'U0NYRT';
-const SEALED_TEXT = /^([a-z0-9]{1,4}:)?(U0NYRT[EFGH][A-Za-z0-9+/]*={0,2})$/;
+const SEALED_TEXT = /^([a-z0-9]{1,4}:)?(U0NYRT[EFGHk][A-Za-z0-9+/]*={0,2})$/;
 const TMP_SUFFIX = '.scx-rotating-tmp';
 const PG_TEXT_TYPES = new Set(['text', 'character varying']);
 const PG_JSON_TYPES = new Set(['jsonb', 'json']);
@@ -20,10 +22,10 @@ const PG_BATCH = 200;
 function ringFrom({ current = {}, previous = {} } = {}) {
   const ring = {};
   for (const kind of KINDS) {
-    const now = vault.keyFromRaw(current[kind] || '');
+    const now = keyOf(current[kind] || '');
     if (!now) continue;
-    const old = vault.keyFromRaw(previous[kind] || '');
-    ring[kind] = { now, old: old && !old.equals(now) ? old : null };
+    const old = keyOf(previous[kind] || '');
+    ring[kind] = { now, old: old && !(old.strong === now.strong && old.bytes.equals(now.bytes)) ? old : null };
   }
   return ring;
 }
@@ -118,9 +120,9 @@ function startsSealed(file) {
   let fd = null;
   try {
     fd = fs.openSync(file, 'r');
-    const head = Buffer.alloc(MAGIC.length);
+    const head = Buffer.alloc(HEAD_BYTES);
     const got = fs.readSync(fd, head, 0, head.length, 0);
-    return got === head.length && head.equals(MAGIC);
+    return got === head.length && vault.startsSealed(head);
   } catch {
     return false;
   } finally {
@@ -272,7 +274,7 @@ function newDigest(ring, change, values) {
   const k = ring.records;
   if (!k || !k.old || !change.baseHash) return null;
   const text = digestText(change.userId, values, change.fields || []);
-  if (vault.digestWith(k.old, text) !== change.baseHash) return null;
+  if (!vault.digestFits(k.old, text, change.baseHash)) return null;
   return vault.digestWith(k.now, text);
 }
 
@@ -330,9 +332,9 @@ function newEmailHash(ring, hash, sealed) {
   const { emailHashWith } = require('./admissions');
   const k = ring.admissions;
   const email = vault.openBuffer(k.now, Buffer.from(String(sealed), 'base64')).toString('utf8');
-  const next = emailHashWith(k.now, email);
-  if (hash === next) return null;
-  if (hash !== emailHashWith(k.old, email)) throw new Error('the email is not the one the hash was made of');
+  const next = emailHashWith(k.now.bytes, email);
+  if (sameSecret(hash, next)) return null;
+  if (!sameSecret(hash, emailHashWith(k.old.bytes, email))) throw new Error('the email is not the one the hash was made of');
   return next;
 }
 

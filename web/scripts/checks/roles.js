@@ -194,7 +194,8 @@ async function roleChecks({ check, call, upload, signIn, files, currentCookie })
     const login = await call('POST', '/api/auth/login', { body: { identifier: '66001234', password: 'Strong-Pass-2026' } });
     assert.equal(login.data.error, 'account_disabled');
     await asAdmin();
-    assert.equal((await call('POST', `/api/admin/users/${ctx.studentId}`, { body: { active: true } })).data.user.active, true);
+    assert.equal((await call('POST', `/api/admin/users/${ctx.studentId}`, { body: { active: true } })).data.error, 'proof_needed');
+    assert.equal((await call('POST', `/api/admin/users/${ctx.studentId}`, { body: { active: true, password: 'scholaryx-admin' } })).data.user.active, true);
     await signIn('66001234', 'Strong-Pass-2026');
     assert.equal((await call('GET', '/api/me')).status, 200);
   });

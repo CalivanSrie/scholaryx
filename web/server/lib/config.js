@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { isAllowedUrl, originOf } = require('./urls');
 const { readAndroidApp, SETTING: ANDROID_APP } = require('./android-app');
+const { readOwnHosts } = require('./own-hosts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CONFIG_DIR = path.join(ROOT, 'config');
@@ -54,6 +55,14 @@ function readLocal(name) {
   }
 }
 
+const IDLE_MAX = 7 * 24 * 60;
+function idleMinutesFrom(text, saved = {}) {
+  const parts = text.split(',').map((part) => /^\s*([a-z][a-z0-9_-]*)\s*=\s*(\d+(?:\.\d+)?)\s*$/i.exec(part));
+  if (parts.every((m) => m && Number(m[2]) > 0 && Number(m[2]) <= IDLE_MAX)) return { ...saved, ...Object.fromEntries(parts.map((m) => [m[1], Number(m[2])])) };
+  console.warn(`[startup] SCX_IDLE_MINUTES is not in the form "admin=30,staff=30" (minutes above 0, at most ${IDLE_MAX}), so it is left out and session.idleMinutes in config/app.json stays in force.`);
+  return saved;
+}
+
 const readConfig = (name) => mergeInto(readJson(name), readLocal(name));
 
 function loadConfig() {
@@ -83,7 +92,7 @@ function loadConfig() {
   }
   // Minutes without use before signing out, e.g. "admin=30,staff=30". Mostly for automated checks.
   if (process.env.SCX_IDLE_MINUTES !== undefined) {
-    app.session.idleMinutes = Object.fromEntries(process.env.SCX_IDLE_MINUTES.split(',').map((p) => p.split('=')).filter(([r, m]) => r && Number(m) > 0).map(([r, m]) => [r.trim(), Number(m)]));
+    app.session.idleMinutes = idleMinutesFrom(process.env.SCX_IDLE_MINUTES, app.session.idleMinutes);
   }
   // Roles that must use two-step sign-in, comma-separated (empty = none). Mostly for automated checks.
   if (process.env.SCX_TWO_FACTOR_ROLES !== undefined) {
@@ -93,6 +102,7 @@ function loadConfig() {
 
   app.androidApp = readAndroidApp(process.env[ANDROID_APP]);
   applySiteAddress(app);
+  app.ownHosts = readOwnHosts();
   applyBrandingEnv(branding);
   return { root: ROOT, app, branding, database };
 }

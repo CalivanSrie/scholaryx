@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -33,7 +33,7 @@ function after(target, name, run, when = () => true) {
 }
 
 async function flowChecks({ check, root }) {
-  const { regWorld } = require('./registration-flow');
+  const { regWorld, inSteps } = require('./registration-flow');
   const w = await regWorld(root);
   const { db, ids, reg, user, decide, status, sec, units, submit } = w;
   let n = 0;
@@ -170,31 +170,43 @@ async function flowChecks({ check, root }) {
       }
     });
 
-    await check('harden2 H3a-4: confirming an offer while leaving the waitlist is refused, and no approval stays without its seat', async () => {
-      const s = await section(1);
-      const offer = await offered(s, 'student');
-      let confirming = null;
-      before(db, 'saveRegRequest', async () => {
-        confirming = codeOf(reg.confirm(await user('student'), offer.id));
-        await Promise.race([confirming, sleep(200)]);
+    for (const [how, bySteps] of [['', false], [' (an adapter that saves it in steps)', true]]) {
+      await check(`harden2 H3a-4: confirming an offer while leaving the waitlist is refused, and no approval stays without its seat${how}`, async () => {
+        const back = bySteps ? inSteps(db) : () => {};
+        try {
+          const s = await section(1);
+          const offer = await offered(s, 'student');
+          let confirming = null;
+          before(db, bySteps ? 'saveRegRequest' : 'closeRegRequest', async () => {
+            confirming = codeOf(reg.confirm(await user('student'), offer.id));
+            await Promise.race([confirming, sleep(200)]);
+          });
+          const left = await codeOf(join(s, 'student', false));
+          assert.equal(await confirming, 'case_closed');
+          assert.equal(left, 'ok');
+          const closed = await db.getRegRequest(offer.id);
+          assert.deepEqual([closed.status, closed.caseId], ['withdrawn', null]);
+          assert.equal((await holdsOf(s, 'student')).length, 0);
+          assert.equal(await status(s.id, 'student'), null);
+        } finally {
+          back();
+        }
       });
-      const left = await codeOf(join(s, 'student', false));
-      assert.equal(await confirming, 'case_closed');
-      assert.equal(left, 'ok');
-      const closed = await db.getRegRequest(offer.id);
-      assert.deepEqual([closed.status, closed.caseId], ['withdrawn', null]);
-      assert.equal((await holdsOf(s, 'student')).length, 0);
-      assert.equal(await status(s.id, 'student'), null);
-    });
 
-    await check('harden2 H3a-4: an offer closed elsewhere while it is being confirmed answers that it is closed', async () => {
-      const s = await section(1);
-      const offer = await offered(s, 'student');
-      before(db, 'saveRegRequest', () => db.saveRegRequest({ ...offer, status: 'withdrawn' }, { expectedVersion: offer.version }));
-      assert.equal(await codeOf(reg.confirm(await user('student'), offer.id)), 'case_closed');
-      await db.releaseSeats({ requestId: offer.id });
-      await db.removeEnrollment(s.id, ids.student);
-    });
+      await check(`harden2 H3a-4: an offer closed elsewhere while it is being confirmed answers that it is closed${how}`, async () => {
+        const back = bySteps ? inSteps(db) : () => {};
+        try {
+          const s = await section(1);
+          const offer = await offered(s, 'student');
+          before(db, bySteps ? 'saveRegRequest' : 'sendRegRequest', () => db.saveRegRequest({ ...offer, status: 'withdrawn' }, { expectedVersion: offer.version }));
+          assert.equal(await codeOf(reg.confirm(await user('student'), offer.id)), 'case_closed');
+          await db.releaseSeats({ requestId: offer.id });
+          await db.removeEnrollment(s.id, ids.student);
+        } finally {
+          back();
+        }
+      });
+    }
 
     await check('harden2 H3a-5: a waitlist run at the moment a student is enrolled holds no second seat for them, and the next student gets the offer', async () => {
       const s = await section(3);
@@ -227,6 +239,7 @@ async function flowChecks({ check, root }) {
     });
 
     await check('harden2 H3a-7: when holding the seats fails part way the request is closed and the seats already held are given back', async () => {
+      const back = inSteps(db);
       const s = await section(5);
       const row = (who) => ({ userId: ids[who], action: 'add', sectionId: s.id, courseCode: s.courseCode, credits: 1, baseStatus: null });
       const real = db.holdSeats;
@@ -240,6 +253,7 @@ async function flowChecks({ check, root }) {
         assert.equal(await codeOf(reg.startImport(await user('registrar'), [row('student'), row('student2')], { unitId: units.dept.id, termId: '2569-1' })), 'storage gone');
       } finally {
         db.holdSeats = real;
+        back();
       }
       assert.equal(calls, 2);
       const [r] = (await db.listRegRequests({ source: 'import', userId: ids.registrar })).filter((x) => x.items.some((i) => i.sectionId === s.id));

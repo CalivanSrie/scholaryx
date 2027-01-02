@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -6,10 +6,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DEMO_LOGINS } = require('./demo-accounts');
 const { liveProblems } = require('./live-guard');
+const { AREAS, areasOf } = require('./own-hosts');
 const { dbTransport } = require('./db-transport');
 const { ownerOnlyProblems } = require('./owner-only');
 const { verifyPassword } = require('./password');
 const { keyFrom } = require('./backups/crypt');
+const keyAges = require('./key-ages');
+const { typedKeys } = require('./vault');
+const { targetOf: scannerOf } = require('./file-checks/virus-scan');
+
+const LOOPBACK = /^(?:localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1)$/i;
 
 const DAY = 24 * 60 * 60 * 1000;
 const BACKUP_DAYS = 7;
@@ -102,7 +108,13 @@ function checkReadiness({ config, settings, env = process.env, paths, envFiles =
   if (https) add('ok', 'https', 'https_ok', { url: mine.site.publicUrl }, `The site address is ${mine.site.publicUrl}.`);
   else add('fix', 'https', 'https_missing', {}, 'There is no https address.', 'Put the site behind https and set SCX_PUBLIC_URL=https://… in .env (SECURITY.md, section 4).');
 
-  const unsafe = liveProblems({ env, app, settings: HTTPS_SITE });
+  const hosts = areasOf(app.ownHosts, (mine.site || {}).publicUrl);
+  const shared = AREAS.filter((area) => !hosts.on.has(area.name)).map((area) => area.env).join(', ');
+  for (const problem of hosts.problems) add('fix', 'hosts', 'hosts_wrong', { name: problem.env }, problem.text, 'Correct it in .env (SECURITY.md, section 4).');
+  if (!shared) add('ok', 'hosts', 'hosts_own', {}, 'The public website, the admissions website and the system people sign in to each have a host name of their own.');
+  else if (!hosts.problems.length) add('confirm', 'hosts', 'hosts_shared', { names: shared }, `Public pages share the host name of the system people sign in to (${shared} empty).`, 'Fine for most universities. A host name of their own keeps a fault in a public page away from people who are signed in (SECURITY.md, section 4).');
+
+  const unsafe = liveProblems({ env, app: { ...app, ownHosts: {} }, settings: HTTPS_SITE });
   const named = (line) => ({ name: (/^SCX_[A-Z0-9_]+/.exec(line) || ['SCX_…'])[0] });
   for (const line of unsafe.refuse) add('fix', 'settings', 'settings_unsafe', named(line), line);
   for (const line of unsafe.warn) add('warn', 'settings', 'settings_odd', named(line), line);
@@ -146,6 +158,15 @@ function checkReadiness({ config, settings, env = process.env, paths, envFiles =
   const key = keyFrom(env.SCX_BACKUP_KEY).state;
   if (key === 'ok') add('ok', 'backup-key', 'backup_key_ok', {}, 'Backups are encrypted.');
   else add('fix', 'backup-key', key === 'invalid' ? 'backup_key_invalid' : 'backup_key_missing', {}, key === 'invalid' ? 'SCX_BACKUP_KEY is not a 32-byte key, so no backup is made.' : 'Backups are not encrypted.', 'Set SCX_BACKUP_KEY (.env.example shows how to make one) and keep a copy apart from the backups.');
+  const dates = mine[keyAges.KEPT];
+  const old = keyAges.oldKeys(dates, { now }).filter((k) => env[k.name]);
+  const names = old.map((k) => k.name).join(', ');
+  if (!dates) add('confirm', 'key-age', 'keys_undated', {}, 'No key is older than 2 years. The server notes the date of each key from its next start.');
+  else if (old.length) add('warn', 'key-age', 'keys_old', { n: old.length, names }, `${old.length} key(s) are older than 2 years: ${names}.`, keyAges.howToReplace(old.map((k) => k.name)));
+  else add('ok', 'key-age', 'keys_ok', {}, 'No key has been in use for more than 2 years since its date was noted.');
+  const typed = typedKeys({ secret: (name) => env[name] || '' });
+  if (typed.length) add('warn', 'typed-keys', 'keys_typed', { n: typed.length, names: typed.join(', ') }, `Not made of 32 random bytes, so they look typed by hand and could be guessed: ${typed.join(', ')}.`, `Replace them with random keys. ${keyAges.howToReplace(typed)}`);
+
   const good = backups.filter((r) => r.ok && !r.removedAt);
   const newest = good.map((r) => Date.parse(r.finishedAt || r.startedAt)).filter(Number.isFinite).sort((a, b) => b - a)[0];
   const days = Math.floor((now - newest) / DAY);
@@ -167,8 +188,15 @@ function checkReadiness({ config, settings, env = process.env, paths, envFiles =
 
   add('confirm', 'folders', 'folders', {}, 'The uploads, forms, site pages and private folder are copied with every database backup, to another computer.', 'docs/UPDATING.md');
   add('confirm', 'key-copy', 'key_copy', {}, 'A copy of the private secrets.env, SCX_BACKUP_KEY and SCX_ADMISSIONS_KEY is kept apart from the backups.');
-  add('confirm', 'disk', 'disk', {}, 'The disk that holds the data is encrypted. Assignment hand-ins, problem-report photos and thesis files stored by version 1.0.0 are not encrypted until npm run uploads:organize has run once.', 'docs/UPDATING.md');
-  add('confirm', 'history', 'history', {}, 'The change history is also sent to another computer.', 'SECURITY.md, section 11');
+  add('confirm', 'disk', 'disk', {}, 'The disk that holds the data is encrypted. Files stored by version 1.0.0 without encryption are encrypted by the server after its next start; its log names those it could not.', 'docs/UPDATING.md');
+  if (env.SCX_LOG_TO) add('ok', 'history', 'history_sent', {}, 'The server log and the change history are also sent to a log service (SCX_LOG_TO).');
+  else add('confirm', 'history', 'history', {}, 'The change history is also sent to another computer.', 'Set SCX_LOG_TO in .env, or see SECURITY.md, section 11');
+  const scanner = scannerOf(env.SCX_CLAMAV);
+  const scannerAway = scanner && scanner.host && !scanner.secure && !LOOPBACK.test(scanner.host);
+  if (!scanner) add('confirm', 'virus-scan', 'virus_off', {}, 'Uploaded files are not scanned for viruses.', 'Set SCX_CLAMAV (SECURITY.md, section 3).');
+  else if (scannerAway) add('warn', 'virus-scan', 'virus_plain', {}, 'The virus scanner is on another computer and uploads travel to it unencrypted.', 'Put TLS in front of it and use tls://host:port, or run it on this computer.');
+  else add('ok', 'virus-scan', 'virus_on', {}, 'Uploaded files are scanned for viruses, on this computer or over an encrypted connection.');
+  add('confirm', 'outbound', 'outbound', {}, 'A firewall lets this server open connections only to the services it uses: the database, email, the university sign-in and those you set up.', 'SECURITY.md, section 5');
   const visits = Number(env.SCX_TRAFFIC_LOG_DAYS) || 0;
   if (visits) add('ok', 'traffic', 'traffic_ok', { n: visits }, `Visits are recorded for ${visits} days.`);
   else add('confirm', 'traffic', 'traffic_off', {}, 'A record of visits (who connected, when and from which address) is kept somewhere for at least 90 days, as Thai law asks of service providers.', 'Set SCX_TRAFFIC_LOG_DAYS=90 in .env, or keep it in the log of your web server or network (SECURITY.md, section 11).');

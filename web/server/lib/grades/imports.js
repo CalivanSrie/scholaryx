@@ -146,6 +146,8 @@ registerType('grade-scores', {
   permission: 'grades.enter',
   name: { en: 'Scores', th: 'คะแนน' },
   maxRows: 20000,
+  hiddenIds: ['section_id'],
+  ownOnly: true,
   columns: [
     SECTION_COL,
     STUDENT_COL,
@@ -191,6 +193,8 @@ registerType('grade-letters', {
   permission: 'grades.enter',
   name: { en: 'Grades of a section', th: 'เกรดของกลุ่มเรียน' },
   maxRows: 20000,
+  hiddenIds: ['section_id'],
+  ownOnly: true,
   columns: [
     SECTION_COL,
     STUDENT_COL,
@@ -235,6 +239,7 @@ registerType('grades-history', {
   permission: 'grades.manage',
   name: { en: 'Earlier results', th: 'ผลการเรียนเดิม' },
   maxRows: 5000,
+  hiddenIds: ['student_id'],
   columns: [
     STUDENT_COL,
     { key: 'term_id', required: true, type: 'text', max: 13, name: { en: 'Term', th: 'ภาคเรียน' }, help: { en: 'Year and term code, for example 2566-1.', th: 'ปีและรหัสภาค เช่น 2566-1' }, example: '2566-1' },

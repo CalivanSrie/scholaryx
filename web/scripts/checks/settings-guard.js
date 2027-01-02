@@ -142,7 +142,7 @@ async function makeWorld(root, hash, idp) {
   const form = async () => JSON.parse(JSON.stringify((await call(await db.findUserByLogin('admin'), 'GET /api/admin/settings')).settings));
   const state = () => JSON.stringify([settings.getOverrides(), [...secrets].sort()]);
   const close = () => fs.rmSync(tmp, { recursive: true, force: true });
-  return { db, access, settings, secrets, audit, off, rootId, eng, shut, makeRole, person, call, ssoRound, matchBy, form, state, close };
+  return { security: ctx.config.app.security, routes, auth, answer, db, access, settings, secrets, audit, off, rootId, eng, shut, makeRole, person, call, ssoRound, matchBy, form, state, close };
 }
 
 async function settingsGuardChecks({ check, root }) {
@@ -178,6 +178,104 @@ async function settingsGuardChecks({ check, root }) {
       if (world) world.close();
     }
   };
+  await check('university sign-in asvs3 10.5.3: what the provider is called when it is set up is kept, and from then on only exactly that name is accepted', () => withWorld(async (w) => {
+    const { isSsoUsable, forgetSsoHealth } = require('../../server/api/sso');
+    let slash = '/';
+    const server = http.createServer((req, res) => {
+      const at = `http://127.0.0.1:${server.address().port}`;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(req.url === '/keys' ? { keys: [{ kid: 'k' }] } : { issuer: `${at}${slash}`, authorization_endpoint: `${at}/authorize`, token_endpoint: `${at}/token`, jwks_uri: `${at}/keys` }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const at = `http://127.0.0.1:${server.address().port}`;
+    const usable = async () => {
+      forgetSsoHealth();
+      return isSsoUsable(w.settings);
+    };
+    try {
+      const admin = await w.db.findUserByLogin('admin');
+      await w.db.updateUser(admin.id, { passwordHash: hash });
+      const save = async (change) => {
+        const settings = await w.form();
+        change(settings.auth.sso);
+        return w.call(await w.db.findUserByLogin('admin'), 'POST /api/admin/settings', { body: { settings } });
+      };
+      const shown = await save((sso) => { sso.issuer = at; });
+      assert.equal('issuerPin' in shown.settings.auth.sso, false, 'the form does not carry it');
+      assert.deepEqual(w.settings.get().auth.sso.issuerPin, { for: at, is: `${at}/` });
+      assert.equal(await usable(), true);
+      slash = '';
+      assert.equal(await usable(), false, 'another spelling is another issuer');
+      await save((sso) => { sso.studentIdClaim = 'number'; });
+      assert.deepEqual(w.settings.get().auth.sso.issuerPin, { for: at, is: `${at}/` }, 'saving something else keeps it');
+      assert.ok(!w.audit.some((e) => (e.fields || []).some((f) => f.includes('issuerPin'))), 'and it is no change of the administrator');
+      slash = '/';
+      assert.equal(await usable(), true);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }));
+
+  await check('university sign-in asvs3 6.8.4: with trustSso the code is skipped only when the university says a second step was used, and asked for when it says nothing', () => withWorld(async (w, idp) => {
+    const person = await w.person([['student', w.eng]]);
+    await w.db.updateUser(person.id, { twoFactor: { enabled: true, secret: 'x', backup: [] } });
+    const round = async (claims) => {
+      idp.state.tweak = { claims };
+      return (await w.ssoRound({ email: person.email, sub: 'steps' })).to;
+    };
+    const step = '/login?step=2fa';
+    w.security.twoFactor = { trustSso: true };
+    assert.equal(await round({}), step, 'nothing said: one step');
+    for (const claims of [{ amr: ['pwd'] }, { amr: 'pwd' }, { acr: '1' }, { amr: ['pwd', { x: 1 }] }]) assert.equal(await round(claims), step, JSON.stringify(claims));
+    assert.equal(await round({ amr: ['pwd', 'mfa'] }), '/home');
+    assert.equal(await round({ acr: 'urn:uni:two' }), step, 'a value nobody listed');
+    w.security.twoFactor = { trustSso: true, ssoTwoStepValues: ['urn:uni:two', 'c1'] };
+    assert.equal(await round({ acr: 'urn:uni:two' }), '/home');
+    assert.equal(await round({ acrs: ['c1'] }), '/home');
+    w.security.twoFactor = { trustSso: false, ssoTwoStepValues: ['urn:uni:two'] };
+    assert.equal(await round({ amr: ['mfa'] }), step, 'off as installed: the code is always asked for');
+  }));
+
+  await check('university sign-in asvs3 7.5.3: somebody who signs in with the university account alone confirms there again before a sensitive change, as the same person and not with an old sign-in', () => withWorld(async (w, idp) => {
+    const { createProof } = require('../../server/lib/proof');
+    const person = await w.person([['student', w.eng]], { passwordHash: '' });
+    const other = await w.person([['student', w.eng]], { passwordHash: '' });
+    const claimsOf = (who) => ({ email: who.email, sub: `own-${who.id}` });
+    for (const who of [person, other]) assert.deepEqual((await w.ssoRound(claimsOf(who))).sessions, [who.id]);
+    const me = () => w.db.findUserById(person.id);
+    let signedInAt = Date.now() - 11 * 60 * 1000;
+    w.auth.listSessions = () => [{ id: 's', current: true, createdAt: signedInAt }];
+    const started = [];
+    w.auth.startSession = (res, user) => { started.push(user.id); signedInAt = Date.now(); };
+    const prove = async () => createProof({ db: w.db, auth: w.auth, audit() {} }).prove({ headers: {} }, await me(), {}).then(() => 'ok', (err) => `${err.code} ${err.detail || ''}`.trim());
+    const confirm = async (claims, tweak = {}, { back = '/record?tab=1', user } = {}) => {
+      idp.state.user = { name: 'Someone', ...claims };
+      idp.state.tweak = tweak;
+      const start = w.answer();
+      const { url } = await w.routes.get('POST /api/auth/sso/confirm')({ req: { headers: { host: 'scholaryx.test' } }, res: start, user: user || await me(), body: { back } });
+      const there = await fetch(url, { redirect: 'manual' });
+      const end = w.answer();
+      await w.routes.get('GET /api/auth/sso/callback')({
+        req: { headers: { cookie: [].concat(start.getHeader('set-cookie'))[0].split(';')[0] } }, res: end, query: new URL(there.headers.get('location')).searchParams, user: user || await me(),
+      });
+      return { asked: new URL(url).searchParams, to: end.getHeader('location'), started: started.splice(0) };
+    };
+    assert.equal(await prove(), 'sign_in_again university');
+    const old = await confirm(claimsOf(person), { claims: { auth_time: Math.floor(Date.now() / 1000) - 3600 } });
+    assert.deepEqual([old.asked.get('prompt'), old.asked.get('max_age')], ['login', '0']);
+    assert.deepEqual([old.to, old.started], ['/record?tab=1', []], 'the provider says the person was signed in an hour ago');
+    assert.deepEqual((await confirm(claimsOf(other))).started, [], 'another person of the university');
+    assert.deepEqual((await confirm(claimsOf(person), { deny: true })).started, []);
+    assert.equal(await prove(), 'sign_in_again university', 'none of these counts');
+    const done = await confirm(claimsOf(person), { claims: { auth_time: Math.floor(Date.now() / 1000) } }, { back: '//evil.example' });
+    assert.deepEqual([done.to, done.started], ['/profile', [person.id]], 'a new session, and back only to an own page');
+    assert.equal(await prove(), 'ok');
+    assert.ok(w.audit.some((e) => e.action === 'sso_confirmed' && e.by === person.id));
+    const withPassword = await w.person([['student', w.eng]], { ssoSubject: 'https://idp.example|pw' });
+    await assert.rejects(confirm(claimsOf(withPassword), {}, { user: withPassword }), (err) => err.code === 'no_university_account', 'an account with a password gives the password');
+  }));
+
   const privilegedHoldings = (w) => [
     [['admin', w.rootId]],
     [['admin', w.eng]],
@@ -373,14 +471,13 @@ async function settingsGuardChecks({ check, root }) {
   await check('settings guard: both refusals have words in English and Thai and are written to the history', async () => {
     const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8');
     const errors = read('public', 'js', 'core', 'errors.js');
-    const server = read('server', 'index.js');
-    const logged = /DENIALS_TO_LOG = new Set\(\[([^\]]+)\]/.exec(server)[1];
+    const { isDenial } = require(path.join(root, 'server', 'lib', 'denial-log.js'));
     const words = ['en', 'th'].map((lang) => JSON.parse(read('public', 'i18n', `${lang}.json`)));
     for (const code of ['settings_need_all_rights', 'cannot_change_role_unheld']) {
       const key = new RegExp(`${code}: '([^']+)'`).exec(errors);
       assert.ok(key, code);
       for (const dictionary of words) assert.ok(dictionary[key[1]], `${code}: ${key[1]}`);
-      assert.ok(logged.includes(`'${code}'`), `${code} is logged`);
+      assert.ok(isDenial({ status: 403, code }), `${code} is logged`);
     }
   });
 }

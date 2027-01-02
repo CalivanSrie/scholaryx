@@ -28,6 +28,7 @@ final class NoticeStore {
     private static final String AGENT = "agent";
     private static final String KNOWN = "known";
     private static final String PAGE = "page:";
+    private static final Object LOCK = new Object();
 
     private final Context context;
 
@@ -77,22 +78,30 @@ final class NoticeStore {
         return page == null ? null : address() + pageOf(page);
     }
 
-    void keep(List<String> known, Map<String, String> pages) {
-        SharedPreferences.Editor edit = store().edit().putString(KNOWN, String.join(" ", known));
-        for (String name : store().getAll().keySet()) {
-            if (name.startsWith(PAGE) && !known.contains(name.substring(PAGE.length()))) {
-                edit.remove(name);
+    boolean keepFor(String key, List<String> known, Map<String, String> pages) {
+        synchronized (LOCK) {
+            if (key.isEmpty() || !key.equals(key())) {
+                return false;
             }
+            SharedPreferences.Editor edit = store().edit().putString(KNOWN, String.join(" ", known));
+            for (String name : store().getAll().keySet()) {
+                if (name.startsWith(PAGE) && !known.contains(name.substring(PAGE.length()))) {
+                    edit.remove(name);
+                }
+            }
+            for (Map.Entry<String, String> page : pages.entrySet()) {
+                edit.putString(PAGE + page.getKey(), pageOf(page.getValue()));
+            }
+            edit.commit();
+            return true;
         }
-        for (Map.Entry<String, String> page : pages.entrySet()) {
-            edit.putString(PAGE + page.getKey(), pageOf(page.getValue()));
-        }
-        edit.commit();
     }
 
     void start(String key, String address, String agent, List<String> known) {
-        store().edit().clear().putString(KEY, key).putString(ADDRESS, address).putString(AGENT, agent)
-            .putString(KNOWN, String.join(" ", remember(new ArrayList<>(), known))).commit();
+        synchronized (LOCK) {
+            store().edit().clear().putString(KEY, key).putString(ADDRESS, address).putString(AGENT, agent)
+                .putString(KNOWN, String.join(" ", remember(new ArrayList<>(), known))).commit();
+        }
         PeriodicWorkRequest work = new PeriodicWorkRequest.Builder(NoticeWorker.class, PeriodicWorkRequest.MIN_PERIODIC_INTERVAL_MILLIS, TimeUnit.MILLISECONDS)
             .setConstraints(new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build();
@@ -100,7 +109,9 @@ final class NoticeStore {
     }
 
     void stop() {
-        store().edit().clear().commit();
+        synchronized (LOCK) {
+            store().edit().clear().commit();
+        }
         WorkManager.getInstance(context).cancelUniqueWork(WORK);
         NotificationManagerCompat.from(context).cancelAll();
     }

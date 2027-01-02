@@ -44,6 +44,128 @@ async function hardeningAuthChecks({ check }) {
     assert.equal(passwordProblem('a'.repeat(9) + 'b'.repeat(55) + 'c'.repeat(64)), null, 'a long password of 128 characters is accepted');
   });
 
+  await check('auth asvs1 6.2.4: well-known leaked passwords that only a longer list catches are refused, and ordinary ones still pass', async () => {
+    const weak = ['1234567891', 'cinderella', 'california', 'Cinderella', 'California1!', 'homelesspa', 'passer2009'];
+    const missed = weak.filter((p) => passwordProblem(p) !== 'too_common');
+    assert.deepEqual(missed, [], `not refused: ${missed.join(', ')}`);
+    const { COMMON_PASSWORDS } = require('../../server/lib/common-passwords');
+    assert.ok([...COMMON_PASSWORDS].filter((p) => p.length >= 10).length > 2700, 'the list holds words as long as the shortest password allowed');
+    const fine = ['river stone lamp 48', 'Kx7-moonlit-harbor', 'ฝนตกหนักวันจันทร์', 'green-kettle-91-road'];
+    assert.deepEqual(fine.filter((p) => passwordProblem(p) !== null), []);
+  });
+
+  await check('auth asvs3 6.2.4: the list holds more than 3,000 of the most used passwords that are long enough to be allowed, and names where it comes from', async () => {
+    const { COMMON_PASSWORDS } = require('../../server/lib/common-passwords');
+    assert.ok([...COMMON_PASSWORDS].filter((p) => p.length >= 10).length > 5000);
+    const weak = ['dreamtheater', 'motorola123', 'uchihasaske', 'gwiazdeczka'];
+    assert.deepEqual(weak.filter((p) => passwordProblem(p) !== 'too_common'), []);
+    const folder = path.join(__dirname, '..', '..', 'server', 'assets', 'passwords');
+    const lines = fs.readFileSync(path.join(folder, 'common.txt'), 'utf8').split('\n').filter(Boolean);
+    const source = fs.readFileSync(path.join(folder, 'SOURCE.md'), 'utf8');
+    assert.ok(source.includes(`(${lines.length.toLocaleString('en-US')} passwords`), `SOURCE.md must say ${lines.length}`);
+    for (const licence of ['LICENSE-django', 'LICENSE-seclists']) {
+      assert.ok(source.includes(licence));
+      assert.ok(fs.existsSync(path.join(folder, licence)), licence);
+    }
+  });
+
+  await check('auth asvs2 6.1.2: a password made only of the names of the system, the university, its address and the roles is refused, whatever digits and symbols are around them; one with a word of its own passes', async () => {
+    const site = { branding: { appName: 'Learnbridge', institution: { name: 'University of Example City', nameLocal: 'มหาวิทยาลัยตัวอย่าง' } }, publicUrl: 'https://docs.unicorner.ac.th' };
+    const weak = ['Learnbridge#2570', 'unicorner-Example-1', 'Docs.Unicorner.ac.th!'.replace('.ac.th', ''), '2570มหาวิทยาลัยตัวอย่าง', 'uec-uec-uec-2570', 'examplecity(admin)', 'University...Staff...'];
+    const missed = weak.filter((p) => passwordProblem(p, {}, site) !== 'too_common');
+    assert.deepEqual(missed, [], `not refused: ${missed.join(', ')}`);
+    const fine = ['Learnbridge kettle 91', 'unicorner-velvet-7', 'example of a longer sentence', '8462019573'];
+    assert.deepEqual(fine.filter((p) => passwordProblem(p, {}, site) !== null), []);
+    assert.equal(passwordProblem('Learnbridge#2570'), null, 'a name of another site is no reason here');
+
+    const { hashPassword } = require('../../server/lib/password');
+    const user = { id: 'u1', studentId: 's-0001', name: 'S', email: 's1@example.edu', passwordHash: await hashPassword('the old password 2569') };
+    const routes = {};
+    require('../../server/api/account').register((method, url, handler) => { routes[`${method} ${url}`] = handler; }, {
+      db: { async findUserById() { return user; }, async updateUser() { return user; } },
+      auth: {}, settings: { audit() {}, get: () => ({ site: { publicUrl: site.publicUrl } }) }, config: { branding: site.branding },
+    });
+    const change = (next) => routes['POST /api/me/password']({ req: { headers: {} }, res: {}, user, body: { current: 'the old password 2569', next } }).then(() => 'ok', (err) => err.detail || err.code);
+    assert.equal(await change('Learnbridge#2570'), 'too_common', 'the page that changes a password uses the names of this site');
+    assert.equal(await change('unicorner@2570'), 'too_common');
+  });
+
+  await check('auth: "sign out on all other devices" gives this browser a new key, but the sign-in stays as old as it was and ends when it would have', async () => {
+    const { createAuth } = require('../../server/lib/auth');
+    const { createSessionStore } = require('../../server/lib/session');
+    const { openDbSessionStore } = require('../../server/lib/session-db');
+    const rows = new Map();
+    const table = {
+      async createWebSession(row) { rows.set(row.key, row); },
+      async getWebSession(key) { return rows.get(key) || null; },
+      async touchWebSession() {},
+      async listWebSessions(userId) { return [...rows.values()].filter((r) => r.userId === userId); },
+      async deleteWebSessions({ key, userId }) { for (const [k, r] of rows) if (k === key || r.userId === userId) rows.delete(k); },
+    };
+    const user = { id: 'u1', studentId: 's-0001', name: 'S', role: 'student', passwordHash: '' };
+    const real = Date.now;
+    for (const [name, sessions] of [['private folder', createSessionStore({ ttlHours: 8 })], ['database', await openDbSessionStore({ db: table, ttlHours: 8, now: () => Date.now() })]]) {
+      const db = { async findUserById() { return { ...user }; } };
+      const auth = createAuth({ db, sessions, secureCookies: false });
+      const routes = {};
+      require('../../server/api/account').register((method, url, handler) => { routes[`${method} ${url}`] = handler; }, { db, auth, settings: { audit() {} } });
+      const cookieOf = (res) => String([].concat(res.headers['set-cookie']).at(-1)).split(';')[0];
+      const first = fakeRes();
+      const begun = real();
+      try {
+        Date.now = () => begun;
+        await auth.startSession(first, user, { headers: {} });
+        let cookie = cookieOf(first);
+        const press = async () => {
+          const req = { headers: { cookie }, method: 'POST', socket: { remoteAddress: '127.0.0.1' } };
+          const res = fakeRes();
+          const who = await auth.currentUser(req);
+          if (!who) return 'signed out';
+          const said = await codeOf(routes['POST /api/me/sessions/end-others']({ req, res, user: who, body: {} }));
+          if (said === 'ok') cookie = cookieOf(res);
+          return said;
+        };
+        const old = cookie;
+        Date.now = () => begun + 9 * 60 * 1000;
+        assert.equal(await press(), 'ok', name);
+        assert.notEqual(cookie, old, `${name}: a new key`);
+        const [here] = await auth.listSessions({ headers: { cookie } }, user.id);
+        assert.equal(here.createdAt, begun, `${name}: the sign-in is not younger`);
+        Date.now = () => begun + 11 * 60 * 1000;
+        assert.equal(await press(), 'sign_in_again', `${name}: pressing it again and again does not keep the sign-in fresh`);
+        const req = { headers: { cookie }, method: 'GET' };
+        assert.ok(await auth.currentUser(req));
+        assert.equal(auth.sessionEndsIn(req), 8 * 3600 - 11 * 60, `${name}: the page is told when the session ends`);
+      } finally {
+        Date.now = real;
+        sessions.close();
+      }
+    }
+  });
+
+  await check('json database: after one write that failed, the next one saves everything again, and no half-written file is left', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-json-again-'));
+    const fsp = require('node:fs/promises');
+    const rename = fsp.rename;
+    try {
+      const file = path.join(dir, 'db.json');
+      const seed = path.join(dir, 'seed.json');
+      fs.writeFileSync(seed, '{}');
+      const db = await require('../../server/db/adapters/json')({ file, seed }, { root: dir });
+      const person = (n) => ({ studentId: `s-${n}`, email: `s${n}@example.edu`, name: `S${n}`, role: 'student', passwordHash: '' });
+      fsp.rename = async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); };
+      await assert.rejects(db.createUser(person(1)), { code: 'EBUSY' });
+      fsp.rename = rename;
+      await db.createUser(person(2));
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8')).users.map((u) => u.studentId);
+      assert.deepEqual(saved, ['s-1', 's-2']);
+      assert.deepEqual(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp')), []);
+    } finally {
+      fsp.rename = rename;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   const totp = require('../../server/lib/totp');
 
   await check('auth z2: backup codes are kept as salted slow hashes, still match however they are typed, and older plain hashes keep working', async () => {
@@ -51,7 +173,7 @@ async function hardeningAuthChecks({ check }) {
     assert.equal(codes.length, 10);
     assert.equal(new Set(codes).size, 10);
     assert.ok(codes.every((c) => /^[a-z2-9]{4}-[a-z2-9]{4}$/.test(c)), codes.join(' '));
-    assert.ok(hashes.every((h) => /^scrypt\$\d+\$[\w-]+\$[\w-]+$/.test(h)), 'salted scrypt form');
+    assert.ok(hashes.every((h) => /^scrypt\$\d+:\d+:\d+\$[\w-]+\$[\w-]+$/.test(h)), 'salted scrypt form, with its settings');
     assert.ok(hashes.every((h, i) => h !== totp.hashBackupCode(codes[i]) && !h.includes(totp.hashBackupCode(codes[i]))), 'not the plain SHA-256');
     const again = await totp.newBackupCodes();
     assert.notEqual(hashes[0].split('$')[2], again.hashes[0].split('$')[2], 'each set has its own salt');
@@ -118,6 +240,7 @@ async function hardeningAuthChecks({ check }) {
     const { hashPassword } = require('../../server/lib/password');
     const { register } = require('../../server/api/passkey');
     const me = { id: 'pz1', studentId: 'pz-1', name: 'P', email: 'p@example.edu', role: 'student', active: true, passwordHash: await hashPassword('Passkey-owner-2569!') };
+    const sessions = [];
     const keys = [{ id: 'k-mine', userId: me.id, label: 'Phone' }, { id: 'k-other', userId: 'pz2', label: 'Other' }];
     const db = {
       async findUserById(id) { return id === me.id ? { ...me } : null; },
@@ -135,7 +258,11 @@ async function hardeningAuthChecks({ check }) {
     const routes = {};
     register((method, url, handler) => { routes[`${method} ${url}`] = handler; }, {
       db,
-      auth: { listSessions: async () => [{ id: 's', current: true, createdAt: Date.now() }] },
+      auth: {
+        listSessions: async () => [{ id: 's', current: true, createdAt: Date.now() }],
+        endAllSessions: async (id) => { sessions.push(`end ${id}`); },
+        startSession: async (res, user, req, { renew }) => { sessions.push(`start ${user.id} ${renew}`); },
+      },
       config: { app: { server: {}, security: {} }, branding: {} },
       settings: { get: () => ({ auth: { passkey: { enabled: true } } }), audit() {} },
       network: { limits: { loginPerAddress: () => 100 } },
@@ -145,7 +272,9 @@ async function hardeningAuthChecks({ check }) {
     assert.equal(await del('k-mine', { password: 'not-my-password-1' }), 'wrong_password');
     assert.equal(keys.length, 2, 'nothing removed without the password');
     assert.equal(await del('k-other', { password: 'Passkey-owner-2569!' }), 'not_found');
+    assert.deepEqual(sessions, [], 'a refused request signs nobody out');
     assert.equal(await del('k-mine', { password: 'Passkey-owner-2569!' }), 'ok');
+    assert.deepEqual(sessions, ['end pz1', 'start pz1 true'], 'a device that signed in with it is signed out, this one stays');
     assert.deepEqual(keys.map((k) => k.id), ['k-other']);
   });
 

@@ -19,6 +19,7 @@ const assert = require('node:assert/strict');
 const { fakeSmtp } = require('./mail');
 const { testPort, waitForServer } = require('../lib/ports');
 const { useSampleConfig } = require('../lib/fixtures');
+const { assertLinear } = require('../lib/growth');
 const msg = require('../../server/lib/messages');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -101,7 +102,30 @@ async function adapterChecks({ check, root }) {
   }
 }
 
+async function textChecks({ check }) {
+  await check('messages: the time to read a message grows only with its length, also for long runs of spaces, and ordinary text stays as it was typed', async () => {
+    const send = (body) => msg.validateSubmission('contact', { name: 'ก ข', email: 'a@example.org', subject: 'เรื่อง', body });
+    await assertLinear('spaces', (n) => `${' '.repeat(n)}x`, send);
+    await assertLinear('tabs and spaces', (n) => `a${'\t '.repeat(n / 2)}x`, send);
+    await assertLinear('lines of spaces', (n) => `a${`${' '.repeat(99)}\n`.repeat(n / 100)}x`, send);
+    await assertLinear('one line', (n) => `x${' '.repeat(n)}x`, (name) => msg.validateSubmission('contact', { name }));
+    await assertLinear('answer', (n) => `x${' '.repeat(n)}x`, (intro) => msg.normalizeContactSettings({ intro: { en: intro } }));
+    assert.equal(send(`${' '.repeat(60000)}x`).value.body, 'x');
+    assert.equal(send(`x${' '.repeat(60000)}x`).errors.body, 'too_long');
+    assert.equal(send('  หนึ่ง \t\nสอง  สาม\t\n \n\n\n  สี่\u00a0\nห้า  ').value.body, 'หนึ่ง\nสอง  สาม\n\n  สี่\u00a0\nห้า');
+  });
+
+  await check('messages: a long text that is not a map is refused at once, and a pasted map code still gives its link', async () => {
+    await assertLinear('unfinished frames', (n) => '<iframe '.repeat(n / 8), (map) => msg.validateContactSettings({ map }));
+    assert.equal(msg.validateContactSettings({ map: '<iframe '.repeat(8000) }).errors['contact.map'], 'bad_map');
+    const link = `https://www.google.com/maps/embed?pb=${'!1m18'.repeat(790)}`;
+    const code = `<iframe title="Map" src="${link}" width="600" height="450" style="border:0;" allowfullscreen="" loading="lazy"></iframe>`;
+    for (const map of [link, code, code.replace(/"/g, "'"), ` ${code}\n`]) assert.deepEqual([msg.validateContactSettings({ map }).value.map, msg.validateContactSettings({ map }).errors], [link, {}]);
+  });
+}
+
 async function messageChecks({ check, root }) {
+  await textChecks({ check });
   await adapterChecks({ check, root });
   const smtp = await fakeSmtp();
   const port = await testPort();

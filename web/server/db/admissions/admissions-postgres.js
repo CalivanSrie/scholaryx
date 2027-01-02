@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const R = require('./rows');
 const AR = require('./apply-rows');
+const { openPool } = require('../pool');
 
 const SCHEMA = path.join(__dirname, '..', 'schema.admissions.postgres.sql');
 const json = (v) => JSON.stringify(v === undefined ? null : v);
@@ -37,14 +38,13 @@ const UNUSED_FILE = `(NOT EXISTS (SELECT 1 FROM adm_documents d WHERE d.round_id
 const toAudit = (r) => r && { id: r.id, at: iso(r.at), action: r.action, roundId: r.round_id || null, applicationId: r.application_id || null, by: r.by_id || null, detail: r.detail || {} };
 
 module.exports = async function createAdmissionsPostgres(options, { ConflictError }) {
-  let pg;
   try {
-    pg = require('pg');
+    require('pg');
   } catch {
     throw new Error('The admissions database needs the "pg" package. Run in web/: npm ci');
   }
   if (!options.url) throw new Error('admissions postgres: no address');
-  const pool = new pg.Pool({ connectionString: options.url, max: options.poolSize || 5, ssl: options.ssl ? { rejectUnauthorized: options.sslRejectUnauthorized !== false } : false });
+  const pool = openPool({ url: options.url, max: options.poolSize || 5, ssl: options.ssl, sslRejectUnauthorized: options.sslRejectUnauthorized, label: 'db:admissions' });
   try {
     await pool.query('SELECT 1');
   } catch (err) {

@@ -82,16 +82,16 @@
           <form method="post" class="password__form" id="password-form" novalidate>
             <div class="field">
               <label class="field__label" for="pw-current" data-i18n="password.current"></label>
-              <input class="field__input" id="pw-current" type="password" autocomplete="current-password" maxlength="256">
+              <input class="field__input" id="pw-current" type="password" autocomplete="current-password">
             </div>
             <div class="field">
               <label class="field__label" for="pw-new" data-i18n="password.new"></label>
-              <input class="field__input" id="pw-new" type="password" autocomplete="new-password" minlength="10" maxlength="256">
+              <input class="field__input" id="pw-new" type="password" autocomplete="new-password" minlength="10">
               <p class="field__hint" data-i18n="password.hint"></p>
             </div>
             <div class="field">
               <label class="field__label" for="pw-again" data-i18n="password.again"></label>
-              <input class="field__input" id="pw-again" type="password" autocomplete="new-password" maxlength="256">
+              <input class="field__input" id="pw-again" type="password" autocomplete="new-password">
             </div>
             <p class="form-error" id="password-error" role="alert" hidden></p>
             <button class="btn btn--primary" type="submit" data-i18n="password.save"></button>
@@ -172,6 +172,12 @@
               <span data-i18n="s4.linkSso"></span>
               <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"/></svg>
             </a>
+          </li>
+          <li id="sso-unlink-row" hidden>
+            <button class="panel__row panel__link" type="button" id="sso-unlink">
+              <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#cap"/></svg>
+              <span data-i18n="profile.unlinkSso"></span>
+            </button>
           </li>
           <li>
             <a class="panel__row panel__link" id="feedback" href="#">

@@ -48,7 +48,7 @@ const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && 
 function clean(v, { multiline = false } = {}) {
   if (typeof v !== 'string') return '';
   const base = v.normalize('NFC').replace(/\r\n?/g, '\n').replace(CONTROL, '');
-  return (multiline ? base.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n') : base.replace(/\s+/g, ' ')).trim();
+  return (multiline ? base.replace(/(?<![ \t])[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n') : base.replace(/\s+/g, ' ')).trim();
 }
 
 const length = (s) => Array.from(s).length;

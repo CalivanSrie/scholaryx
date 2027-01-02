@@ -78,7 +78,7 @@ function createFileArea(dir) {
 
   const hold = (owner, fn) => onePerOwner(path.join(root, String(owner)), fn);
 
-  async function save(owner, buffer, usedFiles = async () => new Set()) {
+  async function save(owner, buffer, usedFiles = async () => new Set(), { turn = (write) => write() } = {}) {
     const type = await checkUpload(buffer, 'student');
     if (!vault.hasKey('records')) throw fail('records_key_missing');
     return hold(owner, async () => {
@@ -87,16 +87,18 @@ function createFileArea(dir) {
       const id = `sf_${crypto.randomBytes(16).toString('hex')}`;
       const p = pathsOf(owner, id);
       const file = path.join(p.folder, `${p.hex}.${type.ext}`);
-      await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
       const info = { ext: type.ext, size: buffer.length, sha256: sha256(buffer), at: new Date().toISOString() };
-      try {
-        await fsp.writeFile(file, vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
-        await fsp.writeFile(p.meta, JSON.stringify(info), { mode: 0o600, flag: 'wx' });
-      } catch (err) {
-        await fsp.rm(file, { force: true }).catch(() => {});
-        await fsp.rm(p.meta, { force: true }).catch(() => {});
-        throw err;
-      }
+      await turn(async () => {
+        await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
+        try {
+          await fsp.writeFile(file, vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
+          await fsp.writeFile(p.meta, JSON.stringify(info), { mode: 0o600, flag: 'wx' });
+        } catch (err) {
+          await fsp.rm(file, { force: true }).catch(() => {});
+          await fsp.rm(p.meta, { force: true }).catch(() => {});
+          throw err;
+        }
+      });
       return { id, name: `document.${type.ext}`, size: info.size, type: type.ext };
     });
   }

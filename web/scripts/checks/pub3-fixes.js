@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -64,7 +64,7 @@ async function pub3FixChecks({ check, root }) {
     server.stdout.on('data', (d) => { log += d; });
     server.stderr.on('data', (d) => { log += d; });
     try {
-      for (let i = 0; i < 300 && !log.includes('Scholaryx is running') && server.exitCode === null; i += 1) await new Promise((r) => setTimeout(r, 100));
+      for (let i = 0; i < 300 && !/Private settings and secrets: .*\n/.test(log) && server.exitCode === null; i += 1) await new Promise((r) => setTimeout(r, 100));
       assert.match(log, /Scholaryx is running/);
       assert.ok(log.includes(`Private settings and secrets: ${path.join(dir, 'private')}`), log);
       const base = `http://127.0.0.1:${port}`;
@@ -128,7 +128,7 @@ async function pub3FixChecks({ check, root }) {
     const slug = (h) => h.trim().toLowerCase().replace(/`/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[^\p{L}\p{N}\p{M} _-]/gu, '').replace(/ /g, '-');
     const headings = (file) => new Set([...fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').replace(/```[\s\S]*?```/g, '').matchAll(/^#{1,6} (.+)$/gm)].map((m) => slug(m[1])));
     const broken = [];
-    const guides = ['README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'web/README.md', 'app/README.md', 'docs/FEATURES.md', 'docs/SETUP.md', 'docs/UPDATING.md', 'docs/DATA-INVENTORY.md', 'docs/FOR-DECISION-MAKERS.md', 'docs/FOR-DECISION-MAKERS.th.md'];
+    const guides = ['README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'web/README.md', 'app/README.md', 'docs/FEATURES.md', 'docs/SETUP.md', 'docs/UPDATING.md', 'docs/DATA-INVENTORY.md', 'docs/SECURITY-DESIGN.md', 'docs/SECURITY-REVIEW.md', 'docs/FOR-DECISION-MAKERS.md', 'docs/FOR-DECISION-MAKERS.th.md'];
     for (const guide of guides) {
       for (const m of text(...guide.split('/')).replace(/```[\s\S]*?```/g, '').matchAll(/\]\(([^)\s]+)\)/g)) {
         if (/^[a-z]+:/i.test(m[1])) continue;

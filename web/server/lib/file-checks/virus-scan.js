@@ -1,10 +1,12 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
 const net = require('node:net');
 const { HttpError } = require('../http');
 const { UploadRejected } = require('../uploads');
+const { peerAddress, connectPeer } = require('../tls-peer');
+const { isStrict } = require('../strict-mode');
 
 const SETTING = 'SCX_CLAMAV';
 const DEFAULT_PORT = 3310;
@@ -14,6 +16,8 @@ function targetOf(raw) {
   const text = String(raw || '').trim();
   if (!text) return null;
   if (/^\/[^\0]+$/.test(text)) return { path: text };
+  const peer = /^tls:/i.test(text) ? peerAddress(text) : null;
+  if (peer) return peer;
   const m = /^(?:\[([0-9a-f:.]+)\]|([a-z0-9](?:[a-z0-9._-]{0,251}[a-z0-9])?))(?::(\d{1,5}))?$/i.exec(text);
   const port = m && m[3] ? Number(m[3]) : DEFAULT_PORT;
   if (!m || port < 1 || port > 65535) return { invalid: true };
@@ -22,10 +26,14 @@ function targetOf(raw) {
 
 function ask(target, write, { connectMs, totalMs, answerBytes }) {
   return new Promise((resolve, reject) => {
-    const socket = net.connect(target);
     let text = '';
     let connecting = null;
     let total = null;
+    const connected = () => {
+      clearTimeout(connecting);
+      write(socket);
+    };
+    const socket = target.secure ? connectPeer(target, connected) : net.connect(target, connected);
     const finish = (err) => {
       clearTimeout(connecting);
       clearTimeout(total);
@@ -36,10 +44,6 @@ function ask(target, write, { connectMs, totalMs, answerBytes }) {
     const failed = (code) => finish(Object.assign(new Error(code), { code }));
     connecting = setTimeout(() => failed('connect_timeout'), connectMs);
     total = setTimeout(() => failed('answer_timeout'), totalMs);
-    socket.on('connect', () => {
-      clearTimeout(connecting);
-      write(socket);
-    });
     socket.on('data', (chunk) => {
       text += chunk.toString('latin1');
       if (text.includes('\0')) finish();
@@ -74,6 +78,7 @@ function createVirusScan({ env = process.env, log = console, ...given } = {}) {
 
   async function scan(buf) {
     const to = target();
+    if (!to && isStrict(env)) throw down(`strict mode takes no file while ${SETTING} is empty`);
     if (!to) return;
     if (to.invalid) throw down(`${SETTING} is not an address`);
     if (active >= limits.atOnce) throw new HttpError(503, 'file_check_busy');

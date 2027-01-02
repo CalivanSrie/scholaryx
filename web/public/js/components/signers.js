@@ -124,7 +124,7 @@ export function openSignerPicker({ optionsUrl, staff = null, exclude = [], onPic
 
   /** Staff: any teacher, by name, department or course, with a reason. */
   function otherTeacher() {
-    const search = h('input', { class: 'field__input', type: 'search', autocomplete: 'off', placeholder: t('sign.searchTeacher'), 'aria-label': t('sign.searchTeacher') });
+    const search = h('input', { class: 'field__input', type: 'search', maxlength: 80, autocomplete: 'off', placeholder: t('sign.searchTeacher'), 'aria-label': t('sign.searchTeacher') });
     const reason = h('input', { class: 'field__input', maxlength: 300, placeholder: t('sign.reasonPlaceholder'), 'aria-label': t('sign.reason') });
     const reasonError = h('p', { class: 'field__error', hidden: true }, t('sign.reasonNeeded'));
     const results = h('ul', { class: 'teacher-results', 'aria-live': 'polite' });

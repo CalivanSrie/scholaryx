@@ -20,6 +20,7 @@
  */
 
 const crypto = require('node:crypto');
+const { makeMac, macFits } = require('./crypto-suites');
 
 const KEY_NAME = 'SCX_SIGNING_KEY';
 const MAX_SIGNERS = 5;
@@ -70,24 +71,19 @@ function sealedText(requestId, s) {
   return JSON.stringify(parts);
 }
 
-const macOf = (key, text) => crypto.createHmac('sha256', key).update(text).digest('base64url');
+const macOf = (key, text) => makeMac(key, text, { plainKey: key });
+const macOk = (key, text, stored) => macFits(key, text, String(stored), { plainKey: key });
 const sealOf = (requestId, s, key = keyOf()) => (key ? macOf(key, sealedText(requestId, s)) : '');
 const carriedText = (requestId, s, at) => JSON.stringify(['carried', sealedText(requestId, s), String(s.seal), at]);
 
-function sameText(a, b) {
-  const expected = Buffer.from(a);
-  const actual = Buffer.from(String(b));
-  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
-}
-
 function carriedOk(requestId, s, key = keyOf()) {
   const c = s.carried;
-  return Boolean(key && s.seal && c && typeof c === 'object' && c.seal) && sameText(macOf(key, carriedText(requestId, s, c.at)), c.seal);
+  return Boolean(key && s.seal && c && typeof c === 'object' && c.seal) && macOk(key, carriedText(requestId, s, c.at), c.seal);
 }
 
 function sealOk(requestId, s, key = keyOf()) {
   if (!s.seal || !key) return false;
-  return sameText(sealOf(requestId, s, key), s.seal) || carriedOk(requestId, s, key);
+  return macOk(key, sealedText(requestId, s), s.seal) || carriedOk(requestId, s, key);
 }
 
 function carry(requestId, s, { now, old, at }) {

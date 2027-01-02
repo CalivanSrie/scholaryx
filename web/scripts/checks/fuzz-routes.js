@@ -95,7 +95,7 @@ const ROUTES = [
   { m: 'POST', p: '/api/me/2fa/enable', allow: SIGNED, body: { code: '000000' }, okAs: [] },
   { m: 'POST', p: '/api/me/2fa/backup-codes', allow: SIGNED, body: { code: '000000' }, okAs: [] },
   { m: 'POST', p: '/api/me/2fa/disable', allow: SIGNED, body: { code: '000000' }, okAs: [] },
-  { m: 'POST', p: '/api/admin/users/:id/2fa/reset', allow: ADMIN, avoid: /^password=/, params: { id: 'targetUser' }, body: { password: 'scholaryx-admin' } },
+  { m: 'POST', p: '/api/admin/users/:id/2fa/reset', allow: ADMIN, avoid: /^password=/, params: { id: 'targetUser' }, body: { password: 'scholaryx-admin', identityCheck: 'in_person' } },
   // ---------- users.js ----------
   { m: 'GET', p: '/api/admin/users', allow: ADMIN, query: ['role', 'state', 'q'] },
   { m: 'POST', p: '/api/admin/users', allow: ADMIN, body: () => ({ studentId: `fzu${Date.now() % 1e9}`, email: `fzu${Date.now()}@example.org`, name: `ผู้ทดสอบ ${Date.now()}`, faculty: 'คณะวิศวกรรมศาสตร์', role: 'teacher', teaching: { faculties: ['คณะวิศวกรรมศาสตร์'], department: 'ภาค' }, staffFaculties: ['คณะวิศวกรรมศาสตร์'], confirmSameName: true }) },
@@ -103,6 +103,7 @@ const ROUTES = [
   { m: 'POST', p: '/api/admin/users/:id/password', allow: ADMIN, avoid: /^password=/, params: { id: 'targetUser' }, body: { password: 'scholaryx-admin' } },
   { m: 'POST', p: '/api/admin/users/:id/invite', allow: ADMIN, params: { id: 'targetUser' }, body: {}, okAs: [] },
   { m: 'POST', p: '/api/admin/users/:id/sessions/end', allow: ADMIN, avoid: /^password=/, params: { id: 'targetUser' }, body: { password: 'scholaryx-admin' } },
+  { m: 'POST', p: '/api/admin/users/:id/sso/unlink', allow: ADMIN, off: true, avoid: /^password=/, params: { id: 'targetUser' }, body: { password: 'scholaryx-admin' }, okAs: [] },
   // ---------- signatures.js ----------
   { m: 'GET', p: '/api/me/signer-options', allow: SIGNED },
   { m: 'GET', p: '/api/staff/requests/:id/signer-options', allow: ['staff'], params: { id: 'bizReq' } },
@@ -160,6 +161,8 @@ const ROUTES = [
   { m: 'GET', p: '/api/auth/sso', allow: ANY, public: true, off: true, query: ['app'] },
   { m: 'POST', p: '/api/auth/sso/app', allow: ANY, public: true, off: true, body: { code: 'x'.repeat(43), proof: 'y'.repeat(43) }, okAs: [] },
   { m: 'POST', p: '/api/auth/sso/link', allow: SIGNED, off: true, body: { password: 'not-the-password' }, okAs: [] },
+  { m: 'POST', p: '/api/auth/sso/confirm', allow: SIGNED, off: true, body: { back: '/profile' }, okAs: [] },
+  { m: 'POST', p: '/api/auth/sso/unlink', allow: SIGNED, off: true, body: { password: 'not-the-password' }, okAs: [] },
   { m: 'GET', p: '/api/auth/sso/callback', allow: ANY, public: true, off: true, query: ['state', 'code', 'error'] },
   // ---------- admin.js ----------
   { m: 'GET', p: '/api/admin/settings', allow: ADMIN },
@@ -182,6 +185,8 @@ const ROUTES = [
   { m: 'POST', p: '/api/admin/org-units', allow: ADMIN, body: (fx) => ({ kind: 'department', parentId: fx.orgFaculty, code: `fz-${Date.now() % 1e9}`, name: { en: 'Fuzz department', th: 'สาขาทดสอบ' } }) },
   { m: 'POST', p: '/api/admin/org-units/:id', allow: ADMIN, avoid: /^password=/, params: { id: 'orgUnit' }, body: { name: { en: 'Fuzz department', th: 'สาขาทดสอบ' }, sort: 3, password: 'scholaryx-admin' } },
   { m: 'DELETE', p: '/api/admin/org-units/:id', allow: ADMIN, avoid: /^password=/, params: { id: 'throwUnit' }, body: { password: 'scholaryx-admin' } },
+  { m: 'GET', p: '/api/admin/confirmations', allow: ADMIN },
+  { m: 'POST', p: '/api/admin/confirmations/:id', allow: ADMIN, off: true, body: { decision: 'confirm', password: 'scholaryx-admin' }, avoid: /^password=/, okAs: [] },
   { m: 'GET', p: '/api/admin/roles', allow: ADMIN },
   { m: 'POST', p: '/api/admin/roles', allow: ADMIN, avoid: /^password=/, body: () => ({ id: `fz_${Date.now() % 1e9}`, name: { en: 'Fuzz role', th: 'บทบาททดสอบ' }, permissions: ['requests.own'], password: 'scholaryx-admin' }) },
   { m: 'POST', p: '/api/admin/roles/:id', allow: ADMIN, avoid: /^password=/, params: { id: 'fuzzRole' }, body: { name: { en: 'Fuzz role' }, permissions: ['requests.own', 'sign.requests'], requireTwoFactor: false, idleMinutes: 0, password: 'scholaryx-admin' } },

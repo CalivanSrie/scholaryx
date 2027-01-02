@@ -90,6 +90,7 @@ function register(route, ctx) {
     if (CLOSED.has(request.status)) throw new HttpError(409, 'request_closed');
     const teacher = await findTeacher(str(body.userId, 64));
     if (teacher.id === request.userId) throw new HttpError(400, 'signer_is_owner');
+    if (role === 'staff' && teacher.id === user.id) throw new HttpError(403, 'not_allowed');
     const relation = RELATIONS.has(body.relation) ? body.relation : '';
     if (!relation) throw new HttpError(400, 'not_related');
 

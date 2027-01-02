@@ -7,6 +7,7 @@ import { toast } from '../core/toast.js';
 import { errorText, attemptsText } from '../core/errors.js';
 import { qrSvg } from '../core/qr.js';
 import { proofForm, proofErrorText } from './proof-form.js';
+import { withProof } from './proof-dialog.js';
 
 const codeError = (err) => (err.code === 'wrong_code' ? t('twofactor.error.wrong')
   : err.code === 'too_many_attempts' ? attemptsText(err) : errorText(err));
@@ -33,8 +34,8 @@ export async function renderTwoFactor(panel, { mustSetUp = false } = {}) {
   const draw = () => {
     if (state.enabled) {
       const fresh = h('button', { type: 'button', class: 'btn btn--soft btn--sm' }, t('twofactor.newBackup'));
-      fresh.addEventListener('click', () => askCode(t('twofactor.newBackupAsk'), async (code) => {
-        const { backupCodes } = await api('/me/2fa/backup-codes', { method: 'POST', body: { code } });
+      fresh.addEventListener('click', () => confirmed(async () => {
+        const { backupCodes } = await withProof((proof) => api('/me/2fa/backup-codes', { method: 'POST', body: proof }), { intro: 'twofactor.newBackupAsk' });
         showBackup(backupCodes, () => {
           state.backupLeft = backupCodes.length;
           draw();
@@ -42,8 +43,8 @@ export async function renderTwoFactor(panel, { mustSetUp = false } = {}) {
       }));
       const off = state.required ? null : h('button', { type: 'button', class: 'btn btn--danger-soft btn--sm' }, t('twofactor.turnOff'));
       if (off) {
-        off.addEventListener('click', () => askCode(t('twofactor.turnOffAsk'), async (code) => {
-          await api('/me/2fa/disable', { method: 'POST', body: { code } });
+        off.addEventListener('click', () => confirmed(async () => {
+          await withProof((proof) => api('/me/2fa/disable', { method: 'POST', body: proof }), { intro: 'twofactor.turnOffAsk' });
           toast(t('twofactor.turnedOff'));
           state = await api('/me/2fa');
           draw();
@@ -152,34 +153,12 @@ export async function renderTwoFactor(panel, { mustSetUp = false } = {}) {
     );
   }
 
-  /** Asks for a current code before a sensitive change. */
-  function askCode(question, run) {
-    const input = h('input', { class: 'field__input code-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 12, 'aria-label': t('twofactor.code') });
-    const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-    const go = h('button', { type: 'submit', class: 'btn btn--primary btn--sm' }, t('twofactor.verify'));
-    const cancel = h('button', { type: 'button', class: 'btn btn--outline btn--sm', onclick: draw }, t('files.cancel'));
-    const form = h('form', { class: 'tf-setup', novalidate: true }, h('p', {}, question), input, error, h('div', { class: 'tf-actions' }, cancel, go));
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      error.hidden = true;
-      if (!input.value.trim()) {
-        input.focus();
-        return;
-      }
-      // Busy while sending: a second Enter would make (and show) a second set of backup codes.
-      go.setAttribute('aria-busy', 'true');
-      try {
-        await run(input.value.trim());
-      } catch (err) {
-        error.textContent = codeError(err);
-        error.hidden = false;
-        input.select();
-      } finally {
-        go.removeAttribute('aria-busy');
-      }
-    });
-    body.replaceChildren(form);
-    input.focus();
+  async function confirmed(run) {
+    try {
+      await run();
+    } catch (err) {
+      if (err.code !== 'cancelled') toast(proofErrorText(err), { tone: 'error' });
+    }
   }
 
   draw();

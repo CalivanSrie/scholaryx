@@ -13,10 +13,12 @@ const MAX_ADMINS_LISTED = 100000;
 function createRoleAssign({ db, access, settings, auth, mail = null }) {
   const audit = (user, req, entry) => settings.audit({ ...entry, by: user.id, byName: user.name });
   let proof = null;
-  const prove = (req, user, body) => {
+  const proofNow = () => {
     proof = proof || createProof({ db, auth, mail, audit, access });
-    return proof.prove(req, user, body || {});
+    return proof;
   };
+  const prove = (req, user, body) => proofNow().prove(req, user, body || {});
+  const proveBoth = (req, user, body) => proofNow().proveBoth(req, user, body || {});
 
   function mainCampus() {
     const tree = access.tree();
@@ -140,7 +142,7 @@ function createRoleAssign({ db, access, settings, auth, mail = null }) {
   const needsProofToCreate = (role) => !PLAIN_ROLES.has(role) || givesRecords(access, [{ roleId: role }]);
 
   return {
-    prove, unitForFaculty, fromLegacy, plannedRoles, plannedUnit, addedRoles, isLegacyShaped, describe, checkAdminGrant, checkAdminsRemain, legacyFields, sameAssignments, needsProofToCreate,
+    prove, proveBoth, unitForFaculty, fromLegacy, plannedRoles, plannedUnit, addedRoles, isLegacyShaped, describe, checkAdminGrant, checkAdminsRemain, legacyFields, sameAssignments, needsProofToCreate,
   };
 }
 

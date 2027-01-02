@@ -1,9 +1,10 @@
 'use strict';
 
 const REASONS = {
-  password_reset: { th: 'ผู้ดูแลระบบตั้งรหัสผ่านชั่วคราวใหม่ให้บัญชีนี้', en: 'An administrator set a new temporary password for this account' },
+  password_reset: { th: 'ผู้ดูแลระบบรีเซ็ตรหัสผ่านของบัญชีนี้', en: 'An administrator reset the password of this account' },
   two_factor_reset: { th: 'ผู้ดูแลระบบรีเซ็ตการยืนยันตัวตนสองขั้นตอนของบัญชีนี้', en: 'An administrator reset two-step sign-in for this account' },
   passkeys_removed: { th: 'ผู้ดูแลระบบลบการเข้าสู่ระบบด้วยลายนิ้วมือหรือใบหน้าของบัญชีนี้', en: 'An administrator removed fingerprint or face sign-in from this account' },
+  sso_unlinked: { th: 'บัญชีนี้ถูกยกเลิกการเชื่อมกับบัญชีมหาวิทยาลัย', en: 'The university account of this account was unlinked' },
   email_changed: { th: 'อีเมลของบัญชีนี้ถูกเปลี่ยนโดยผู้อื่น', en: 'Someone else changed the email address of this account' },
   invited_again: { th: 'ผู้ดูแลระบบส่งลิงก์ตั้งรหัสผ่านของบัญชีนี้อีกครั้ง', en: 'An administrator sent a new set-password link for this account' },
   reactivated: { th: 'ผู้ดูแลระบบเปิดใช้บัญชีนี้อีกครั้ง', en: 'An administrator turned this account back on' },

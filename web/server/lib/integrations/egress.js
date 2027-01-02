@@ -4,8 +4,10 @@ const net = require('node:net');
 const dns = require('node:dns');
 const https = require('node:https');
 const crypto = require('node:crypto');
+const { isStrict } = require('../strict-mode');
 
 const HOST = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/;
+const PATH = /^\/(?:[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*\/?)?$/;
 const URL_MAX = 300;
 const TIMEOUT_MS = 10000;
 const BODY_MAX = 1024;
@@ -14,12 +16,23 @@ const MAX_HOSTS = 50;
 function parseHosts(raw) {
   const out = [];
   for (const part of String(raw || '').split(',')) {
-    const host = part.trim().toLowerCase().replace(/\.$/, '');
-    if (!host || net.isIP(host) || !HOST.test(host) || /^[0-9.]+$/.test(host) || out.includes(host)) continue;
-    out.push(host);
+    const [name, ...rest] = part.trim().split('/');
+    const host = name.toLowerCase().replace(/\.$/, '');
+    const entry = rest.length ? `${host}/${rest.join('/')}` : host;
+    if (!host || net.isIP(host) || !HOST.test(host) || /^[0-9.]+$/.test(host) || out.includes(entry)) continue;
+    if (rest.length ? !PATH.test(entry.slice(host.length)) : isStrict()) continue;
+    out.push(entry);
     if (out.length >= MAX_HOSTS) break;
   }
   return out;
+}
+
+function covers(entry, host, pathname) {
+  const at = entry.indexOf('/');
+  if (at < 0) return entry === host;
+  const under = entry.slice(at);
+  if (entry.slice(0, at) !== host || /%2f|%5c|%2e/i.test(pathname)) return false;
+  return pathname === under || pathname.startsWith(under.endsWith('/') ? under : `${under}/`);
 }
 
 function checkUrl(text, hosts) {
@@ -35,7 +48,7 @@ function checkUrl(text, hosts) {
   if (u.hash || text.includes('#')) return { error: 'no_fragment' };
   if (u.port && u.port !== '443') return { error: 'port_443_only' };
   const host = u.hostname.toLowerCase();
-  if (!hosts.includes(host)) return { error: 'host_not_listed' };
+  if (!hosts.some((entry) => covers(entry, host, u.pathname))) return { error: 'host_not_listed' };
   return { url: `https://${host}${u.pathname}${u.search}`, host, path: `${u.pathname}${u.search}` || '/' };
 }
 

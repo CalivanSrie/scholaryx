@@ -5,6 +5,7 @@ const S = require('./scale');
 const { sha256 } = require('./digest');
 const { targetsOf } = require('./rights');
 const { followUps } = require('./follow');
+const { startWithRecord, recordAtStart, saveAll } = require('../workflow/start-with');
 
 const MAX_ITEMS = 200;
 const MAX_REASON = 300;
@@ -28,14 +29,15 @@ function createChanges(svc) {
 
   async function start(change, { type, user, unitId, title, context }) {
     const e = svc.requireEngine();
-    const saved = await db.createGradeChange({ ...change, unitId: unitId || null });
-    try {
-      await e.start({ id: change.caseId, type, subjectUserId: change.kind === 'appeal' ? user.id : change.createdBy, createdBy: change.createdBy, unitId, title, payload: { changeId: change.id, count: change.items.length, digest: change.digest }, context });
-    } catch (err) {
-      await db.updateGradeChange(change.id, { status: 'withdrawn', decidedAt: svc.nowIso() }, { from: 'pending' }).catch(() => {});
-      throw err;
-    }
-    return saved;
+    const row = { ...change, unitId: unitId || null };
+    return startWithRecord({
+      db, step: ['createGradeChange', row], record: row, log: svc.log,
+      start: (save) => e.start({
+        id: change.caseId, type, subjectUserId: change.kind === 'appeal' ? user.id : change.createdBy, createdBy: change.createdBy, unitId, title,
+        payload: { changeId: change.id, count: change.items.length, digest: change.digest }, context, save: save && save.create,
+      }),
+      undo: () => db.updateGradeChange(change.id, { status: 'withdrawn', decidedAt: svc.nowIso() }, { from: 'pending' }).catch(() => {}),
+    });
   }
 
   async function mayFile(user, section) {
@@ -207,6 +209,8 @@ function createChanges(svc) {
   }
 
   async function changeFor(c) {
+    const first = recordAtStart(db, c.id);
+    if (first) return first;
     const p = c.payload || {};
     const change = typeof p.changeId === 'string' && ID.test(p.changeId) ? await db.getGradeChange(p.changeId) : null;
     return change && change.caseId === c.id ? change : null;
@@ -257,22 +261,35 @@ function createChanges(svc) {
 
   const close = (change, status) => db.updateGradeChange(change.id, { status, decidedAt: svc.nowIso() }, { from: 'pending' });
 
+  async function appliedBefore(c, change) {
+    for (const x of change.items) {
+      const g = await db.getGrade(x.gradeId);
+      if (!g || g.status !== 'current' || g.letter !== x.to || g.caseId !== c.id) return false;
+    }
+    return true;
+  }
+
   async function applyChange(c, change) {
     const scale = svc.config();
     const list = change.items.map((x) => {
       const f = S.flagsOf(scale.scale, x.to) || { points: null, gpa: false, earn: false, register: true };
       return { id: x.gradeId, expectedVersion: x.baseVersion, patch: { letter: x.to, points: f.points, gpa: f.gpa, earn: f.earn, register: f.register, scaleVersion: scale.scaleVersion, source: 'change', caseId: c.id } };
     });
+    const by = lastApprover(c);
+    const audits = change.items.map((x) => ({ by, sectionId: change.sectionId, userId: x.userId, what: 'grade', from: x.from, to: x.to, reason: x.reason, caseId: c.id }));
+    const closed = ['updateGradeChange', change.id, { status: 'applied', decidedAt: svc.nowIso() }, { from: 'pending' }];
     try {
-      await db.updateGrades(list);
+      await saveAll(db, [['updateGrades', list], closed, ['addGradeAudit', audits]]);
     } catch (err) {
       if (!svc.conflict(err)) throw err;
-      await close(change, 'stale');
-      return;
+      if (!(await appliedBefore(c, change))) {
+        await close(change, 'stale');
+        return;
+      }
+      const noted = await db.listGradeAudit({ sectionId: change.sectionId, limit: 5000 });
+      const missing = audits.filter((a) => !noted.some((n) => n.caseId === c.id && n.userId === a.userId && n.what === 'grade'));
+      await saveAll(db, [...(missing.length ? [['addGradeAudit', missing]] : []), closed]);
     }
-    await close(change, 'applied');
-    const by = lastApprover(c);
-    await db.addGradeAudit(change.items.map((x) => ({ by, sectionId: change.sectionId, userId: x.userId, what: 'grade', from: x.from, to: x.to, reason: x.reason, caseId: c.id })));
     const section = await db.getSection(change.sectionId);
     const info = section ? await svc.infoOf(section) : { courseCode: '', section: '', termId: '' };
     svc.audit({ action: 'grade_changed', name: `${info.courseCode} ${info.section} ${info.termId}: ${change.items.length}` });

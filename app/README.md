@@ -181,7 +181,10 @@ photo to WebP before sending, so nothing extra is needed in the app for that.
 - **Android:** where a picture can be attached, the app asks "Take a photo" or "Files and photos on this phone"
   (`web/public/js/core/app-photo.js`). The camera permission and the `<queries>` entry in `AndroidManifest.xml` are for
   that; a phone without a camera can still install the app and goes straight to the files. Originals taken by the camera
-  stay in the app's own folder until the next start, at least an hour (`AppCache.java`).
+  stay in the app's own folder until the next start, at least an hour (`AppCache.java`). Signing out, changing the
+  server and clearing the saved files remove them at once, together with the last calendar file.
+- **Moving to a new phone:** Android copies nothing of the app, so people sign in again there
+  (`res/xml/data_extraction_rules.xml`).
 
 ## Licences inside the app
 

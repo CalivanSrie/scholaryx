@@ -103,6 +103,7 @@ registerType('fee-payments', {
   maxRows: MAX_BATCH,
   unitsOf: (v) => [v.unitId],
   scopeColumn: 'invoice_number',
+  hiddenIds: ['invoice_number'],
   columns: [
     { key: 'invoice_number', type: 'text', required: true, max: 40, name: name('Invoice number', 'เลขที่ใบแจ้งหนี้'), example: 'IV2026-000001' },
     { key: 'student_number', type: 'text', required: true, max: 40, name: name('Student number', 'รหัสนักศึกษา'), example: '6500000001' },
@@ -118,11 +119,11 @@ registerType('fee-payments', {
     const today = x.today();
     if (r.paid_on > today || r.paid_on < x.addDays(today, -366)) return { errors: [{ column: 'paid_on', code: 'bad_date' }] };
     const invoice = await ctx.db.getFeeInvoiceByNumber(String(r.invoice_number).trim());
-    if (!invoice || invoice.status !== 'issued') return { errors: [{ column: 'invoice_number', code: 'unknown_invoice' }] };
+    const student = invoice ? await ctx.db.findUserById(invoice.studentId) : null;
+    if (student && !x.rights.collects(ctx.user, student)) return { errors: [{ column: 'invoice_number', code: 'out_of_scope' }] };
+    if (!invoice || invoice.status !== 'issued') return { errors: [{ column: 'invoice_number', code: 'unknown_invoice', own: Boolean(student) }] };
     if (ctx.state) (ctx.state.feeInvoices = ctx.state.feeInvoices || new Map()).set(invoice.id, invoice);
-    const student = await ctx.db.findUserById(invoice.studentId);
     if (!student || String(student.studentId || '').toLowerCase() !== String(r.student_number).trim().toLowerCase()) return { errors: [{ column: 'student_number', code: 'student_mismatch' }] };
-    if (!x.rights.collects(ctx.user, student)) return { errors: [{ column: 'invoice_number', code: 'out_of_scope' }] };
     if (student.id === ctx.user.id) return { errors: [{ column: 'invoice_number', code: 'own_request' }] };
     return { value: { invoiceId: invoice.id, studentId: student.id, unitId: student.orgUnitId || null, currency: invoice.currency, amountSatang: amount, paidOn: r.paid_on, reference: x.text(r.reference, 60) } };
   },

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { bisiteMigrationChecks } = require('./bisite-migration');
+const { assertLinear } = require('../lib/growth');
 
 const root = path.resolve(__dirname, '..', '..');
 const lib = (name) => require(path.join(root, 'server', 'lib', name));
@@ -60,6 +61,16 @@ async function bisiteUnitChecks({ check }) {
   });
 
   await bisiteMigrationChecks({ check });
+
+  await check('page blocks: the time to read a table cell grows only with its length, also for long runs of spaces, and a "|" in a cell still becomes " / "', async () => {
+    const { normalizeBlocks, blockErrors } = lib('blocks');
+    const table = (cell) => [{ type: 'table', head: { en: ['A', 'B'] }, rows: { en: [[cell, 'b']] } }];
+    await assertLinear('spaces when checked', (n) => `x${' '.repeat(n)}x`, (cell) => blockErrors(table(cell)));
+    await assertLinear('spaces and line ends when kept', (n) => `x${' \n'.repeat(n / 2)}x`, (cell) => normalizeBlocks(table(cell)));
+    const kept = (cell) => normalizeBlocks(table(cell))[0].rows.en[0][0];
+    const cells = { 'a|b': 'a / b', ' a \t|\n b ': 'a / b', 'a||b': 'a /  / b', 'a| |b': 'a /  / b', '| a |': '/ a /', 'a  b': 'a  b', '|': '/' };
+    for (const [typed, expected] of Object.entries(cells)) assert.equal(kept(typed), expected, JSON.stringify(typed));
+  });
 
   await check('document categories: updateCategory changes only what it is given (json adapter)', async () => {
     const { createDb } = require(path.join(root, 'server', 'db'));

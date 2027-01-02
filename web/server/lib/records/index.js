@@ -11,6 +11,7 @@ const { createConsent, hasConsent, consentView, lacking } = require('./consent')
 const { createEmailConfirm } = require('./email-confirm');
 const { createQuality } = require('./quality');
 const { createEvidenceStore } = require('./evidence');
+const { turnFor } = require('../upload-quota');
 const { subjectUnit } = require('../workflow/types');
 const phones = require('./phones');
 const academics = require('../academics/rules');
@@ -484,7 +485,7 @@ function createRecords({ db, settings, access, features = null, engine = () => n
       const inner = S.unseal(change.sealed);
       if (!emailConfirm.matches(inner.confirm, token) || emailConfirm.expired(inner.confirm)) throw fail(400, 'record_confirm_invalid');
       const rec = await readRecord(user);
-      if (S.hashOf(user.id, rec.values, change.fields) !== change.baseHash) {
+      if (!S.hashFits(user.id, rec.values, change.fields, change.baseHash)) {
         await markClosed(change, 'stale', user.id);
         throw fail(409, 'record_changed');
       }
@@ -654,7 +655,7 @@ function createRecords({ db, settings, access, features = null, engine = () => n
     const alone = (fn) => serial(user.id, fn);
     await alone(room);
     try {
-      const ref = await evidence.save(user.studentId, buffer, { room, alone });
+      const ref = await evidence.save(user.studentId, buffer, { room, alone, turn: turnFor(uploads, user, buffer) });
       return { evidence: { id: ref.id, size: ref.size, type: ref.ext } };
     } catch (err) {
       if (err.code === 'records_key_missing') throw fail(503, 'records_key_missing');
@@ -701,7 +702,7 @@ function createRecords({ db, settings, access, features = null, engine = () => n
       const student = await db.findUserById(fresh.userId);
       if (!student) return markClosed(fresh, 'stale', byId);
       const rec = await readRecord(student);
-      if (S.hashOf(student.id, rec.values, fresh.fields) !== fresh.baseHash) return markClosed(fresh, 'stale', byId);
+      if (!S.hashFits(student.id, rec.values, fresh.fields, fresh.baseHash)) return markClosed(fresh, 'stale', byId);
       const inner = S.unseal(fresh.sealed);
       if (lacking(rec, inner.values || {}).length) return markClosed(fresh, 'stale', byId);
       const renames = fresh.fields.some((k) => NAME_KEYS.has(k));
@@ -750,7 +751,7 @@ function createRecords({ db, settings, access, features = null, engine = () => n
     const rec = await readRecord(student);
     for (const other of await db.listRecordChanges({ userId: applied.userId, status: 'pending', limit: MAX_CHANGES })) {
       if (other.id === applied.id || !other.fields.some((k) => applied.fields.includes(k))) continue;
-      if (S.hashOf(student.id, rec.values, other.fields) === other.baseHash) continue;
+      if (S.hashFits(student.id, rec.values, other.fields, other.baseHash)) continue;
       await markClosed(other, 'stale', byId);
       if (other.caseId !== applied.caseId) await closeCase(other.caseId);
     }
@@ -804,7 +805,7 @@ function createRecords({ db, settings, access, features = null, engine = () => n
 
   async function changedMeanwhile(change) {
     const student = await db.findUserById(change.userId);
-    return !student || S.hashOf(student.id, (await readRecord(student)).values, change.fields) !== change.baseHash;
+    return !student || !S.hashFits(student.id, (await readRecord(student)).values, change.fields, change.baseHash);
   }
 
   async function onDecided(c) {
@@ -870,7 +871,7 @@ function createRecords({ db, settings, access, features = null, engine = () => n
     for (const change of list) {
       if (change.kind === 'import') continue;
       const student = students.get(change.id);
-      if (S.hashOf(student.id, (await readRecord(student)).values, change.fields) !== change.baseHash) throw fail(409, 'record_changed');
+      if (!S.hashFits(student.id, (await readRecord(student)).values, change.fields, change.baseHash)) throw fail(409, 'record_changed');
     }
   }
 

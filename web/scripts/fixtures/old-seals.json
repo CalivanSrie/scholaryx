@@ -1,0 +1,170 @@
+{
+ "about": "Made-up data sealed by the code before the seals and hashes of 1.4.0, with keys that scripts/checks/old-seals.js makes. It must open for ever: never make it again with newer code.",
+ "hiddenField": "creditsCounted",
+ "made": {
+  "twoFactor": "U0NYRTHv4vPfAomIVuIRB95+uGyX6sJz15ejFX7gbx2QQHfTK2jVpuMm8GPH3q2lxA==",
+  "contact": "U0NYRTEw3aX1UCsujUvjo4KEfAiDam91Wav+u1E1x5DoecIxUniWOwwf9eFrCqYlyKrperC7C9xkf8QxjegfGW4VWpGEBYgLNHj7lh5/w7UfTfQ=",
+  "upload": "U0NYRTFxVRWyQiwXf/T1cesTwYPKejpNH4ASf0ihdFTCynf9Ya0UY89mnm/8E0vr0/BwQodDSw==",
+  "evidence": "U0NYRTE2Y2n3sFI1SYtczUkD0FACqpD35Jl5thSgkvS/0JDXmXSVMfarxPNq4M+TbjI1ZDMWQhs=",
+  "record": {
+   "open": {
+    "name.th": "นักศึกษา เก่า"
+   },
+   "sealed": "U0NYRTHwDmQ+IDIq6BBuDXiRQU6DINo+53hi3sK7p62Lsv6F8kHkBXvW1Br3HcdNpjB6deX5eIe/SY4avnu8+sg0aN5mscBYKqZjFiaGVH14RuHll1ssxo91ENlRRdHjqoXoG+s//vNMow=="
+  },
+  "recordValues": {
+   "name.th": "นักศึกษา เก่า",
+   "creditsCounted": "a hidden value"
+  },
+  "recordHash": "olaWsI64R76kPJ4AvMHMy06UX76nqKeAAJ7gtMwHrQ4",
+  "checks": {
+   "files": "s1.s08k32_87SxVKvmLHHdOFg.GFhlP8JLitKSsBPCMTphVujnEA22wJMOGDeKgRtpPMc",
+   "twoFactor": "s1.G4C582JqkUNbm3B7qAwlIQ.6tmbNqVss3g8tG-Su8shI651Lfnhl950T6DlRxYmIC4",
+   "records": "s1.stN13FoQvuPToCgvBgay_A._ZnQZ3rlA_qE9_tGU7C8JflKFTvB6-WOo5q2nqxxjts"
+  },
+  "signer": {
+   "id": "sg-1",
+   "userId": "t1",
+   "name": "T",
+   "faculty": "",
+   "status": "signed",
+   "note": "ok",
+   "at": "2026-12-31T13:41:15.693Z",
+   "files": [
+    {
+     "id": "f1",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "answers": "",
+   "seal": "Y7jd20xtRH89e7i8S3bPH8UEMoInVcbq07bJoOccYto"
+  },
+  "carried": {
+   "id": "sg-2",
+   "userId": "t2",
+   "name": "T2",
+   "faculty": "",
+   "status": "signed",
+   "note": "",
+   "at": "2026-12-31T13:41:15.695Z",
+   "files": [
+    {
+     "id": "f1",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "answers": "",
+   "seal": "ww250484D1m8j5PSmoZ5ZOX7Z7EQ33mUazS2ZgQgAto",
+   "carried": {
+    "at": "2026-06-01T00:00:00.000Z",
+    "seal": "dsIfsOODz6H54ESBj6LXlLIO3ua-1Sk-GN6TNIkWYUU"
+   }
+  },
+  "sheet": {
+   "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "step": "submit",
+   "by": "t1",
+   "at": "2026-06-01T00:00:00.000Z",
+   "seal": "4db3bed04d303b1086e84be0ffbe9a4424b3c36f1028245c44c6490e4276f2bd"
+  }
+ },
+ "typed": {
+  "twoFactor": "U0NYRTFL5GL7eWFaGF3YR1m5X/XpPFnwi3vBY0Xd25W4DNLjz7ZSNj2r6gm/EKMqVQ==",
+  "contact": "U0NYRTGqnJw60Ezy6En0ci4ppC7lgD5dtYx1Pk+j1cQETLD77o5YvgRxKMybG8AMXKRBYc3QxLzY/rNid+mmgWn3bceiJJc0TQF7KaV2KBsmtV0=",
+  "upload": "U0NYRTHT48c31koxZwj+GY+c8ysJU/LZjzfVaiybRMQhurD2CrUpwFzR415XwiNhQ0hnMUoATA==",
+  "evidence": "U0NYRTHx9xpuA5Yzu2/iw8gavDJVYQy+0XpKDdN7n8PG05CjcaNhjllPbbKUXHzfSU5Z2VYhCok=",
+  "record": {
+   "open": {
+    "name.th": "นักศึกษา เก่า"
+   },
+   "sealed": "U0NYRTHej2jSVDL/MT26FnEkiPTjXc1xDaqrqogIhfvD2wu6FsgnUZz+A4ujWIaASnwWtaoeCeXPQjmZX97CIvwl5+lkrrACxdAVO19jQdaj7m6Rejp9LsF/D6oBwGfkXzi/Wpa/6wtp2g=="
+  },
+  "recordValues": {
+   "name.th": "นักศึกษา เก่า",
+   "creditsCounted": "a hidden value"
+  },
+  "recordHash": "sWLI0knr6Idx-8fTmLkNeUn31AbB_zPP2WrQ8_Od6Ds",
+  "checks": {
+   "files": "s1.6tZ4n8w8MoQYVGxo78nVqw.fZr-jftEBb9Ft23W-nhDzZBquUGhkQJkjp7nzLk7RTc",
+   "twoFactor": "s1.adtg1m3jkuQPHMdAV5r2qQ.Z3WH2ZBxWHg23w3Nyw51PETZSo9_6mNyirJJ_qozWLE",
+   "records": "s1.WhYdMeRoENCbLAmnW56tLA.lPqFFU4l65ONMoZvAFELapQDYQ5B69bIDSsOW8Kb5L4"
+  },
+  "signer": {
+   "id": "sg-1",
+   "userId": "t1",
+   "name": "T",
+   "faculty": "",
+   "status": "signed",
+   "note": "ok",
+   "at": "2026-12-31T13:41:15.840Z",
+   "files": [
+    {
+     "id": "f1",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "answers": "",
+   "seal": "_5i0VNIIIk6BsjVc0cTMcnMnIneEBGIK4YS5JvDUU8k"
+  },
+  "carried": {
+   "id": "sg-2",
+   "userId": "t2",
+   "name": "T2",
+   "faculty": "",
+   "status": "signed",
+   "note": "",
+   "at": "2026-12-31T13:41:15.840Z",
+   "files": [
+    {
+     "id": "f1",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "answers": "",
+   "seal": "NoFb4DqbXyXcGZUCITOQK6FXcherSSLHOKWfunrIric",
+   "carried": {
+    "at": "2026-06-01T00:00:00.000Z",
+    "seal": "7sI1rM2lAOsrvJSaNuw1AEKB63Y1WsZSMuxodiMQDZ0"
+   }
+  },
+  "sheet": {
+   "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "step": "submit",
+   "by": "t1",
+   "at": "2026-06-01T00:00:00.000Z",
+   "seal": "b35bc17241a3a0280377e25bc11e01c82faa4f3597f2d6328d22249381381bf5"
+  }
+ },
+ "backupCodes": {
+  "plain": {
+   "codes": [
+    "kxy6-5fxj",
+    "asy2-5968"
+   ],
+   "hashes": [
+    "ZrlWmy0Kzo1KW6S0uVlxPg5iGcpJtH8pCinhPWlftYw",
+    "i0KEZ2DuUvCPyJo8BeS4mnnqk2SdquxcxbrRhvm8nOk"
+   ]
+  },
+  "salted": {
+   "codes": [
+    "8yu9-2kyz",
+    "srqq-tawm"
+   ],
+   "hashes": [
+    "scrypt$16384$0Oj45tWbbElGq4t1-GoZ5g$FXfMw2BRZVUJxGHi3Y0eI2RwJ56MGB0NJjeeEEJmNTk",
+    "scrypt$16384$0Oj45tWbbElGq4t1-GoZ5g$ZzC6GAbXBb1cZ4d7e7Kcw2qSUGJUNEakEwDpslB5jlc"
+   ]
+  }
+ },
+ "backups": {
+  "small": {
+   "text": "{\"users\":[{\"id\":\"u-old\"}]}",
+   "sealed": "U0NYQgEAEAAAxC+P2nAr+gAAABq6NxgRR1464f6GU59gTgxfPvbQ20chWsShkg+SmopMhAmTtEbKYOaVJlw="
+  },
+  "empty": {
+   "text": "",
+   "sealed": "U0NYQgEAEAAAGP/lWgu2lwAAAAD3sOgyrM6v++Xg88kR5HLz"
+  }
+ }
+}

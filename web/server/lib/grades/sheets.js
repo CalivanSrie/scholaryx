@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const S = require('./scale');
 const { sealOf, sealOk, carriedOk, signingKey } = require('./digest');
 const { targetsOf } = require('./rights');
+const { startWithRecord, recordAtStart, saveAll } = require('../workflow/start-with');
 
 const COMPONENT_ID = /^[a-z][a-z0-9_]{0,19}$/;
 const MAX_COMPONENTS = 20;
@@ -153,22 +154,23 @@ function createSheets(svc) {
       if (Object.keys(fields).length) throw svc.invalid(fields);
       const editors = sheet.editors.includes(user.id) ? sheet.editors : [...sheet.editors, user.id];
       const next = { ...sheet, mode, components, cutoffs, showScores, editors, returned: sheet.returned };
-      let saved;
-      try {
-        saved = await db.saveGradeSheet(next, { expectedVersion: sheet.version });
-      } catch (err) {
-        if (!svc.conflict(err)) throw err;
-        throw svc.fail(409, 'sheet_changed');
-      }
       const audits = [];
       if (JSON.stringify(sheet.components) !== JSON.stringify(components)) audits.push({ by: user.id, sectionId: section.id, what: 'component', from: JSON.stringify(sheet.components).slice(0, 2000), to: JSON.stringify(components).slice(0, 2000) });
       for (const k of ['mode', 'cutoffs', 'showScores']) {
         if (JSON.stringify(sheet[k]) !== JSON.stringify(next[k])) audits.push({ by: user.id, sectionId: section.id, what: 'sheet', from: `${k}:${JSON.stringify(sheet[k])}`, to: `${k}:${JSON.stringify(next[k])}` });
       }
-      if (audits.length) await db.addGradeAudit(audits);
-      if (stored && (JSON.stringify(sheet.components) !== JSON.stringify(components) || sheet.mode !== mode || JSON.stringify(sheet.cutoffs) !== JSON.stringify(cutoffs))) {
-        await svc.recompute(user, section, saved, scale);
+      const moved = Boolean(stored) && (JSON.stringify(sheet.components) !== JSON.stringify(components) || sheet.mode !== mode || JSON.stringify(sheet.cutoffs) !== JSON.stringify(cutoffs));
+      const items = moved ? await svc.recomputed(user, section, next, scale) : [];
+      const entries = items.length ? [['saveGradeEntries', section.id, { sheetVersion: sheet.version + 1, items, editor: user.id }]] : [];
+      let saved;
+      let written = [];
+      try {
+        [saved, written] = await saveAll(db, [['saveGradeSheet', next, { expectedVersion: sheet.version }], ...entries, ...(audits.length ? [['addGradeAudit', audits]] : [])]);
+      } catch (err) {
+        if (!svc.conflict(err)) throw err;
+        throw svc.fail(409, 'sheet_changed');
       }
+      if (entries.length && written.some((r) => !r.ok)) await svc.recompute(user, section, saved, scale);
       return { sheet: sheetOut((await db.getGradeSheet(section.id)) || saved) };
     });
   }
@@ -201,33 +203,32 @@ function createSheets(svc) {
       const caseId = newCaseId();
       const signatures = [{ step: 'submit', by: user.id, at, digest, round, seal: sealOf(key, { sectionId: section.id, round, digest, step: 'submit', by: user.id, at }) }];
       const editors = sheet.editors.includes(user.id) ? sheet.editors : [...sheet.editors, user.id];
-      let saved;
-      try {
-        saved = await db.saveGradeSheet({ ...sheet, status: 'submitted', round, scale, digest, caseId, returned: null, signatures, editors, releaseOn: null }, { expectedVersion: sheet.version });
-      } catch (err) {
-        if (!svc.conflict(err)) throw err;
-        throw svc.fail(409, 'sheet_changed');
-      }
-      const again = await svc.digestOf(section, saved, scale);
+      const next = { ...sheet, status: 'submitted', round, scale, digest, caseId, returned: null, signatures, editors, releaseOn: null };
       const reopen = async () => {
         const now = await db.getGradeSheet(section.id);
         if (now && now.caseId === caseId && now.status === 'submitted') await db.saveGradeSheet({ ...now, status: 'open', caseId: null, digest: '', scale: null, signatures: [] }, { expectedVersion: now.version });
       };
-      if (again !== digest) {
+      const info = await svc.infoOf(section);
+      let saved;
+      try {
+        saved = await startWithRecord({
+          db, step: ['saveGradeSheet', next, { expectedVersion: sheet.version }], record: { ...next, version: sheet.version + 1 }, log: svc.log,
+          after: [['addGradeAudit', [{ by: user.id, sectionId: section.id, what: 'sheet', from: 'open', to: 'submitted', caseId }]]],
+          start: (save) => e.start({
+            id: caseId, type: TYPE, subjectUserId: user.id, createdBy: user.id, unitId: section.unitId || null,
+            title: svc.titleOf('sheet', info), payload: { sectionId: section.id, round, count: rows.length, digest }, save: save && save.create,
+          }),
+          undo: () => reopen().catch(() => {}),
+        });
+      } catch (err) {
+        if (!svc.conflict(err)) throw err;
+        throw svc.fail(409, 'sheet_changed');
+      }
+      if ((await svc.digestOf(section, saved, scale)) !== digest) {
+        await e.cancel(caseId, user.id, { authorised: true });
         await reopen();
         throw svc.fail(409, 'sheet_changed');
       }
-      const info = await svc.infoOf(section);
-      try {
-        await e.start({
-          id: caseId, type: TYPE, subjectUserId: user.id, createdBy: user.id, unitId: section.unitId || null,
-          title: svc.titleOf('sheet', info), payload: { sectionId: section.id, round, count: rows.length, digest },
-        });
-      } catch (err) {
-        await reopen().catch(() => {});
-        throw err;
-      }
-      await db.addGradeAudit([{ by: user.id, sectionId: section.id, what: 'sheet', from: 'open', to: 'submitted', caseId }]);
       svc.audit({ action: 'grade_sheet_submitted', name: `${info.courseCode} ${info.section} ${info.termId}: ${rows.length}` }, user);
       return { sheet: sheetOut((await db.getGradeSheet(section.id)) || saved), caseId };
     });
@@ -255,8 +256,10 @@ function createSheets(svc) {
       const sheet = sectionId ? await db.getGradeSheet(sectionId) : null;
       if (!sheet || sheet.caseId !== caseId || (sheet.status !== 'submitted' && sheet.status !== 'approved')) return null;
       try {
-        const saved = await db.saveGradeSheet({ ...sheet, status: to, deciders: decidersOf(sheet, c), returned, releaseOn: null, scale: null, digest: '', signatures: [], caseId: null }, { expectedVersion: sheet.version });
-        await db.addGradeAudit([{ by, sectionId, what: 'sheet', from: sheet.status, to, reason: returned ? String(returned.note || '').slice(0, 300) : '', caseId }]);
+        const [saved] = await saveAll(db, [
+          ['saveGradeSheet', { ...sheet, status: to, deciders: decidersOf(sheet, c), returned, releaseOn: null, scale: null, digest: '', signatures: [], caseId: null }, { expectedVersion: sheet.version }],
+          ['addGradeAudit', [{ by, sectionId, what: 'sheet', from: sheet.status, to, reason: returned ? String(returned.note || '').slice(0, 300) : '', caseId }]],
+        ]);
         return saved;
       } catch (err) {
         if (!svc.conflict(err)) throw err;
@@ -283,7 +286,7 @@ function createSheets(svc) {
     if (!section) return false;
     if ((section.teacherIds || []).includes(user.id) || await svc.rights.enrolledIn(user.id, section.id)) return false;
     if (!svc.rights.decidesOver(user, section.unitId || null)) return false;
-    const sheet = await db.getGradeSheet(section.id);
+    const sheet = recordAtStart(db, c.id) || await db.getGradeSheet(section.id);
     if (!sheet || sheet.editors.includes(user.id)) return false;
     const targets = targetsOf(c, user, step);
     if (!svc.rights.stepsRight(user, TYPE, targets, section)) return false;
@@ -342,8 +345,10 @@ function createSheets(svc) {
         }
       }
       const win = await svc.academics.window(section.termId, 'grade_release', section.unitId || null).catch(() => null);
-      await db.saveGradeSheet({ ...sheet, status: 'approved', signatures, deciders: decidersOf(sheet, c), releaseOn: win && win.startsOn ? win.startsOn : null }, { expectedVersion: sheet.version });
-      await db.addGradeAudit([{ by: 'system', sectionId: section.id, what: 'sheet', from: 'submitted', to: 'approved', caseId: c.id }]);
+      await saveAll(db, [
+        ['saveGradeSheet', { ...sheet, status: 'approved', signatures, deciders: decidersOf(sheet, c), releaseOn: win && win.startsOn ? win.startsOn : null }, { expectedVersion: sheet.version }],
+        ['addGradeAudit', [{ by: 'system', sectionId: section.id, what: 'sheet', from: 'submitted', to: 'approved', caseId: c.id }]],
+      ]);
     }
     const now = await db.getGradeSheet(section.id);
     if (now && now.status === 'approved' && (!now.releaseOn || now.releaseOn <= svc.today())) await svc.release(section.id, { by: 'system' });

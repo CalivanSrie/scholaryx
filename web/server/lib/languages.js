@@ -1,5 +1,7 @@
 'use strict';
 
+const { parseCookies, serializeCookie, appendCookie, hostCookieName, readHostCookie } = require('./http');
+
 const LANGUAGES = [
   { code: 'en', name: { en: 'English', th: 'อังกฤษ' }, native: 'English', short: 'EN', era: 'CE', locale: 'en-GB', og: 'en_US' },
   { code: 'th', name: { en: 'Thai', th: 'ไทย' }, native: 'ไทย', short: 'TH', era: 'BE', locale: 'th-TH', og: 'th_TH' },
@@ -54,14 +56,26 @@ function isEnabled(code, settings) {
   return known(code) && stateOf(settings).enabled.includes(code);
 }
 
+const COOKIE = 'scx_lang';
+const COOKIE_AGE = 365 * 24 * 3600;
+
+const savedChoice = (cookies, options = {}) => readHostCookie(cookies, COOKIE, { ...options, valid: known });
+
 function cookieOf(header) {
-  const m = /(?:^|;\s*)scx_lang=([^;]*)/.exec(String(header || ''));
-  if (!m) return '';
-  try {
-    return decodeURIComponent(m[1].trim());
-  } catch {
-    return '';
-  }
+  return savedChoice(parseCookies(String(header || ''))).value;
+}
+
+const readable = (cookie) => cookie.replace('; HttpOnly', '');
+
+function rememberChoice(res, code, secure) {
+  appendCookie(res, readable(serializeCookie(hostCookieName(COOKIE, secure), code, { maxAge: COOKIE_AGE, secure })));
+  if (secure) appendCookie(res, readable(serializeCookie(COOKIE, '', { maxAge: 0, secure })));
+}
+
+function carryChoice(req, res, secure) {
+  if (!secure || !String(req.headers.cookie || '').includes(COOKIE)) return;
+  const { value, plain } = savedChoice(parseCookies(req.headers.cookie), { secure });
+  if (plain) rememberChoice(res, value, secure);
 }
 
 function deviceCodes(header) {
@@ -207,6 +221,6 @@ function adminState(settings) {
 }
 
 module.exports = {
-  LANGUAGES, CODES, list, codes, byCode, known, normalize, enabled, defaultLang, askedOr, isEnabled, choose, negotiate, cookieOf, forUser, pick,
+  LANGUAGES, CODES, list, codes, byCode, known, normalize, enabled, defaultLang, askedOr, isEnabled, choose, negotiate, cookieOf, savedChoice, rememberChoice, carryChoice, forUser, pick,
   formatDate, printedTime, yearOf, requiredLang, textMissing, nameMissing, plan, save, start, publicState, adminState, LanguageError,
 };

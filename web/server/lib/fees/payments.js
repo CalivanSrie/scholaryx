@@ -1,9 +1,12 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const money = require('../money');
 const L = require('./ledger');
 const C = require('./channels');
+const { startWithRecord, recordAtStart } = require('../workflow/start-with');
 const { holdOwnFiles } = require('../keyed-lock');
+const { turnFor } = require('../upload-quota');
 
 const MAX_PENDING_SLIPS = 3;
 const REF_MAX = 60;
@@ -20,22 +23,21 @@ module.exports = function payments(svc) {
 
   const conflictCode = { over_outstanding: 'over_outstanding', reference: 'reference_taken', invoice: 'invoice_changed', too_many_pending: 'too_many_pending', entry: 'idempotency_mismatch', amount: 'invalid', slip: 'slip_used' };
 
-  async function openCase(p, { type, student, creator, invoice }) {
-    try {
-      await svc.startCase({
-        id: p.caseId, type, subjectUserId: student.id, createdBy: creator.id, unitId: student.orgUnitId,
-        title: { en: `Payment ${invoice.number}`, th: `การชำระ ${invoice.number}` }, payload: { paymentId: p.id, invoiceId: invoice.id, version: p.version, number: invoice.number, channel: p.channel, paidOn: p.paidOn },
-      });
-    } catch (err) {
-      await db.rejectFeePayment({ id: p.id, expectedVersion: p.version, by: 'system', at: svc.nowIso(), reason: 'system' }).catch(() => {});
-      throw err;
-    }
-  }
+  const caseOf = (p, { student, creator, invoice }) => ({
+    id: p.caseId, type: T.payment, subjectUserId: student.id, createdBy: creator.id, unitId: student.orgUnitId,
+    title: { en: `Payment ${invoice.number}`, th: `การชำระ ${invoice.number}` }, payload: { paymentId: p.id, invoiceId: invoice.id, version: p.version, number: invoice.number, channel: p.channel, paidOn: p.paidOn },
+  });
+  const giveUp = (p) => db.rejectFeePayment({ id: p.id, expectedVersion: p.version, by: 'system', at: svc.nowIso(), reason: 'system' }).catch(() => {});
 
-  async function record(p, { student, creator, invoice, hash }) {
+  async function record(given, { student, creator, invoice, hash }) {
+    const p = { ...given, id: `pay_${crypto.randomUUID()}` };
+    const first = { ...p, status: 'pending', version: 1 };
     let out;
     try {
-      out = await db.recordFeePayment(p);
+      out = await startWithRecord({
+        db, step: ['recordFeePayment', p], record: first, log: svc.log, undo: (made) => giveUp(made.payment),
+        start: (save) => svc.startCase({ ...caseOf(first, { student, creator, invoice }), save: save && save.create }),
+      });
     } catch (err) {
       const mapped = svc.mapConflict(err, conflictCode);
       if (mapped !== err) throw mapped;
@@ -43,11 +45,15 @@ module.exports = function payments(svc) {
     }
     if (out.existing) {
       svc.sameIdem(out.payment, hash);
-      if (out.payment.status === 'pending' && out.payment.caseId && typeof db.getCase === 'function' && !(await db.getCase(out.payment.caseId))) await openCase(out.payment, { type: T.payment, student, creator, invoice });
+      if (out.payment.status === 'pending' && out.payment.caseId && typeof db.getCase === 'function' && !(await db.getCase(out.payment.caseId))) {
+        await svc.startCase(caseOf(out.payment, { student, creator, invoice })).catch(async (err) => {
+          await giveUp(out.payment);
+          throw err;
+        });
+      }
       return out.payment;
     }
     svc.audit({ action: 'fee_payment_recorded', name: `${out.payment.id} ${invoice.number} ${out.payment.channel}` }, creator);
-    await openCase(out.payment, { type: T.payment, student, creator, invoice });
     return out.payment;
   }
 
@@ -104,7 +110,7 @@ module.exports = function payments(svc) {
   svc.uploadSlip = async (user, buffer) => {
     if (!svc.rights.isStudent(user) || !svc.rights.active(user) || !svc.slipsOn()) throw svc.fail(404, 'not_found');
     try {
-      const ref = await svc.files.save(user.id, buffer, () => svc.usedSlips(user));
+      const ref = await svc.files.save(user.id, buffer, () => svc.usedSlips(user), { turn: turnFor(svc.uploads, user, buffer) });
       return { file: { id: ref.id, name: `slip.${ref.ext}`, size: ref.size, type: ref.ext } };
     } catch (err) {
       if (err.code === 'records_key_missing') throw svc.fail(404, 'not_found');
@@ -146,12 +152,17 @@ module.exports = function payments(svc) {
     const p = svc.idOf('payment', id) ? await db.getFeePayment(id) : null;
     if (!p || p.recordedBy !== user.id || !svc.rights.active(user)) throw svc.fail(404, 'not_found');
     if (p.status !== 'pending' || svc.versionOf(body) !== p.version || p.batchId) throw svc.fail(409, 'payment_changed');
-    const out = await db.rejectFeePayment({ id: p.id, expectedVersion: p.version, by: user.id, at: svc.nowIso(), reason: 'withdrawn' }).catch((err) => {
-      throw svc.mapConflict(err, { '*': 'payment_changed' });
-    });
-    await svc.cancelCase(p.caseId, user.id);
-    svc.audit({ action: 'fee_payment_rejected', name: `${p.id} withdrawn` }, user);
-    return { payment: svc.pubPayment(out.payment, p.studentId !== user.id) };
+    await svc.withdrawCase(p.caseId, user.id, 'payment_changed');
+    let now = await db.getFeePayment(p.id);
+    if (now.status === 'pending') {
+      const out = await db.rejectFeePayment({ id: p.id, expectedVersion: p.version, by: user.id, at: svc.nowIso(), reason: 'withdrawn' }).catch((err) => {
+        throw svc.mapConflict(err, { '*': 'payment_changed' });
+      });
+      if (!out.existing) svc.audit({ action: 'fee_payment_rejected', name: `${p.id} withdrawn` }, user);
+      now = out.payment;
+    }
+    if (now.status !== 'rejected') throw svc.fail(409, 'payment_changed');
+    return { payment: svc.pubPayment(now, p.studentId !== user.id) };
   };
 
   svc.slipFile = async (user, id) => {
@@ -202,6 +213,8 @@ module.exports = function payments(svc) {
   };
 
   const casePayment = async (c) => {
+    const first = recordAtStart(db, c.id);
+    if (first) return first;
     const p = svc.idOf('payment', (c.payload || {}).paymentId) ? await db.getFeePayment(c.payload.paymentId) : null;
     return p && p.caseId === c.id ? p : null;
   };
@@ -249,6 +262,8 @@ module.exports = function payments(svc) {
   };
 
   const caseBatch = async (c) => {
+    const first = recordAtStart(db, c.id);
+    if (first) return first;
     const b = svc.idOf('batch', (c.payload || {}).batchId) ? await db.getFeeBatch(c.payload.batchId) : null;
     return b && b.caseId === c.id ? b : null;
   };
@@ -268,7 +283,7 @@ module.exports = function payments(svc) {
     if (!svc.rights.active(user)) return false;
     const b = await caseBatch(c);
     if (!b || b.by === user.id) return false;
-    const students = new Set((await db.listFeePayments({ batchId: b.id, limit: 2000 })).map((p) => p.studentId));
+    const students = new Set(b.studentIds || (await db.listFeePayments({ batchId: b.id, limit: 2000 })).map((p) => p.studentId));
     if (students.has(user.id)) return false;
     return svc.live.eligible(c, user, step, { finance: { exclude: async (cc, u) => u.id === b.by || students.has(u.id) } });
   };
@@ -308,22 +323,23 @@ module.exports = function payments(svc) {
     if (!rows.length || rows.some((r) => !svc.rights.collects(user, { orgUnitId: r.unitId }))) throw svc.fail(403, 'forbidden');
     const unitId = svc.commonUnit(units);
     const caseId = svc.newCaseId();
+    const batch = { id: `fib_${crypto.randomUUID()}`, fileSha256, unitId, caseId, by: user.id, at };
     let out;
     try {
-      out = await db.addFeeBatch({ fileSha256, unitId, caseId, by: user.id, at }, list);
-    } catch (err) {
-      throw svc.mapConflict(err, { batch_seen: 'batch_seen', over_outstanding: 'over_outstanding', reference: 'reference_taken', invoice: 'invoice_changed', '*': 'invoice_changed' });
-    }
-    try {
-      await svc.startCase({
-        id: caseId, type: T.batch, subjectUserId: user.id, createdBy: user.id, unitId,
-        title: { en: `Bank file ${out.batch.id}`, th: `ไฟล์ธนาคาร ${out.batch.id}` }, payload: { batchId: out.batch.id, version: out.batch.version, rows: out.batch.rows },
+      out = await startWithRecord({
+        db, step: ['addFeeBatch', batch, list], record: { ...batch, status: 'pending', version: 1, studentIds: rows.map((r) => r.studentId) }, log: svc.log, undoSaved: true,
+        start: (save) => svc.startCase({
+          id: caseId, type: T.batch, subjectUserId: user.id, createdBy: user.id, unitId,
+          title: { en: `Bank file ${batch.id}`, th: `ไฟล์ธนาคาร ${batch.id}` }, payload: { batchId: batch.id, version: 1, rows: list.length }, save: save && save.create,
+        }),
+        undo: async (made) => {
+          const dropped = typeof db.dropFeeBatch === 'function' ? await db.dropFeeBatch({ id: made.batch.id }).catch(() => false) : false;
+          await svc.cancelCase(caseId, user.id);
+          if (!dropped) await db.decideFeeBatch({ id: made.batch.id, expectedVersion: made.batch.version, approve: false, by: 'system', at: svc.nowIso(), lang: 'en', number: svc.numberOf('receipt') }).catch(() => {});
+        },
       });
     } catch (err) {
-      const dropped = typeof db.dropFeeBatch === 'function' ? await db.dropFeeBatch({ id: out.batch.id }).catch(() => false) : false;
-      await svc.cancelCase(caseId, user.id);
-      if (!dropped) await db.decideFeeBatch({ id: out.batch.id, expectedVersion: out.batch.version, approve: false, by: 'system', at: svc.nowIso(), lang: 'en', number: svc.numberOf('receipt') }).catch(() => {});
-      throw err;
+      throw svc.mapConflict(err, { batch_seen: 'batch_seen', over_outstanding: 'over_outstanding', reference: 'reference_taken', invoice: 'invoice_changed', '*': 'invoice_changed' });
     }
     svc.audit({ action: 'fee_batch_imported', name: `${out.batch.id} ${out.batch.rows}` }, user);
     return out;

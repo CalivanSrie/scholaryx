@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -43,7 +43,7 @@ function createAppFiles({ publicDir, brandCss = '', now = Date.now }) {
     if (!stat || !stat.isFile()) return null;
     const { js, at } = versions();
     const same = m[1] === js && Math.max(stat.mtimeMs, stat.ctimeMs) < at;
-    return { file, headers: { 'Cache-Control': same ? IMMUTABLE : 'no-cache' } };
+    return { file, headers: { 'Cache-Control': same ? IMMUTABLE : 'no-cache' }, seen: stat };
   }
 
   const asset = (href) => {

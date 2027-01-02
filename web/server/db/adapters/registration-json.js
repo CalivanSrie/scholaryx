@@ -11,7 +11,15 @@ const lim = (n, d = 50) => Math.max(0, Math.min(LIMIT, Math.floor(Number(n === u
 const off = (n) => Math.max(0, Math.floor(Number(n) || 0));
 const newId = (prefix) => `${prefix}${crypto.randomUUID()}`;
 
-module.exports = function registrationJson({ data, persist, copy, ConflictError }) {
+function historyRow(r) {
+  return {
+    id: r.id || newId('eh_'), userId: String(r.userId), termId: String(r.termId || ''), sectionId: String(r.sectionId || ''), courseCode: String(r.courseCode || ''),
+    credits: Number(r.credits) || 0, action: String(r.action), fromStatus: r.fromStatus || null, toStatus: r.toStatus || null, batchId: r.batchId || null,
+    source: String(r.source || ''), at: r.at || new Date().toISOString(), by: String(r.by || 'system'),
+  };
+}
+
+module.exports = function registrationJson({ data, persist, copy, ConflictError, putCase }) {
   data.regRequests = data.regRequests || [];
   data.seatHolds = data.seatHolds || [];
   data.enrolmentHistory = data.enrolmentHistory || [];
@@ -53,12 +61,84 @@ module.exports = function registrationJson({ data, persist, copy, ConflictError 
     return (A().enrollments || []).filter((e) => e.sectionId === sectionId && COUNTED.includes(e.status) && e.userId !== exceptUserId).length;
   }
 
-  function historyRow(r) {
-    return {
-      id: r.id || newId('eh_'), userId: String(r.userId), termId: String(r.termId || ''), sectionId: String(r.sectionId || ''), courseCode: String(r.courseCode || ''),
-      credits: Number(r.credits) || 0, action: String(r.action), fromStatus: r.fromStatus || null, toStatus: r.toStatus || null, batchId: r.batchId || null,
-      source: String(r.source || ''), at: r.at || nowIso(), by: String(r.by || 'system'),
-    };
+  function putRequest(r, expectedVersion, undo = []) {
+    const i = data.regRequests.findIndex((x) => x.id === r.id);
+    const otherDraft = r.status === 'draft' && data.regRequests.some((x) => x.id !== r.id && x.status === 'draft' && x.userId === r.userId && x.termId === r.termId);
+    const now = nowIso();
+    const row = { id: r.id };
+    for (const k of REQUEST_FIELDS) row[k] = r[k] === undefined ? null : copy(r[k]);
+    row.items = Array.isArray(row.items) ? row.items : [];
+    row.exceptions = Array.isArray(row.exceptions) ? row.exceptions : [];
+    if (!expectedVersion) {
+      if (i >= 0) throw new ConflictError('id');
+      if (otherDraft) throw new ConflictError('draft');
+      Object.assign(row, { version: 1, createdAt: now, updatedAt: now });
+      data.regRequests.push(row);
+      undo.push(() => { data.regRequests = data.regRequests.filter((x) => x !== row); });
+    } else {
+      if (i < 0 || data.regRequests[i].version !== expectedVersion) throw new ConflictError('version');
+      if (otherDraft) throw new ConflictError('draft');
+      const old = data.regRequests[i];
+      Object.assign(row, { version: expectedVersion + 1, createdAt: old.createdAt, updatedAt: now });
+      data.regRequests[i] = row;
+      undo.push(() => { data.regRequests = data.regRequests.map((x) => (x === row ? old : x)); });
+    }
+    return row;
+  }
+
+  function changeRequest(old, patch, undo) {
+    const row = { ...old, ...patch, version: old.version + 1, updatedAt: nowIso() };
+    data.regRequests = data.regRequests.map((x) => (x === old ? row : x));
+    undo.push(() => { data.regRequests = data.regRequests.map((x) => (x === row ? old : x)); });
+    return row;
+  }
+
+  function takeSeats({ requestId, userId, sectionIds, waiting = false }, undo = []) {
+    const out = [];
+    const at = nowIso();
+    for (const sectionId of [...new Set(sectionIds || [])]) {
+      const section = sectionOf(sectionId);
+      if (!section) {
+        out.push({ sectionId, ok: false, full: false });
+        continue;
+      }
+      const mine = data.seatHolds.find((h) => h.sectionId === sectionId && h.userId === userId);
+      if (mine) {
+        out.push({ sectionId, ok: mine.requestId === requestId, full: false });
+        continue;
+      }
+      const current = enrolmentOf(sectionId, userId);
+      if (current ? COUNTED.includes(current.status) || (waiting && current.status !== 'waitlisted') : waiting) {
+        out.push({ sectionId, ok: false, full: false });
+        continue;
+      }
+      const full = Number.isInteger(section.seats) && counted(sectionId, userId) + heldBy(sectionId) >= section.seats;
+      if (!full) {
+        const hold = { sectionId, userId, requestId, at };
+        data.seatHolds.push(hold);
+        undo.push(() => { data.seatHolds = data.seatHolds.filter((h) => h !== hold); });
+      }
+      out.push({ sectionId, ok: !full, full });
+    }
+    return out;
+  }
+
+  function dropHolds(gone, undo) {
+    const dropped = data.seatHolds.filter(gone);
+    data.seatHolds = data.seatHolds.filter((h) => !gone(h));
+    undo.push(() => { data.seatHolds.push(...dropped); });
+  }
+
+  async function together(work) {
+    const undo = [];
+    try {
+      const out = work(undo);
+      await persist();
+      return out;
+    } catch (err) {
+      for (const back of undo.reverse()) back();
+      throw err;
+    }
   }
 
   function setEnrolment(section, userId, status, at, by) {
@@ -90,53 +170,57 @@ module.exports = function registrationJson({ data, persist, copy, ConflictError 
     },
 
     async saveRegRequest(r, { expectedVersion = 0 } = {}) {
-      const i = data.regRequests.findIndex((x) => x.id === r.id);
-      const otherDraft = r.status === 'draft' && data.regRequests.some((x) => x.id !== r.id && x.status === 'draft' && x.userId === r.userId && x.termId === r.termId);
-      const now = nowIso();
-      const row = { id: r.id };
-      for (const k of REQUEST_FIELDS) row[k] = r[k] === undefined ? null : copy(r[k]);
-      row.items = Array.isArray(row.items) ? row.items : [];
-      row.exceptions = Array.isArray(row.exceptions) ? row.exceptions : [];
-      if (!expectedVersion) {
-        if (i >= 0) throw new ConflictError('id');
-        if (otherDraft) throw new ConflictError('draft');
-        Object.assign(row, { version: 1, createdAt: now, updatedAt: now });
-        data.regRequests.push(row);
-      } else {
-        if (i < 0 || data.regRequests[i].version !== expectedVersion) throw new ConflictError('version');
-        if (otherDraft) throw new ConflictError('draft');
-        Object.assign(row, { version: expectedVersion + 1, createdAt: data.regRequests[i].createdAt, updatedAt: now });
-        data.regRequests[i] = row;
-      }
+      const row = putRequest(r, expectedVersion);
       await persist();
       return copy(row);
     },
 
-    async holdSeats({ requestId, userId, sectionIds, waiting = false }) {
-      const out = [];
-      const at = nowIso();
-      for (const sectionId of [...new Set(sectionIds || [])]) {
-        const section = sectionOf(sectionId);
-        if (!section) {
-          out.push({ sectionId, ok: false, full: false });
-          continue;
-        }
-        const mine = data.seatHolds.find((h) => h.sectionId === sectionId && h.userId === userId);
-        if (mine) {
-          out.push({ sectionId, ok: mine.requestId === requestId, full: false });
-          continue;
-        }
-        const current = enrolmentOf(sectionId, userId);
-        if (current ? COUNTED.includes(current.status) || (waiting && current.status !== 'waitlisted') : waiting) {
-          out.push({ sectionId, ok: false, full: false });
-          continue;
-        }
-        const full = Number.isInteger(section.seats) && counted(sectionId, userId) + heldBy(sectionId) >= section.seats;
-        if (!full) data.seatHolds.push({ sectionId, userId, requestId, at });
-        out.push({ sectionId, ok: !full, full });
-      }
+    async holdSeats(wanted) {
+      const out = takeSeats(wanted);
       await persist();
       return out;
+    },
+
+    async sendRegRequest(r, { expectedVersion = 0, seats = [], allSeats = false, replaces = [], newCase = null } = {}) {
+      const got = [];
+      let missing = false;
+      const sent = await together((undo) => {
+        const request = putRequest(r, expectedVersion, undo);
+        for (const s of seats) got.push(...takeSeats({ ...s, requestId: request.id }, undo).map((x) => ({ ...x, userId: s.userId })));
+        if (allSeats && got.some((x) => !x.ok)) {
+          missing = true;
+          throw new Error('not every seat is free');
+        }
+        for (const id of replaces) {
+          const old = data.regRequests.find((x) => x.id === id && x.userId === request.userId && x.status === 'returned');
+          if (old) changeRequest(old, { status: 'withdrawn' }, undo);
+        }
+        return { request: copy(request), case: newCase ? putCase(newCase, undo) : null };
+      }).catch((err) => {
+        if (missing) return null;
+        throw err;
+      });
+      return sent ? { ...sent, seats: got } : { request: null, case: null, seats: got };
+    },
+
+    async closeRegRequest(id, { expectedVersion, status, leave = [] }) {
+      return together((undo) => {
+        const old = data.regRequests.find((x) => x.id === id);
+        if (!old || old.version !== expectedVersion) throw new ConflictError('version');
+        const row = changeRequest(old, { status }, undo);
+        for (const x of leave) {
+          const place = enrolmentOf(x.sectionId, x.userId);
+          if (!place || place.status !== 'waitlisted') continue;
+          A().enrollments.splice(A().enrollments.indexOf(place), 1);
+          undo.push(() => { A().enrollments.push(place); });
+          if (!x.history) continue;
+          const left = historyRow(x.history);
+          data.enrolmentHistory.push(left);
+          undo.push(() => { data.enrolmentHistory = data.enrolmentHistory.filter((h) => h !== left); });
+        }
+        dropHolds((h) => h.requestId === id, undo);
+        return copy(row);
+      });
     },
 
     async releaseSeats({ requestId, sectionIds } = {}) {
@@ -247,6 +331,10 @@ module.exports = function registrationJson({ data, persist, copy, ConflictError 
         updatedAt: nowIso(),
       };
       data.regRequests[i] = next;
+      for (const offer of data.regRequests.filter((r) => r.source === 'waitlist' && r.status === 'pending' && !r.caseId && r.items.some((x) => seated.has(`${x.sectionId}\n${r.userId}`)))) {
+        changeRequest(offer, { status: 'stale' }, []);
+        data.seatHolds = data.seatHolds.filter((h) => h.requestId !== offer.id);
+      }
       await persist();
       return { request: copy(next), results };
     },
@@ -293,3 +381,5 @@ module.exports = function registrationJson({ data, persist, copy, ConflictError 
     },
   };
 };
+
+module.exports.historyRow = historyRow;

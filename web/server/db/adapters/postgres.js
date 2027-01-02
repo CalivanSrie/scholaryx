@@ -17,17 +17,18 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { facultyKey, uniqueFaculties, compareByName } = require('../ordering');
+const { openPool } = require('../pool');
 const { userExpectation } = require('../user-expectation');
 const { sectionUse } = require('./section-use-postgres');
+const { insertHistory } = require('./registration-postgres');
 const { freshRightIds, nextRightIds, keepConfirmed } = require('../grant-marks');
 const L = require('../../lib/academics/legacy');
 
 const pageNumber = (n) => Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(Number(n) || 0)));
 
 module.exports = async function createPostgresAdapter(options) {
-  let pg;
   try {
-    pg = require('pg');
+    require('pg');
   } catch {
     throw new Error('The postgres adapter needs the "pg" package. Run in web/: npm ci');
   }
@@ -36,11 +37,7 @@ module.exports = async function createPostgresAdapter(options) {
   const connectionString = options.url || process.env.SCX_DB_URL || options.connectionString;
   if (!connectionString) throw new Error('Set SCX_DB_URL (or postgres.connectionString in config/database.json).');
 
-  const pool = new pg.Pool({
-    connectionString,
-    max: options.poolSize || 10,
-    ssl: options.ssl ? { rejectUnauthorized: options.sslRejectUnauthorized !== false } : false,
-  });
+  const pool = openPool({ url: connectionString, max: options.poolSize || 10, ssl: options.ssl, sslRejectUnauthorized: options.sslRejectUnauthorized, label: 'db:postgres' });
   await pool.query('SELECT 1');
 
   // New tables and columns from an update are added here. Every statement in the schema file is safe to run
@@ -56,21 +53,7 @@ module.exports = async function createPostgresAdapter(options) {
     }
   }
 
-  const rows =(text, params) => pool.query(text, params).then((r) => r.rows);
-  /** Runs several statements as one: all or nothing. */
-  async function inTransaction(fn) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await fn((text, params) => client.query(text, params).then((r) => r.rows));
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw err;
-    } finally {
-      client.release();
-    }
-  }
+  const { rows, inTransaction, saveTogether } = require('./together-postgres')({ pool, ConflictError });
   const one = async (text, params) => (await rows(text, params))[0] || null;
   async function dropSections(q, ids) {
     for (const table of ['scx_section_links', 'scx_attendance_plans']) await q(`DELETE FROM ${table} WHERE section_id = ANY($1::text[])`, [ids]);
@@ -114,6 +97,7 @@ module.exports = async function createPostgresAdapter(options) {
       twoFactor: r.two_factor || null,
       signedUp: r.signed_up === true,
       ssoSubject: r.sso_subject || null,
+      ssoUnlinked: r.sso_unlinked === true,
       directoryId: r.directory_id || null,
       orgUnitId: r.org_unit_id || null,
       roles: Array.isArray(r.user_roles) ? r.user_roles : [],
@@ -295,6 +279,25 @@ module.exports = async function createPostgresAdapter(options) {
     [caseId, JSON.stringify(pairs)]);
   }
 
+  async function insertCase(q, c) {
+    if (c.reference) {
+      await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`scx_cases.reference:${c.reference}`]);
+      if ((await q('SELECT 1 AS x FROM scx_cases WHERE reference = $1 LIMIT 1', [c.reference])).length) throw new ConflictError('reference');
+    }
+    const [made] = await q(
+      `INSERT INTO scx_cases (id, reference, type, subject_user_id, created_by, unit_id, title, payload, context, version, status, round, steps, history, participants, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb,
+               date_trunc('milliseconds', coalesce($16::timestamptz, clock_timestamp())), date_trunc('milliseconds', coalesce($17::timestamptz, $16::timestamptz, clock_timestamp())))
+       RETURNING *`,
+      [c.id, c.reference || '', c.type, c.subjectUserId, c.createdBy, c.unitId || null, JSON.stringify(c.title || {}), JSON.stringify(c.payload === undefined ? null : c.payload),
+        JSON.stringify(c.context || {}), c.version, c.status, Number(c.round) || 1, JSON.stringify(c.steps || []), JSON.stringify(c.history || []),
+        JSON.stringify(c.participants || []), c.createdAt || null, c.updatedAt || null],
+    );
+    const out = toCase(made);
+    await writeAssignees(q, out.id, out);
+    return out;
+  }
+
   const asList = (v) => (v === undefined || v === null || v === '' ? null : Array.isArray(v) ? v : [v]);
   const toTerm = (r) => r && {
     id: r.id, year: Number(r.year), code: r.code, name: r.name || {}, kind: r.kind, startsOn: r.starts_on || null, endsOn: r.ends_on || null,
@@ -327,7 +330,7 @@ module.exports = async function createPostgresAdapter(options) {
     SELECT r.*, i.kind AS item_kind, i.title AS item_title, i.icon AS item_icon
     FROM scx_requests r LEFT JOIN scx_items i ON i.id = r.item_id`;
 
-  return {
+  const adapter = {
     name: 'postgres',
     close: () => pool.end(),
 
@@ -864,7 +867,7 @@ module.exports = async function createPostgresAdapter(options) {
       [sectionId || null, userId || null, termId || null, statuses])).map(toEnrollment);
     },
 
-    async setEnrollment(e, { seats = false, from = null, waitlistMax = null } = {}) {
+    async setEnrollment(e, { seats = false, from = null, waitlistMax = null, history = null } = {}) {
       const status = e.status || 'enrolled';
       const counted = seats && (status === 'enrolled' || status === 'audit');
       const capped = Number.isInteger(waitlistMax);
@@ -876,7 +879,7 @@ module.exports = async function createPostgresAdapter(options) {
         RETURNING *`,
       [e.sectionId, e.userId, status, e.source || 'staff', e.at || null, e.by || '', from]).then((list) => list[0] || null);
       let r = null;
-      if (counted || from || capped) {
+      if (counted || from || capped || history) {
         await inTransaction(async (q) => {
           const [s] = await q('SELECT id, seats FROM scx_sections WHERE id = $1 FOR UPDATE', [e.sectionId]);
           if (!s) return;
@@ -897,14 +900,22 @@ module.exports = async function createPostgresAdapter(options) {
           }
           r = await write(q);
           if (!r) throw new ConflictError('status');
+          if (history) await insertHistory(q, [history]);
         });
       } else r = await write(rows);
       if (!r) throw new ConflictError('section');
       return toEnrollment(r);
     },
 
-    async removeEnrollment(sectionId, userId, { status = null } = {}) {
-      return (await rows('DELETE FROM scx_enrollments WHERE section_id = $1 AND user_id = $2 AND ($3::text IS NULL OR status = $3) RETURNING section_id', [sectionId, userId, status])).length > 0;
+    async removeEnrollment(sectionId, userId, { status = null, history = null } = {}) {
+      const take = (q) => q('DELETE FROM scx_enrollments WHERE section_id = $1 AND user_id = $2 AND ($3::text IS NULL OR status = $3) RETURNING section_id', [sectionId, userId, status]).then((list) => list.length > 0);
+      if (!history) return take(rows);
+      let gone = false;
+      await inTransaction(async (q) => {
+        gone = await take(q);
+        if (gone) await insertHistory(q, [history]);
+      });
+      return gone;
     },
 
     async countRequestsByStatus({ faculties, orgUnits } = {}) {
@@ -971,7 +982,7 @@ module.exports = async function createPostgresAdapter(options) {
         name: 'name', email: 'email', faculty: 'faculty', facultyEn: 'faculty_en', role: 'role', active: 'active',
         staffFaculties: 'staff_faculties', passwordHash: 'password_hash', mustChangePassword: 'must_change_password',
         teaching: 'teaching', advisorId: 'advisor_id', twoFactor: 'two_factor', ssoSubject: 'sso_subject', orgUnitId: 'org_unit_id', invitedAt: 'invited_at', lang: 'lang', directoryId: 'directory_id',
-        withheld: 'withheld', advisorRecords: 'advisor_records',
+        withheld: 'withheld', advisorRecords: 'advisor_records', ssoUnlinked: 'sso_unlinked',
       };
       const JSONB = new Set(['staffFaculties', 'teaching', 'twoFactor', 'withheld']);
       const sets = [];
@@ -1387,27 +1398,12 @@ module.exports = async function createPostgresAdapter(options) {
     async createCase(c) {
       let made = null;
       try {
-        await inTransaction(async (q) => {
-          if (c.reference) {
-            await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`scx_cases.reference:${c.reference}`]);
-            if ((await q('SELECT 1 AS x FROM scx_cases WHERE reference = $1 LIMIT 1', [c.reference])).length) throw new ConflictError('reference');
-          }
-          made = (await q(
-            `INSERT INTO scx_cases (id, reference, type, subject_user_id, created_by, unit_id, title, payload, context, version, status, round, steps, history, participants, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb,
-                     date_trunc('milliseconds', coalesce($16::timestamptz, clock_timestamp())), date_trunc('milliseconds', coalesce($17::timestamptz, $16::timestamptz, clock_timestamp())))
-             RETURNING *`,
-            [c.id, c.reference || '', c.type, c.subjectUserId, c.createdBy, c.unitId || null, JSON.stringify(c.title || {}), JSON.stringify(c.payload === undefined ? null : c.payload),
-              JSON.stringify(c.context || {}), c.version, c.status, Number(c.round) || 1, JSON.stringify(c.steps || []), JSON.stringify(c.history || []),
-              JSON.stringify(c.participants || []), c.createdAt || null, c.updatedAt || null],
-          ))[0];
-          await writeAssignees(q, made.id, toCase(made));
-        });
+        await inTransaction(async (q) => { made = await insertCase(q, c); });
       } catch (err) {
         if (err.code === '23505') throw new ConflictError('id');
         throw err;
       }
-      return toCase(made);
+      return made;
     },
 
     async getCase(id) {
@@ -1785,7 +1781,7 @@ module.exports = async function createPostgresAdapter(options) {
 
     ...require('./section-use-postgres')({ rows }),
     ...require('./grades-postgres')({ rows, one, inTransaction, ConflictError }),
-    ...require('./registration-postgres')({ rows, one, inTransaction, ConflictError }),
+    ...require('./registration-postgres')({ rows, one, inTransaction, ConflictError, insertCase }),
     ...require('./exams-postgres')({ rows, one, inTransaction, ConflictError }),
     ...require('./assistance-postgres')({ rows, one, inTransaction, ConflictError }),
     ...require('./absences-postgres')({ rows, one, inTransaction, ConflictError }),
@@ -1822,5 +1818,11 @@ module.exports = async function createPostgresAdapter(options) {
     ...require('./admission-enrolments-postgres')({ rows, one, inTransaction, ConflictError }),
     ...require('./ops-postgres')({ rows, one, inTransaction }),
     ...require('./attempts-postgres')({ rows, one }),
+    ...require('../sealed-places').sealedPlacesPostgres({ rows }),
+    ...require('./account-facts-postgres')({ rows }),
+    ...require('./view-history-postgres')({ one }),
+    ...require('./uploads-postgres')({ pool, poolSize: options.poolSize || 10 }),
   };
+  adapter.saveTogether = saveTogether({ ...adapter });
+  return adapter;
 };

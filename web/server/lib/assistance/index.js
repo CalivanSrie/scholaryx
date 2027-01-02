@@ -8,6 +8,7 @@ const { createLive } = require('../exams/live');
 const { createFileArea } = require('./files');
 const { adjustmentsFor } = require('./adjust');
 const { createKeyedLock } = require('../keyed-lock');
+const { turnFor } = require('../upload-quota');
 
 const TYPE = 'assist.request';
 const NEEDS = ['extra_time', 'separate_room', 'large_print', 'screen_reader', 'note_taker', 'accessible_room', 'other'];
@@ -58,7 +59,7 @@ function createAssistService({ db, settings, access, features = null, engine = (
     if (!svc.isStudent(user) || !files) throw svc.fail(404, 'not_found');
     store.requireKey();
     try {
-      const ref = await files.save(user.id, buffer);
+      const ref = await files.save(user.id, buffer, { turn: turnFor(uploads, user, buffer) });
       return { evidence: { id: ref.id, size: ref.size, type: ref.ext } };
     } catch (err) {
       if (err.code === 'records_key_missing') throw svc.fail(503, 'records_key_missing');

@@ -15,8 +15,10 @@
 const crypto = require('node:crypto');
 const { HttpError, str } = require('../lib/http');
 const { hashPassword, passwordProblem } = require('../lib/password');
+const { namesOf } = require('../lib/site-words');
+const { wasTemporary } = require('../lib/known-secrets');
 const { createRateLimiter, takeAll } = require('../lib/rate-limit');
-const { hashOf, resetLinks, saveLink, takeLink, endLinks, forgetResetLinks } = require('../lib/reset-links');
+const { hashOf, passwordMark, resetLinks, saveLink, takeLink, endLinks, forgetResetLinks } = require('../lib/reset-links');
 const { clientIp } = require('../lib/security');
 const { limitKeyOf } = require('../lib/network');
 const { answerOf } = require('../lib/turnstile');
@@ -25,8 +27,6 @@ const { afterAnswer } = require('../lib/after-answer');
 
 const MINUTES = 30;
 
-const passwordMark = (user) => hashOf(user.passwordHash || '').slice(0, 22);
-
 function linkOpens(entry, user) {
   if (!user || user.active === false) return false;
   if (entry.password && entry.password !== passwordMark(user)) return false;
@@ -34,6 +34,7 @@ function linkOpens(entry, user) {
 }
 
 function register(route, { db, auth, settings, mail, config, rateLimits, turnstile = null, protectedHolds = null }) {
+  const siteNames = namesOf({ config, settings });
   const trustProxy = Boolean(config && config.app.server && config.app.server.trustProxy);
   const perPair = createRateLimiter({ max: 3, windowMinutes: 60 });
   const perAccount = createRateLimiter({ max: 6, windowMinutes: 60 });
@@ -70,7 +71,7 @@ function register(route, { db, auth, settings, mail, config, rateLimits, turnsti
       const user = await db.findUserById(entry.userId);
       if (link.ended() || !linkOpens(entry, user)) throw new HttpError(400, 'reset_link_expired');
       const next = typeof body.password === 'string' ? body.password : '';
-      const problem = passwordProblem(next, user);
+      const problem = passwordProblem(next, user, siteNames()) || ((await wasTemporary(settings, user.id, next)) ? 'same_as_before' : null);
       if (problem) {
         await link.putBack();
         const err = new HttpError(400, 'weak_password');
@@ -96,6 +97,7 @@ function register(route, { db, auth, settings, mail, config, rateLimits, turnsti
       });
       await auth.endAllSessions(user.id);
       settings.audit({ action: invited ? 'invite_accepted' : 'password_reset', name: user.studentId, by: user.id, byName: user.name });
+      if (!invited && mail && typeof mail.passwordChanged === 'function') mail.passwordChanged(user);
       return { ok: true };
     } finally {
       link.release();

@@ -197,7 +197,7 @@ backups, email, going live, the common settings and the demo mode. The technical
 
 ### 🛡️ Built in
 
-- **Two-step sign-in** required for staff and admins, with one-time backup codes; passkeys count as both steps
+- **Two-step sign-in** required for admins, staff and teachers, with one-time backup codes; passkeys count as both steps
 - **Admins stay under the rules:** they run the systems, but cannot change the code or skip approval steps
 - **Protected rights** (such as records and fees) need the confirmation of someone who already holds them, and are paused
   for 24 hours after someone else changes a sign-in of that account
@@ -285,7 +285,7 @@ scholaryx-backups/  YOUR DATA, not in git: backups made by npm run db:backup and
 
 ## 📜 License
 
-Copyright (c) 2026 Natthaphak Phongsakhot (ArkadianHaus)
+Copyright (c) 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 
 [MIT](LICENSE). You may use, change and share it, also commercially, as long as the
 copyright and license notice stay with it. It comes with no warranty: the authors are not responsible for any

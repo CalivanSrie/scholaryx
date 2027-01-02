@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -12,10 +12,12 @@ const envState = loadSecretsEnv(ROOT);
 const { loadConfig } = require('../server/lib/config');
 const sm = require('../server/lib/site-mode');
 const vault = require('../server/lib/vault');
+const suites = require('../server/lib/crypto-suites');
 const R = require('../server/lib/key-rotation');
 const { refuseWhileRunning, jsonFileOf } = require('../server/lib/running-server');
 const { refusePlainDb } = require('../server/lib/db-transport');
 const { isLive } = require('../server/lib/demo-accounts');
+const { keyProblem: admissionsKeyProblem } = require('../server/lib/admissions');
 const { refuseNpmFlags } = require('./lib/npm-flags');
 
 const USAGE = [
@@ -89,7 +91,7 @@ const label = (kind) => (kind === FORM ? FORM_KEY : ONCE_KEY[kind] || NAME[kind]
 function poolFor(url, config) {
   const pg = require('pg');
   const opts = config.database.postgres || {};
-  return new pg.Pool({ connectionString: url, max: 2, ssl: opts.ssl ? { rejectUnauthorized: opts.sslRejectUnauthorized !== false } : false });
+  return new pg.Pool({ connectionString: url, max: 2, ssl: require('../server/lib/tls-peer').databaseTls(opts) });
 }
 
 async function openAdmissions(config, settings) {
@@ -191,6 +193,9 @@ async function pass(set, ring, { dryRun, count }) {
 }
 
 function refuseUnreachable(set) {
+  if (set.current.admissions && set.previous.admissions && admissionsKeyProblem(set.current.admissions)) {
+    throw new Error(`${NAME.admissions} is not a key made of 32 random bytes, so the server would not read the applicants' data sealed with it. Put a random key there (.env.example shows how to make one). Nothing was changed.`);
+  }
   if (set.current.admissions && set.previous.admissions && !set.admissions) {
     throw new Error(`${NAME.admissions} is being replaced, but SCX_ADMISSIONS_DB_URL is not set, so the applicants' data cannot be reached. Set it first. Nothing was changed.`);
   }
@@ -523,6 +528,7 @@ async function main() {
   const real = sets.find((s) => s.mode === 'real');
   if (!real) throw new Error('The real data set could not be opened.');
   try {
+    if (changes) suites.keepSalts(real.settings, vault.SALTED_KEYS);
     if (args.step === 'status') await status(sets, args);
     else if (args.step === 'start') await start(sets, args, real);
     else if (args.step === 'run') await run(sets, args);

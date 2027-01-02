@@ -10,6 +10,7 @@ const { requiredLang, enabled } = require('../languages');
 
 const FEATURE = 'academics';
 const PERMISSION = 'academics.manage';
+const VIEW_PERMISSION = 'academics.view';
 const FIELD_CODES = { unknown: 'unknown_reference', before_start: 'before_start', credits_differ: 'credits_differ', self: 'prerequisite_cycle', cycle: 'prerequisite_cycle', name_required: 'required', below_categories: 'invalid', overlap: 'invalid', unknown_category: 'unknown_reference' };
 
 const norm = (s) => String(s == null ? '' : s).normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -32,6 +33,7 @@ function prepareUnits(ctx) {
   ctx.state.unitByCode = new Map(loaded ? tree.list.map((u) => [u.code, u]) : []);
   ctx.state.codeOf = (id) => (id && tree.byId.has(id) ? tree.byId.get(id).code : '');
   ctx.state.canManage = (unitId) => ctx.access.can(ctx.user, PERMISSION, { unitId: unitId || tree.rootId });
+  ctx.state.canRead = (unitId) => ctx.state.canManage(unitId) || ctx.access.can(ctx.user, VIEW_PERMISSION, { unitId: unitId || tree.rootId });
 }
 
 function unitFrom(code, ctx) {
@@ -41,6 +43,13 @@ function unitFrom(code, ctx) {
   if (!u) return { error: 'unknown_reference' };
   return { id: u.id === ctx.state.tree.rootId ? null : u.id };
 }
+
+function hiddenBy(raw, current, ctx) {
+  const unit = unitFrom(raw.unit_code, ctx);
+  return [...(current ? [current.unitId] : []), ...(unit.error ? [] : [unit.id])].some((id) => !ctx.state.canRead(id));
+}
+
+const sectionKey = (row) => `${norm(row.term_id)}|${norm(row.course_code).toUpperCase()}|${norm(row.section)}`;
 
 function scheduleOptions(ctx) {
   const campuses = new Map([...ctx.state.unitByCode].filter(([, u]) => u.kind === 'campus').map(([code, u]) => [code, u.id]));
@@ -93,6 +102,7 @@ registerType('terms', {
     prepareUnits(ctx);
     ctx.state.terms = new Map((await ctx.db.listTerms()).map((t) => [t.id, t]));
   },
+  isHidden: () => false,
   currentRow(raw, ctx) {
     const t = ctx.state.terms.get(`${norm(raw.year)}-${norm(raw.code).toLowerCase()}`);
     return t ? { name_en: t.name.en || '', name_th: t.name.th || '' } : null;
@@ -175,6 +185,7 @@ registerType('calendar-events', {
   maxRows: 2000,
   columns: EVENT_COLUMNS,
   scopeColumn: 'unit_code',
+  hiddenIds: ['id'],
   unitsOf: (value, ctx) => [value.unitId || null, ...(value.id && ctx.state.events.has(value.id) ? [ctx.state.events.get(value.id).unitId || null] : [])],
   async prepare(ctx) {
     prepareUnits(ctx);
@@ -185,6 +196,7 @@ registerType('calendar-events', {
     ctx.state.events = new Map(events.map((e) => [e.id, e]));
     ctx.state.keys = new Set(events.map(eventKey));
   },
+  isHidden: (raw, ctx) => hiddenBy(raw, ctx.state.events.get(norm(raw.id)), ctx),
   parseRow(typed, ctx) {
     const unit = unitFrom(typed.unit_code, ctx);
     if (unit.error) return { errors: [{ column: 'unit_code', code: unit.error }] };
@@ -283,6 +295,7 @@ registerType('courses', {
     prepareUnits(ctx);
     ctx.state.courses = new Map((await ctx.db.listCourses({ limit: 1000000 })).map((c) => [c.code, c]));
   },
+  isHidden: (raw, ctx) => hiddenBy(raw, ctx.state.courses.get(norm(raw.code).toUpperCase()), ctx),
   currentRow(raw, ctx) {
     const c = ctx.state.courses.get(norm(raw.code).toUpperCase());
     return c ? courseRow(c, ctx.state.codeOf) : null;
@@ -416,6 +429,7 @@ registerType('curricula', {
     ctx.state.same = new Map();
   },
   groupOf: (raw) => norm(raw.code) || null,
+  isHidden: (raw, ctx) => hiddenBy(raw, ctx.state.curricula.get(norm(raw.code)), ctx),
   currentRow(raw, ctx) {
     const c = ctx.state.curricula.get(norm(raw.code));
     if (!c) return null;
@@ -613,8 +627,14 @@ registerType('sections', {
     ctx.state.sections = new Map((await ctx.db.listSections({ limit: 1000000 })).map((x) => [x.id, x]));
     ctx.state.numbers = new Map();
   },
+  isHidden(raw, ctx) {
+    const current = ctx.state.sections.get(sectionKey(raw));
+    if (norm(raw.unit_code)) return hiddenBy(raw, current, ctx);
+    const owner = current || ctx.state.courses.get(norm(raw.course_code).toUpperCase());
+    return Boolean(owner) && !ctx.state.canRead(owner.unitId);
+  },
   async isUnchanged(raw, ctx) {
-    const current = ctx.state.sections.get(`${norm(raw.term_id)}|${norm(raw.course_code).toUpperCase()}|${norm(raw.section)}`);
+    const current = ctx.state.sections.get(sectionKey(raw));
     if (!current) return false;
     const options = scheduleOptions(ctx);
     const schedule = R.parseSchedule(raw.schedule, options);
@@ -718,7 +738,7 @@ const ENROLLMENT_COLUMNS = [
 ];
 
 async function enrollmentOf(row, ctx) {
-  const id = `${norm(row.term_id)}|${norm(row.course_code).toUpperCase()}|${norm(row.section)}`;
+  const id = sectionKey(row);
   if (!ctx.state.sections.has(id)) {
     const s = await ctx.db.getSection(id);
     ctx.state.sections.set(id, s ? { s, list: await ctx.db.listSectionEnrollments({ sectionId: id }) } : null);
@@ -735,6 +755,7 @@ registerType('enrollments', {
   maxRows: 20000,
   columns: ENROLLMENT_COLUMNS,
   scopeColumn: 'section',
+  hiddenIds: ['section'],
   async unitsOf(value, ctx) {
     const section = await ctx.db.getSection(value.sectionId);
     return [section ? section.unitId || null : null];
@@ -744,6 +765,14 @@ registerType('enrollments', {
     await noteClosedTerms(ctx);
     ctx.state.sections = new Map();
     ctx.state.students = new Map();
+    ctx.state.courses = new Map();
+  },
+  async isHidden(raw, ctx) {
+    const { found } = await enrollmentOf(raw, ctx);
+    const code = norm(raw.course_code).toUpperCase();
+    if (!found && !ctx.state.courses.has(code)) ctx.state.courses.set(code, await ctx.db.getCourse(code));
+    const owner = found ? found.s : ctx.state.courses.get(code);
+    return Boolean(owner) && !ctx.state.canRead(owner.unitId);
   },
   async isUnchanged(raw, ctx) {
     const { id, found, student } = await enrollmentOf(raw, ctx);

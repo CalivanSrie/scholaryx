@@ -11,7 +11,7 @@ function isAppClient(req) {
 }
 
 function isPublicPage(pathname, folder) {
-  const path = typeof pathname === 'string' && pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname;
+  const path = typeof pathname === 'string' && pathname.length > 1 ? pathname.replace(/(?<!\/)\/+$/, '') || '/' : pathname;
   if (PUBLIC_PAGES.has(path)) return true;
   if (typeof path === 'string' && path.startsWith('/apply/')) return true;
   return typeof folder === 'string' && folder !== '' && (path === `/${folder}` || path.startsWith(`/${folder}/`));

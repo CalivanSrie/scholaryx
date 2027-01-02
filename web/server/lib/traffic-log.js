@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -9,7 +9,10 @@ const readline = require('node:readline');
 const { pipeline } = require('node:stream/promises');
 const zlib = require('node:zlib');
 const { deviceLabel } = require('./device');
+const { logText } = require('./log-text');
+const { requestIdOf } = require('./request-context');
 const { personOf } = require('./request-person');
+const { sameSecret } = require('./same-secret');
 
 const SETTING = 'SCX_TRAFFIC_LOG_DAYS';
 const LEAST_DAYS = 90;
@@ -25,6 +28,7 @@ const DAY_MS = 24 * 3600e3;
 const BANGKOK_MS = 7 * 3600e3;
 const FILE = /^(\d{4}-\d{2}-\d{2})\.([0-9a-z]+-[0-9a-f]{6})\.log(\.gz)?$/;
 const SECRET_PARTS = [/^(\/api\/calendar\/feed\/)[^/]+/i, /^(\/api\/(?:v1\/)?verify\/)[^/]+/i];
+const REFRESHES = new Set(['/api/me', '/api/me/notifications', '/api/notifications', '/api/workflow/summary', '/api/activities/me/code', '/api/imports/types']);
 const PAGE_FILES = /\.(?:js|mjs|css|map|json|woff2?|png|jpe?g|webp|avif|svg|ico|gif|mp4|webm)$/i;
 
 function trafficDays(env = process.env) {
@@ -41,19 +45,25 @@ const dayOf = (ms) => new Date(ms + BANGKOK_MS).toISOString().slice(0, 10);
 const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
 const plainName = (name) => name.replace(/\.gz$/, '');
 
+function withoutKeys(where) {
+  const url = URL.parse(where.replace(/^[\\/]+/, '/'), 'http://localhost');
+  const plain = url ? url.pathname.replace(/\/{2,}/g, '/') : where;
+  const hidden = SECRET_PARTS.reduce((text, secret) => text.replace(secret, '$1…'), plain);
+  return hidden === plain ? where : hidden;
+}
+
 function addressOf(target) {
   const text = String(target || '').slice(0, 2000);
   const cut = text.indexOf('?');
-  let where = (cut < 0 ? text : text.slice(0, cut)).slice(0, 300);
-  for (const secret of SECRET_PARTS) where = where.replace(secret, '$1…');
-  const names = cut < 0 ? [] : [...new Set(new URLSearchParams(text.slice(cut + 1)).keys())].slice(0, 12).map((n) => n.slice(0, 30));
+  const where = logText(withoutKeys(cut < 0 ? text : text.slice(0, cut)).slice(0, 300));
+  const names = cut < 0 ? [] : [...new Set(new URLSearchParams(text.slice(cut + 1)).keys())].slice(0, 12).map((n) => logText(n, 30));
   return names.length ? `${where}?${names.join('&')}` : where;
 }
 
 function worthKeeping(req, status) {
   if (status >= 400 || (req.method !== 'GET' && req.method !== 'HEAD')) return true;
-  if (req.headers['x-scholaryx-background'] === '1') return false;
   const where = String(req.url || '').split('?', 1)[0];
+  if (req.headers['x-scholaryx-background'] === '1' && REFRESHES.has(where)) return false;
   if (where.startsWith('/api/')) return !where.startsWith('/api/health/');
   return !where.startsWith('/i18n/') && !PAGE_FILES.test(where);
 }
@@ -217,6 +227,7 @@ function createTrafficLog({ dir, days, clock = Date.now, log = console, flushMs 
       at: new Date(at).toISOString(), ip, visitor: hmac(key, `visitor|${ip}|${agent}`).slice(0, 10),
       ...(who ? { user: who.user, role: who.role, session: who.session } : {}),
       device: deviceLabel(agent), method: req.method, address: addressOf(req.url), status,
+      ...(requestIdOf(req) ? { request: requestIdOf(req) } : {}),
     });
   }
 
@@ -262,7 +273,7 @@ async function readFile(dir, file, key, each) {
     found.lines += 1;
     const cut = line.indexOf(' ');
     const body = line.slice(cut + 1);
-    const right = Boolean(key) && cut > 0 && sealOf(key, before, body) === line.slice(0, cut);
+    const right = Boolean(key) && cut > 0 && sameSecret(sealOf(key, before, body), line.slice(0, cut));
     if (!right && found.brokenAt === null) found.brokenAt = found.lines;
     before = line.slice(0, Math.max(0, cut));
     let entry = null;
@@ -295,4 +306,4 @@ async function readTraffic(dir, { from = '', to = '', each = null } = {}) {
   return { key: Boolean(key), files };
 }
 
-module.exports = { createTrafficLog, readTraffic, trafficDays, addressOf, worthKeeping, filesIn, SETTING, LEAST_DAYS, MOST_DAYS, FOLDER, KEY_FILE, SECRET_PARTS };
+module.exports = { createTrafficLog, readTraffic, trafficDays, addressOf, withoutKeys, worthKeeping, filesIn, SETTING, LEAST_DAYS, MOST_DAYS, FOLDER, KEY_FILE, SECRET_PARTS };

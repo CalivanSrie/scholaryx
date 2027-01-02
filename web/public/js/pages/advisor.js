@@ -1,6 +1,6 @@
 import { boot, start } from '../core/boot.js';
 import { api } from '../core/api.js';
-import { h, icon } from '../core/dom.js';
+import { h, icon, mailHref } from '../core/dom.js';
 import { t, hasText } from '../core/i18n.js';
 import { formatDate } from '../core/format.js';
 import { errorText } from '../core/errors.js';
@@ -103,7 +103,7 @@ async function mine(box, session) {
     return;
   }
   const card = h('div', { class: 'adv-card' }, h('div', { class: 'adv-who' }, icon('user'), h('span', { class: 'adv-who__name' }, data.advisor.name)));
-  if (data.confirmed && data.advisor.email) card.append(h('a', { href: `mailto:${data.advisor.email}` }, data.advisor.email));
+  if (data.confirmed && data.advisor.email) card.append(h('a', { href: mailHref(data.advisor.email) }, data.advisor.email));
   if (!data.confirmed) {
     box.replaceChildren(card);
     return;

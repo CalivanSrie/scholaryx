@@ -49,17 +49,21 @@ function createRequests(svc) {
     ? { en: `Registration import ${info.termId} (${info.count})`, th: `นำเข้าการลงทะเบียน ${info.termId} (${info.count})` }
     : { en: `Course registration ${info.termId} (${info.count})`, th: `ลงทะเบียนรายวิชา ${info.termId} (${info.count})` });
 
+  const starting = new Map();
+
   async function requestFor(c) {
+    if (c && starting.has(c.id)) return starting.get(c.id);
     const p = (c && c.payload) || {};
     const r = typeof p.requestId === 'string' && REQUEST_ID.test(p.requestId) ? await db.getRegRequest(p.requestId) : null;
     return r && r.caseId === c.id ? r : null;
   }
 
-  async function startCase(request, { creator, unitId }) {
+  async function startCase(request, { creator, unitId, save = null }) {
     const e = svc.requireEngine();
     const type = request.source === 'import' ? TYPES.import : TYPES.request;
     return e.start({
       id: request.caseId,
+      save,
       type,
       subjectUserId: request.userId,
       createdBy: creator.id,
@@ -162,28 +166,59 @@ function createRequests(svc) {
   async function closeReplaced(user, ids) {
     for (const id of ids) {
       const old = await db.getRegRequest(id);
-      if (!old || old.userId !== user.id || old.status !== 'returned') continue;
-      await db.saveRegRequest({ ...old, status: 'withdrawn' }, { expectedVersion: old.version });
+      if (!old || old.userId !== user.id || !['returned', 'withdrawn'].includes(old.status)) continue;
+      if (old.status === 'returned') await db.saveRegRequest({ ...old, status: 'withdrawn' }, { expectedVersion: old.version });
       const c = old.caseId && typeof db.getCase === 'function' ? await db.getCase(old.caseId) : null;
       if (c && c.status === 'returned') await svc.requireEngine().cancel(c.id, user);
     }
   }
 
-  async function holdFor(request) {
+  function seatsOf(request) {
     const adds = request.items.filter((x) => ADDS.includes(x.action));
-    if (!svc.config().holdSeats || !adds.length) return { held: [], full: [] };
+    if (!svc.config().holdSeats || !adds.length) return [];
     const byUser = new Map();
     for (const x of adds) {
       const userId = x.userId || request.userId;
       if (!byUser.has(userId)) byUser.set(userId, []);
       byUser.get(userId).push(x.sectionId);
     }
-    const got = [];
-    for (const [userId, sectionIds] of byUser) got.push(...(await db.holdSeats({ requestId: request.id, userId, sectionIds })));
-    return { held: got.filter((x) => x.ok).map((x) => x.sectionId), full: got.filter((x) => x.full).map((x) => x.sectionId) };
+    return [...byUser].map(([userId, sectionIds]) => ({ userId, sectionIds }));
   }
 
-  async function launch(request, { creator, student, expectedVersion = 0 }) {
+  const seatsOut = (got) => ({ held: got.filter((x) => x.ok).map((x) => x.sectionId), full: got.filter((x) => x.full).map((x) => x.sectionId) });
+
+  async function holdFor(request) {
+    const got = [];
+    for (const { userId, sectionIds } of seatsOf(request)) got.push(...(await db.holdSeats({ requestId: request.id, userId, sectionIds })));
+    return seatsOut(got);
+  }
+
+  async function sendWithCase(request, { creator, unitId, changed, ...options }) {
+    let sent = null;
+    starting.set(request.caseId, request);
+    try {
+      await startCase(request, {
+        creator,
+        unitId,
+        save: async (c) => {
+          sent = await db.sendRegRequest(request, { ...options, newCase: c });
+          return sent.case;
+        },
+      });
+    } catch (err) {
+      if (!sent) throw svc.conflict(err) ? svc.fail(409, changed) : err;
+      svc.log.warn(`[registration] ${request.id} was sent but not fully announced (${err && (err.code || err.message)})`);
+    } finally {
+      starting.delete(request.caseId);
+    }
+    return sent;
+  }
+
+  async function launch(request, { creator, student, expectedVersion = 0, replaces = [] }) {
+    if (typeof db.sendRegRequest === 'function') {
+      const sent = await sendWithCase(request, { creator, unitId: student ? student.orgUnitId || null : request.unitId, changed: 'cart_changed', expectedVersion, seats: seatsOf(request), replaces });
+      return { request: sent.request, ...seatsOut(sent.seats) };
+    }
     let saved;
     try {
       saved = await db.saveRegRequest(request, { expectedVersion });
@@ -216,7 +251,7 @@ function createRequests(svc) {
       if (ev.refusals.length) throw refuse(ev);
       const request = { ...draft, items: itemsFrom(ev.details), exceptions: ev.exceptions, status: 'pending', source: 'student', caseId: svc.newCaseId() };
       request.digest = svc.digestOf(request);
-      const out = await launch(request, { creator: user, student: user, expectedVersion: draft.version });
+      const out = await launch(request, { creator: user, student: user, expectedVersion: draft.version, replaces: replacedBy(draft) });
       await closeReplaced(user, replacedBy(draft)).catch((err) => svc.log.warn(`[registration] a returned request was not closed (${err && (err.code || err.message)})`));
       return { request: svc.requestOut(await db.getRegRequest(out.request.id)), caseId: request.caseId, held: out.held, full: out.full };
     });
@@ -291,6 +326,10 @@ function createRequests(svc) {
       if (ev.refusals.length) throw refuse(ev);
       const next = { ...now, exceptions: ev.exceptions, caseId: svc.newCaseId() };
       next.digest = svc.digestOf(next);
+      if (typeof db.sendRegRequest === 'function') {
+        await sendWithCase(next, { creator: user, unitId: user.orgUnitId || null, changed: 'case_closed', expectedVersion: now.version });
+        return { request: svc.requestOut(await db.getRegRequest(r.id)) };
+      }
       const saved = await db.saveRegRequest(next, { expectedVersion: now.version }).catch((err) => {
         throw svc.conflict(err) ? svc.fail(409, 'case_closed') : err;
       });
@@ -403,11 +442,14 @@ function createRequests(svc) {
 
   async function onDecided(c) {
     const request = await requestFor(c);
-    if (!request || request.status !== 'pending') return;
-    if (CLOSED[c.status]) {
-      await db.saveRegRequest({ ...request, status: CLOSED[c.status] }, { expectedVersion: request.version });
-      if (request.source === 'waitlist') await svc.leaveQueue(request, null);
+    if (!request) return;
+    if (CLOSED[c.status] && request.status === CLOSED[c.status]) {
       await db.releaseSeats({ requestId: request.id });
+      return;
+    }
+    if (request.status !== 'pending') return;
+    if (CLOSED[c.status]) {
+      await svc.closeRequest(request, CLOSED[c.status], null, { leave: request.source === 'waitlist' });
       return;
     }
     if (c.status !== 'approved') return;

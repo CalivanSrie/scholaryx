@@ -1,6 +1,6 @@
 {
   "name": "scholaryx-app",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Scholaryx mobile app. A Capacitor shell that displays the Scholaryx web pages; it has no screens of its own.",
   "engines": {
@@ -30,6 +30,7 @@
     "@capacitor/cli": "9.2.1"
   },
   "overrides": {
+    "glob": "15.0.21",
     "plist": "6.0.2"
   },
   "author": "Natthaphak Phongsakhot (ArkadianHaus)",

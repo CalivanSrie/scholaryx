@@ -40,6 +40,9 @@ function withFakePg(root, fn) {
     return Promise.resolve({ rows: [], rowCount: 0 });
   };
   class Pool {
+    on() {
+      return this;
+    }
     query(text, params) {
       return answer(text, params);
     }

@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -167,6 +167,17 @@ async function ciChecks({ check, top }) {
     assert.ok(fs.existsSync(ciFile), '.github/workflows/ci.yml exists');
     const { problems } = ciProblems(fs.readFileSync(ciFile, 'utf8'));
     assert.deepEqual(problems, []);
+  });
+
+  await check('s13c oss: the workflow that makes the release package keeps the same rules, and may besides only sign a proof of origin for what it made', () => {
+    const { wf, problems } = ciProblems(fs.readFileSync(path.join(top, '.github', 'workflows', 'package.yml'), 'utf8'));
+    assert.deepEqual(problems, ['package: only contents: read (id-token: write)', 'package: only contents: read (attestations: write)']);
+    const steps = wf.jobs.package.steps;
+    const at = (test) => steps.findIndex((s) => test(s.uses || '', s.run || ''));
+    const order = [at((uses, run) => run.includes('refs/tags/v')), at((uses, run) => run.includes('make-package.js --out dist')), at((uses, run) => run.startsWith('npm sbom')), at((uses) => uses.startsWith('actions/attest-build-provenance@'))];
+    assert.ok(order.every((n) => n >= 0), JSON.stringify(order));
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), 'the proof covers what was made before it');
+    assert.equal(steps[order[3]].with['subject-path'], 'dist/*');
   });
 
   await check('s13c oss: the static CI rules catch a workflow that breaks them', () => {

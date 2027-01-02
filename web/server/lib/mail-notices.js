@@ -37,6 +37,33 @@ const STAFF_WORK = ['staff.requests', 'admin.users'];
 // cannot use up the hourly email of everyone else. Each lock is in the change history anyway.
 const LOCK_NOTICES_PER_HOUR = 20;
 
+const ZONE = 'Asia/Bangkok';
+const SIGN_IN_CHANGES = {
+  two_step_off: ['ปิดการยืนยันสองขั้นตอน', 'Two-step sign-in was turned off'],
+  two_step_reset: ['ล้างการยืนยันสองขั้นตอนและพาสคีย์', 'Two-step sign-in and passkeys were removed'],
+  backup_codes: ['ออกรหัสสำรองชุดใหม่ รหัสชุดเดิมใช้ไม่ได้แล้ว', 'New backup codes were made; the earlier ones no longer work'],
+  passkey_removed: ['ลบการเข้าสู่ระบบด้วยลายนิ้วมือหรือใบหน้าของอุปกรณ์หนึ่ง', 'Fingerprint or face sign-in of one device was removed'],
+  passkeys_removed: ['ลบการเข้าสู่ระบบด้วยลายนิ้วมือหรือใบหน้าของทุกอุปกรณ์', 'Fingerprint or face sign-in of every device was removed'],
+  university_linked: ['ผูกกับบัญชีมหาวิทยาลัย', 'The account was linked to a university account'],
+  university_unlinked: ['ยกเลิกการเชื่อมกับบัญชีมหาวิทยาลัย', 'The university account was unlinked and no longer signs in here'],
+  password_reset: ['ตั้งรหัสผ่านชั่วคราวใหม่ รหัสผ่านเดิมใช้ไม่ได้แล้ว', 'A new temporary password was set; the earlier one no longer works'],
+  email_changed: ['เปลี่ยนอีเมลของบัญชี ฉบับนี้ส่งมาที่อีเมลเดิม', 'The email of the account was changed; this message goes to the earlier address'],
+};
+const UNUSUAL = {
+  after_failures: {
+    subject: { th: 'มีการเข้าสู่ระบบหลังกรอกผิดหลายครั้ง', en: 'A sign-in after several wrong tries' },
+    body: (account, count) => [`มีการเข้าสู่ระบบบัญชี ${account} สำเร็จ หลังจากมีการลองเข้าไม่สำเร็จอย่างน้อย ${count} ครั้งก่อนหน้านั้น`, `Someone signed in to account ${account} after at least ${count} tries that failed.`],
+  },
+  second_step: {
+    subject: { th: 'มีผู้ทราบรหัสผ่านแต่ไม่ผ่านขั้นที่สอง', en: 'The right password, but not the second step' },
+    body: (account) => [`มีผู้กรอกรหัสผ่านของบัญชี ${account} ถูกต้อง แต่กรอกรหัสยืนยันตัวตนผิดจนครบจำนวนครั้ง จึงเข้าสู่ระบบไม่ได้`, `Someone entered the right password of account ${account} but gave wrong two-step codes until the tries ran out, so they did not get in.`],
+  },
+  long_unused: {
+    subject: { th: 'มีการเข้าสู่ระบบหลังไม่ได้ใช้งานนาน', en: 'A sign-in after a long time without use' },
+    body: (account) => [`มีการเข้าสู่ระบบบัญชี ${account} ซึ่งไม่ได้ใช้งานมานานหลายเดือน`, `Someone signed in to account ${account}, which had not been used for many months.`],
+  },
+};
+
 const text = (t) => (t && (t.th || t.en)) || '';
 const textEn = (t) => (t && (t.en || t.th)) || '';
 
@@ -90,6 +117,7 @@ function createNotices({ mailer, settings, branding, access = createAccess() }) 
   const lockNotices = createRateLimiter({ max: LOCK_NOTICES_PER_HOUR, windowMinutes: 60 });
   const important = (person) => access.isWorkingAdmin(person) || [...P.PROTECTED].some((k) => access.scopesHeld(person, k).length > 0);
   const nameOf = (person) => (person && person.name ? { th: person.name, en: person.name } : null);
+  const security = (person, subject, letter) => send(person.email, subject, { lang: langOf(person), heading: subject, greeting: nameOf(person), ...letter }, { pool: 'security', ...(important(person) ? { priority: true } : {}) });
   const requestRows = (r) => [
     { th: 'คำร้อง', en: 'Request', value: { th: text(r.item && r.item.title) || r.reference, en: textEn(r.item && r.item.title) || r.reference } },
     { th: 'เลขที่คำร้อง', en: 'Reference', value: r.reference },
@@ -206,7 +234,7 @@ function createNotices({ mailer, settings, branding, access = createAccess() }) 
 
     /** "Forgot password": a one-time link, valid for `minutes`. Its own email allowance, which other mail cannot use up. */
     passwordReset(user, token, minutes) {
-      const url = link(`/reset?token=${encodeURIComponent(token)}`);
+      const url = link(`/reset#token=${encodeURIComponent(token)}`);
       if (!url) return;
       send(user.email, { th: 'ตั้งรหัสผ่านใหม่', en: 'Reset your password' }, {
         lang: langOf(user),
@@ -229,7 +257,7 @@ function createNotices({ mailer, settings, branding, access = createAccess() }) 
     },
 
     invitation(user, token, days, actor) {
-      const url = link(`/invite?token=${encodeURIComponent(token)}`);
+      const url = link(`/invite#token=${encodeURIComponent(token)}`);
       if (!url || !user) return;
       send(user.email, { th: `เชิญเข้าใช้งาน ${app}`, en: `Your ${app} account is ready` }, {
         lang: langOf(user),
@@ -250,6 +278,102 @@ function createNotices({ mailer, settings, branding, access = createAccess() }) 
           en: ['If you did not expect this email, no action is needed. The link expires by itself.'],
         },
       }, by(actor));
+    },
+
+    resetByAdmin(user, token, hours) {
+      const url = link(`/reset#token=${encodeURIComponent(token)}`);
+      if (!url || !user || !user.email) return;
+      security(user, { th: 'ผู้ดูแลระบบขอให้ท่านตั้งรหัสผ่านใหม่', en: 'Please set a new password' }, {
+        body: {
+          th: [`ผู้ดูแลระบบยกเลิกรหัสผ่านเดิมของบัญชี ${user.studentId} แล้ว กรุณากดปุ่มด้านล่างเพื่อตั้งรหัสผ่านใหม่ด้วยตนเองภายใน ${hours} ชั่วโมง (ลิงก์ใช้ได้ครั้งเดียว) หากลิงก์หมดอายุ ท่านขอลิงก์ใหม่ได้ที่ "ลืมรหัสผ่าน" ในหน้าเข้าสู่ระบบ`],
+          en: [`An administrator ended the old password of account ${user.studentId}. Use the button within ${hours} hours to choose a new one yourself (single use). If the link has expired, use "Forgot password" on the sign-in page to get another.`],
+        },
+        rows: [
+          { th: 'บัญชี', en: 'Account', value: user.studentId },
+          { th: 'ลิงก์ใช้ได้', en: 'Link valid for', value: { th: `${hours} ชั่วโมง`, en: `${hours} hours` } },
+        ],
+        action: { url, th: 'ตั้งรหัสผ่านใหม่', en: 'Set a new password' },
+        after: {
+          th: ['หากท่านไม่ได้ขอให้ดำเนินการนี้ กรุณาแจ้งผู้ดูแลระบบโดยเร็ว ผู้ดูแลระบบจะไม่ขอลิงก์หรือรหัสผ่านจากท่าน'],
+          en: ['If you did not ask for this, tell an administrator at once. An administrator never asks you for this link or for your password.'],
+        },
+      });
+    },
+
+    passwordChanged(user) {
+      if (!user || !user.email) return;
+      send(user.email, { th: 'เปลี่ยนรหัสผ่านแล้ว', en: 'Your password was changed' }, {
+        lang: langOf(user),
+        heading: { th: 'เปลี่ยนรหัสผ่านแล้ว', en: 'Your password was changed' },
+        greeting: nameOf(user),
+        body: {
+          th: [`รหัสผ่านของบัญชี ${user.studentId} ถูกเปลี่ยนแล้ว และอุปกรณ์อื่นทั้งหมดออกจากระบบแล้ว`],
+          en: [`The password of account ${user.studentId} was changed, and all other devices were signed out.`],
+        },
+        rows: [{ th: 'บัญชี', en: 'Account', value: user.studentId }],
+        action: action('/profile', 'ตรวจสอบบัญชี', 'Review account'),
+        after: {
+          th: ['หากท่านไม่ได้ดำเนินการนี้ กรุณาตั้งรหัสผ่านใหม่และแจ้งผู้ดูแลระบบโดยเร็ว'],
+          en: ['If this was not you, set a new password and tell an administrator at once.'],
+        },
+      }, { pool: 'security', ...(important(user) ? { priority: true } : {}) });
+    },
+
+    signInChanged(user, what, { byAdmin = false } = {}) {
+      const change = SIGN_IN_CHANGES[what];
+      if (!user || !user.email || !change) return;
+      const subject = { th: 'มีการเปลี่ยนแปลงการเข้าสู่ระบบของบัญชี', en: 'A change to how your account signs in' };
+      security(user, subject, {
+        body: {
+          th: [`การเข้าสู่ระบบของบัญชี ${user.studentId} มีการเปลี่ยนแปลงตามรายละเอียดด้านล่าง`],
+          en: [`The way account ${user.studentId} signs in was changed, as shown below.`],
+        },
+        rows: [
+          { th: 'บัญชี', en: 'Account', value: user.studentId },
+          { th: 'สิ่งที่เปลี่ยน', en: 'What changed', value: { th: change[0], en: change[1] } },
+          { th: 'โดย', en: 'By', value: byAdmin ? { th: 'ผู้ดูแลระบบ', en: 'An administrator' } : { th: 'ผู้ใช้บัญชีนี้', en: 'Someone signed in to this account' } },
+        ],
+        action: action('/profile', 'ตรวจสอบบัญชี', 'Review account'),
+        after: byAdmin
+          ? { th: ['หากท่านไม่ได้ขอให้ดำเนินการนี้ กรุณาแจ้งผู้ดูแลระบบโดยเร็ว'], en: ['If you did not ask for this, tell an administrator at once.'] }
+          : { th: ['หากท่านไม่ได้ดำเนินการนี้ กรุณาเปลี่ยนรหัสผ่านและแจ้งผู้ดูแลระบบโดยเร็ว'], en: ['If this was not you, change your password and tell an administrator at once.'] },
+      });
+    },
+
+    unusualSignIn(user, kind, { count = 0 } = {}) {
+      const words = UNUSUAL[kind];
+      if (!user || !user.email || !words) return;
+      const [th, en] = words.body(user.studentId, count);
+      security(user, words.subject, {
+        body: { th: [th], en: [en] },
+        rows: [{ th: 'บัญชี', en: 'Account', value: user.studentId }],
+        action: action('/profile', 'ดูประวัติการเข้าสู่ระบบ', 'See the sign-in history'),
+        after: {
+          th: ['หากเป็นท่านเอง ไม่ต้องดำเนินการใด หากไม่ใช่ กรุณาเปลี่ยนรหัสผ่านทันทีและแจ้งผู้ดูแลระบบ'],
+          en: ['If this was you, no action is needed. If not, change your password at once and tell an administrator.'],
+        },
+      });
+    },
+
+    secretExpires(user, kind, expires) {
+      if (!user || !user.email) return;
+      const invite = kind === 'invitation';
+      const day = (lang) => languages.formatDate(expires, { lang, withTime: true, timeZone: ZONE });
+      const subject = invite ? { th: 'ลิงก์ตั้งรหัสผ่านใกล้หมดอายุ', en: 'Your link to set a password ends soon' } : { th: 'รหัสผ่านชั่วคราวใกล้หมดอายุ', en: 'Your temporary password ends soon' };
+      security(user, subject, {
+        body: invite
+          ? { th: [`ลิงก์ตั้งรหัสผ่านของบัญชี ${user.studentId} ที่ส่งให้ท่านก่อนหน้านี้ใกล้หมดอายุ กรุณาเปิดอีเมลคำเชิญและตั้งรหัสผ่านก่อนเวลาด้านล่าง`], en: [`The link to set a password for account ${user.studentId}, sent to you earlier, ends soon. Please open the invitation email and set your password before the time below.`] }
+          : { th: [`รหัสผ่านชั่วคราวของบัญชี ${user.studentId} ใกล้หมดอายุ กรุณาเข้าสู่ระบบและตั้งรหัสผ่านของท่านเองก่อนเวลาด้านล่าง`], en: [`The temporary password of account ${user.studentId} ends soon. Please sign in and choose your own password before the time below.`] },
+        rows: [
+          { th: 'บัญชี', en: 'Account', value: user.studentId },
+          { th: 'ใช้ได้ถึง', en: 'Works until', value: { th: day('th'), en: day('en') }, tone: 'warn' },
+        ],
+        action: invite ? null : action('/login', 'เข้าสู่ระบบ', 'Sign in'),
+        after: {
+          th: ['หลังเวลานี้ กรุณาขอใหม่จากผู้ดูแลระบบ'],
+          en: ['After that, ask an administrator for a new one.'],
+        },
+      });
     },
 
     /** Two-step sign-in was turned on, so the owner learns of it when someone else did it. */

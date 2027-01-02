@@ -1,7 +1,7 @@
 // Account screen: details, fingerprint/face sign-in, language, feedback by email, sign out
 import { boot, start } from '../core/boot.js';
 import { api, uploadFile } from '../core/api.js';
-import { $, h, icon } from '../core/dom.js';
+import { $, h, icon, mailHref } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { formatDate, formatDateTime } from '../core/format.js';
 import { toast } from '../core/toast.js';
@@ -21,9 +21,10 @@ import { confirmBox } from '../components/confirm.js';
 import { proofForm } from '../components/proof-form.js';
 import { withProof } from '../components/proof-dialog.js';
 import { setUpDelegations } from './profile-delegations.js';
-import { setUpUniversityLink } from './profile-university-link.js';
+import { setUpUniversityLink, setUpUniversityUnlink } from './profile-university-link.js';
 import { renderMyDocuments } from '../components/my-documents.js';
 import { showFaculty } from '../core/faculty.js';
+import { signedOut } from '../core/session-end.js';
 
 start(async () => {
   const { branding } = await boot({ page: 'profile', titleKey: 'profile.pageTitle' });
@@ -31,7 +32,7 @@ start(async () => {
   langPanel.hidden = !renderLangSwitch($('#lang-switch'), { onPick: (code) => api('/me/language', { method: 'POST', body: { lang: code } }) });
 
   const feedback = $('#feedback');
-  if (branding.supportEmail) feedback.href = `mailto:${encodeURIComponent(branding.supportEmail).replace('%40', '@')}`;
+  if (branding.supportEmail) feedback.href = mailHref(branding.supportEmail);
   else feedback.closest('li').hidden = true;
 
   if (inApp) {
@@ -50,10 +51,10 @@ start(async () => {
     // Offline: still go to the sign-in page, without an uncaught error.
     await stopPhoneNotices();
     await api('/auth/logout', { method: 'POST', body: {}, redirectOn401: false }).catch(() => {});
-    location.replace('/login');
+    signedOut();
   });
 
-  const { user, canSetAvatar, canChangePassword, permissions, staffFaculties, needsTwoFactorSetup, siteOn, demoAccount, canTryPasskeys, canLinkSso, records, calendarFeeds } = await api('/me');
+  const { user, canSetAvatar, canChangePassword, permissions, staffFaculties, needsTwoFactorSetup, siteOn, demoAccount, canTryPasskeys, canLinkSso, canUnlinkSso, records, calendarFeeds } = await api('/me');
   renderAvatar($('#avatar'), user);
   const mustChange = user.mustChangePassword === true;
   if (canSetAvatar && !mustChange) setUpAvatar(user);
@@ -77,6 +78,7 @@ start(async () => {
     $('#scope').textContent = Array.isArray(staffFaculties) ? staffFaculties.join(', ') || '–' : t('staff.scope.allShort');
   }
   $('#sso-link-row').hidden = mustChange || canLinkSso !== true;
+  $('#sso-unlink-row').hidden = mustChange || demoAccount === true || canUnlinkSso !== true;
   if (mustChange) return; // nothing else works until the temporary password is replaced
   // Admins and staff: nothing else works until two-step sign-in is on.
   if (demoAccount) $('#sign-out-others').closest('li').remove();
@@ -87,9 +89,11 @@ start(async () => {
     $('#sign-row').hidden = true;
     $('#record-row').hidden = true;
     $('#sso-link-row').hidden = true;
+    $('#sso-unlink-row').hidden = true;
     return;
   }
   setUpUniversityLink($('#sso-link'));
+  setUpUniversityUnlink($('#sso-unlink'));
   setUpDelegations($('#delegations-panel'));
   $('#sign-out-others')?.addEventListener('click', async () => {
     if (!(await confirmBox(t('profile.signOutOthersConfirm')))) return;
@@ -250,7 +254,7 @@ async function setUpPasskeys() {
 function askProof(addBtn, scan) {
   const isCode = confirmWith === 'code';
   const input = h('input', isCode
-    ? { class: 'field__input code-input', id: 'passkey-proof', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 12, spellcheck: 'false', autocapitalize: 'off' }
+    ? { class: 'field__input code-input', id: 'passkey-proof', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 40, spellcheck: 'false', autocapitalize: 'off' }
     : { class: 'field__input', id: 'passkey-proof', type: 'password', autocomplete: 'current-password', maxlength: 256 });
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
   const go = h('button', { type: 'submit', class: 'btn btn--primary' }, t('passkey.continue'));
@@ -367,10 +371,10 @@ async function renderDevices() {
         if (!(await confirmBox(t('devices.endConfirm', { device: s.device || t('devices.unknown') }), { confirmLabel: t('devices.end') }))) return;
         end.setAttribute('aria-busy', 'true');
         try {
-          await api(`/me/sessions/${encodeURIComponent(s.id)}/end`, { method: 'POST', body: {} });
+          await withProof((proof) => api(`/me/sessions/${encodeURIComponent(s.id)}/end`, { method: 'POST', body: { ...proof } }));
           toast(t('devices.ended'));
         } catch (err) {
-          toast(errorText(err), { tone: 'error' });
+          if (!err || err.code !== 'cancelled') toast(err && err.code === 'sign_in_again' ? t('proof.signInAgain') : errorText(err), { tone: 'error' });
         }
         await renderDevices();
       });

@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -97,8 +97,12 @@ async function serverChecks({ check, root }) {
 
     await check('phone notifications: wrong, missing and foreign keys are refused, and a browser cannot make one', async () => {
       for (const bad of ['', 'x', crypto.randomBytes(32).toString('base64url')]) assert.equal(await alive(bad), 401, bad);
-      const r = await student.call('POST', '/api/me/device-notices', {}, { 'User-Agent': 'Mozilla/5.0 Chrome/140.0 Safari/537.36' });
+      const agent = { 'User-Agent': 'Mozilla/5.0 Chrome/140.0 Safari/537.36' };
+      const web = phone(port);
+      assert.equal((await web.call('POST', '/api/auth/login', { identifier: PEOPLE.student[0], password: PEOPLE.student[1] }, agent)).status, 200);
+      const r = await web.call('POST', '/api/me/device-notices', {}, agent);
       assert.equal(r.status, 404);
+      assert.equal((await student.call('POST', '/api/me/device-notices', {}, agent)).status, 401, 'nor one that took the session of the phone');
       assert.equal((await phone(port).call('POST', '/api/me/device-notices', {})).status, 401);
     });
 
@@ -122,7 +126,9 @@ async function serverChecks({ check, root }) {
       const me = phone(port);
       await me.signIn('student');
       const current = (await p.call('GET', '/api/me/sessions')).data.sessions.find((s) => s.current);
-      assert.equal((await me.call('POST', `/api/me/sessions/${current.id}/end`, {})).status, 200);
+      assert.equal((await me.call('POST', `/api/me/sessions/${current.id}/end`, {})).status, 403, 'ending one device asks who you are first');
+      assert.equal(await alive(key), 200);
+      assert.equal((await me.call('POST', `/api/me/sessions/${current.id}/end`, { password: PEOPLE.student[1] })).status, 200);
       assert.equal(await alive(key), 401, 'signing that phone out from another device ends the key after a new sign-in too');
       await p.signIn('student');
       const again = await p.turnOn();

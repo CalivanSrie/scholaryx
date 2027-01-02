@@ -8,6 +8,7 @@ const vault = require('../vault');
 const { sha256 } = require('../uploads');
 const { checkUpload } = require('../file-checks/pool');
 const { createKeyedLock } = require('../keyed-lock');
+const { readFirst } = require('../open-once');
 
 const onePerOwner = createKeyedLock();
 const OWNER = /^[A-Za-z0-9_-]{3,80}$/;
@@ -47,15 +48,17 @@ function createSlipArea(dir) {
 
   const hold = (owner, fn) => onePerOwner(folderOf(owner), fn);
 
-  async function save(owner, buffer, usedSlips = async () => new Set()) {
+  async function save(owner, buffer, usedSlips = async () => new Set(), { turn = (write) => write() } = {}) {
     const type = await checkUpload(buffer, 'student');
     if (!vault.hasKey('records')) throw Object.assign(new Error('records_key_missing'), { code: 'records_key_missing' });
     return hold(owner, async () => {
       const used = await usedSlips();
       if ((await list(owner)).filter((f) => !used.has(f.id)).length >= MAX_UNUSED) throw Object.assign(new Error('too_many_files'), { code: 'too_many_files' });
       const id = `fs_${crypto.randomBytes(16).toString('hex')}`;
-      await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
-      await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
+      await turn(async () => {
+        await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
+        await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
+      });
       return { id, ext: type.ext, size: buffer.length, sha256: sha256(buffer) };
     });
   }
@@ -69,12 +72,10 @@ function createSlipArea(dir) {
   }
 
   async function read(owner, id) {
-    const ref = find(owner, id);
-    const full = ref ? fileOf(owner, ref.id, ref.ext) : null;
-    const raw = full ? await fsp.readFile(full).catch(() => null) : null;
-    if (!raw || !vault.isSealed(raw)) return null;
+    const got = await readFirst(EXTS.map((ext) => [ext, fileOf(owner, id, ext)]));
+    if (!got || !vault.isSealed(got.raw)) return null;
     try {
-      return { buffer: vault.open('records', raw), mime: MIME[ref.ext], name: `slip.${ref.ext}` };
+      return { buffer: vault.open('records', got.raw), mime: MIME[got.ext], name: `slip.${got.ext}` };
     } catch {
       return null;
     }

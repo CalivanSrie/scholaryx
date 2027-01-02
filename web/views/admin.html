@@ -417,6 +417,11 @@
           <section class="card" aria-labelledby="signin-title">
             <h2 class="card__title" id="signin-title" data-i18n="admin.signin.title"></h2>
             <p class="card__intro" id="pk-note" hidden><span data-i18n="admin.signin.passkey"></span> · <span data-i18n="admin.signin.passkeyHint"></span></p>
+            <label class="switch switch--row">
+              <input type="checkbox" id="twoFactorEveryone" data-path="auth.twoFactor.everyone">
+              <span class="switch__track" aria-hidden="true"></span>
+              <span><span data-i18n="admin.signin.twoFactorEveryone"></span><small data-i18n="admin.signin.twoFactorEveryoneHint"></small></span>
+            </label>
             <details class="advanced">
               <summary data-i18n="admin.advanced"></summary>
               <div class="field" data-passkey hidden>

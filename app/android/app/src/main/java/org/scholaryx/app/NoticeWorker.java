@@ -84,10 +84,12 @@ public class NoticeWorker extends Worker {
                 pages.put(id, item.optString("href"));
             }
         }
-        if (!key.equals(store.key())) {
+        if (!store.keepFor(key, NoticeStore.remember(known, now), pages)) {
             return;
         }
-        store.keep(NoticeStore.remember(known, now), pages);
         board.show(fresh);
+        if (!key.equals(store.key())) {
+            board.takeBack(fresh);
+        }
     }
 }

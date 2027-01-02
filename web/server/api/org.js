@@ -21,7 +21,7 @@ const PREVIEW_SHAPE = { userId: ANY, roles: ANY, orgUnitId: ANY, roleId: ANY, pe
 const has = (body, key) => Object.prototype.hasOwnProperty.call(body, key);
 
 function register(route, ctx) {
-  const { db, auth, settings, access, facultySites, mail = null } = ctx;
+  const { db, auth, settings, access, facultySites, mail = null, secondAdmin = null } = ctx;
   const roleAssign = createRoleAssign({ db, access, settings, auth, mail });
   const log = (user, entry) => settings.audit({ ...entry, by: user.id, byName: user.name });
   const { sites, readUnit } = createUnitRules({ access, facultySites, settings });
@@ -212,6 +212,7 @@ function register(route, ctx) {
     assertCanChangeRole(access, user, current.id);
     let planned = null;
     const had = new Set(access.rolePermissions(current.id));
+    if (secondAdmin && patch.permissions) await secondAdmin.forRoleRights(user, current, patch.permissions.filter((k) => !had.has(k)));
     const own = grantsOf().session(user);
     const saved = await exclusively(async () => {
       assertCanChangeRole(access, user, current.id);
@@ -281,6 +282,7 @@ function register(route, ctx) {
     await mayMove();
     await roleAssign.checkAdminsRemain(target, roles, target.active !== false);
     await roleAssign.prove(req, user, body);
+    if (secondAdmin) await secondAdmin.forRoles(user, target, roleAssign.addedRoles(target.roles, roles));
     const patch = { orgUnitId, roles, ...roleAssign.legacyFields(roles, orgUnitId, { orgUnitId: target.orgUnitId || null }) };
     const session = grantsOf().session(user);
     const stillThere = () => {

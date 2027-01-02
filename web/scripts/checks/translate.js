@@ -8,6 +8,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { testPort, waitForServer } = require('../lib/ports');
 const { SAMPLE_SEED, useSampleConfig } = require('../lib/fixtures');
+const { assertLinear } = require('../lib/growth');
 
 const ADMIN_PW = 'scholaryx-admin';
 const KEY = 'sk-ant-check-0123456789-NEVER-SHOWN';
@@ -95,6 +96,7 @@ async function unitChecks({ check, root }) {
     const c = calls[0];
     assert.equal(c.url, 'http://fake.invalid/v1/messages');
     assert.equal(c.init.headers['x-api-key'], KEY);
+    assert.equal(c.init.redirect, 'error', 'the key and the text are never sent on to another address');
     assert.equal(c.init.headers['anthropic-version'], '2026-10-21');
     assert.equal(c.body.model, 'claude-opus-5-5');
     assert.equal(c.body.temperature, undefined);
@@ -121,6 +123,20 @@ async function unitChecks({ check, root }) {
     }
     assert.ok(logs.length > 0);
     assert.ok(logs.every((l) => !l.includes(KEY)), 'the key never reaches the log');
+  });
+
+  await check('translate: the time to check a draft grows only with its length, also for long runs of dots or spaces', async () => {
+    let text = '';
+    const answer = async () => ({ ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text }], stop_reason: 'end_turn' }) });
+    const t = claude.createTranslator({ secret: () => KEY, url: 'http://fake.invalid/v1/messages', fetchImpl: answer });
+    const draft = (given) => {
+      text = given;
+      return t.translate({ text: 'สวัสดี', from: 'th', to: 'en' });
+    };
+    await assertLinear('dots in a link', (n) => `https://a.example/${'.'.repeat(n)}x`, (v) => claude.keptParts(v));
+    await assertLinear('spaces', (n) => `x${' '.repeat(n)}x`, draft);
+    assert.equal(await draft('<text> Hello  there \n </text> \n'), 'Hello  there');
+    assert.deepEqual(claude.keptParts('see https://a.example/x..y?!, or https://b.example/.'), ['https://a.example/x..y', 'https://b.example/']);
   });
 
   await check('translate: only sources declared public are sent out; a private source is refused before anything leaves, and drafts are rate limited per admin', async () => {
@@ -184,6 +200,42 @@ async function unitChecks({ check, root }) {
     assert.equal(missing.items[0].canDraft, false, 'a private source is listed to translate by hand, without the AI button');
     translate.SOURCES.delete('checkPrivateNotes');
     translate.SOURCES.delete('checkPublicNews');
+  });
+
+  await check('translate asvs1: unpublished posts and pages and the fields about a person are listed to translate by hand but never sent for a draft', async () => {
+    require(path.join(root, 'server', 'lib', 'translate', 'sources.js'));
+    const person = { type: 'people', people: [{ name: { th: 'สมชาย ใจดี' }, role: { th: 'คณบดี' }, note: { th: 'ห้อง 101' }, alt: { th: 'ภาพสมชาย' } }] };
+    const quote = { type: 'quote', quote: { th: 'เรียนให้สนุก' }, name: { th: 'สมหญิง ใจงาม' }, role: { th: 'ศิษย์เก่า' } };
+    const post = (slug, published) => ({ slug, published, title: { th: `ข่าว ${slug}` }, summary: { th: `สรุป ${slug}` }, blocks: [person, quote] });
+    const site = (code, published) => ({
+      code, published, faculty: { th: `คณะ ${code}` }, intro: { th: `แนะนำ ${code}` }, blocks: [],
+      pages: [{ id: '1', published: true, title: { th: `หน้าเปิด ${code}` }, blocks: [person] }, { id: '2', published: false, title: { th: `หน้าปิด ${code}` }, blocks: [quote] }],
+    });
+    const sent = [];
+    const routes = {};
+    const home = post('index', false);
+    require(path.join(root, 'server', 'api', 'translate.js')).register((m, p, fn) => { routes[`${m} ${p}`] = fn; }, {
+      db: { listAnnouncements: async () => [], listItems: async () => [], listOrgUnits: async () => [], listCategories: async () => [] },
+      auth: {}, config: { app: { server: {} } }, settings: { get: () => ({}), audit: () => {}, secret: () => '' }, access: { require: () => {} },
+      features: { on: (k) => ['website', 'facultySites'].includes(k) },
+      sitePages: { get: (slug) => (slug === 'index' ? home : null), list: () => [post('open', true), post('hidden', false)] },
+      facultySites: { list: () => [site('sci', true), site('art', false)] },
+      translator: { configured: () => true, translate: async ({ text }) => { sent.push(text); return text; } },
+    });
+    const listed = [];
+    for (const source of ['sitePosts', 'facultySites']) {
+      const page = await routes['GET /api/admin/translate/missing']({ user: { id: 'u' }, query: new URLSearchParams(`lang=en&limit=200&source=${source}`) });
+      listed.push(...page.items);
+    }
+    for (const x of listed) {
+      const ask = routes['POST /api/admin/translate/draft']({ req: { headers: {}, socket: {} }, user: { id: `u-${listed.indexOf(x)}` }, body: { source: x.source, id: x.id, path: x.path, from: 'th', to: 'en' } });
+      if (x.canDraft) await ask;
+      else await assert.rejects(ask, (e) => e.status === 403 && e.code === 'translate_not_public', `${x.id} ${x.path}`);
+      assert.equal(x.public, x.canDraft);
+    }
+    assert.deepEqual([...sent].sort(), ['ข่าว open', 'สรุป open', 'เรียนให้สนุก', 'คณะ sci', 'แนะนำ sci', 'หน้าเปิด sci'].sort());
+    const texts = listed.map((x) => x.value.th);
+    for (const t of ['ข่าว hidden', 'ข่าว index', 'หน้าปิด sci', 'แนะนำ art', 'สมชาย ใจดี', 'สมหญิง ใจงาม', 'ภาพสมชาย']) assert.ok(texts.includes(t), `${t} is still listed`);
   });
 
   await check('translate: a translation goes into the block it was made for even after blocks were dropped or merged; a block that no longer matches is left untranslated', async () => {

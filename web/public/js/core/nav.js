@@ -38,7 +38,7 @@ async function signOut(button) {
   button.setAttribute('aria-busy', 'true');
   await stopPhoneNotices();
   await api('/auth/logout', { method: 'POST', body: {}, redirectOn401: false }).catch(() => {});
-  location.replace('/login');
+  import('./session-end.js').then((m) => m.signedOut()).catch(() => location.replace('/login'));
 }
 
 const hereNow = () => `${location.pathname}${location.hash === '#' ? '' : location.hash}`;

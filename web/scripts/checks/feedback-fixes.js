@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const { feedbackWorld, PASSWORD } = require('./feedback');
+const { assertLinear } = require('../lib/growth');
 
 const DAY = 864e5;
 const HOUR = 36e5;
@@ -47,6 +48,16 @@ async function feedbackFixChecks({ check, root }) {
       assert.equal(ok.status, 200);
       assert.deepEqual(ok.out.settings.topics[0].name, { en: 'Library', th: 'ห้องสมุด' });
       assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/.test(JSON.stringify(x.config().topics)));
+    });
+
+    await check('feedback fixes: the time to read a text grows only with its length, also for long runs of spaces, and ordinary text stays as it was typed', async () => {
+      const R = require('../../server/lib/feedback/rules');
+      const several = (v) => R.clean(v, { multiline: true });
+      await assertLinear('spaces', (n) => `x${' '.repeat(n)}x`, several);
+      await assertLinear('tabs and spaces', (n) => `x${'\t '.repeat(n / 2)}x`, several);
+      await assertLinear('one line', (n) => `x${' '.repeat(n)}x`, (v) => R.clean(v));
+      assert.equal(several('  หนึ่ง \t\nสอง  สาม\t\n \n\n\n  สี่\u00a0\nห้า  '), 'หนึ่ง\nสอง  สาม\n\n  สี่\u00a0\nห้า');
+      assert.equal(R.clean('  หนึ่ง \t\nสอง  สาม '), 'หนึ่ง สอง สาม');
     });
 
     await check('feedback fixes: the new-feedback notice keeps the same time on every poll, so a notice already seen does not come back unread', async () => {

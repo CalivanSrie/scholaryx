@@ -6,9 +6,23 @@ const BLANK_FROM = 3;
 
 const tag = (text, cls) => h('span', { class: `status-tag rec-tag${cls ? ` rec-tag--${cls}` : ''}` }, text);
 
+function veiled(f, text, alt) {
+  const box = h('dd', { class: 'rec-row__value' });
+  const show = () => {
+    const value = h('span', { tabindex: '-1' }, text);
+    box.replaceChildren(value, ...(alt ? [h('span', { class: 'rec-row__alt' }, alt)] : []));
+    value.focus();
+  };
+  box.append(
+    h('span', { class: 'rec-row__veil', 'aria-hidden': 'true' }, '••••••'),
+    h('button', { class: 'btn btn--outline btn--sm', type: 'button', 'aria-label': t('recpage.showValueOf', { name: pick(f.name) }), onClick: show }, t('recpage.showValue')),
+  );
+  return box;
+}
+
 export function staticRow(f, text, alt, { waiting = false } = {}) {
   const value = text
-    ? h('dd', { class: 'rec-row__value' }, text, alt ? h('span', { class: 'rec-row__alt' }, alt) : null)
+    ? f.sensitive || f.income ? veiled(f, text, alt) : h('dd', { class: 'rec-row__value' }, text, alt ? h('span', { class: 'rec-row__alt' }, alt) : null)
     : h('dd', { class: 'rec-row__value rec-row__value--empty' }, h('span', { 'aria-hidden': 'true' }, '–'), h('span', { class: 'visually-hidden' }, t('recpage.notGiven')));
   return h('div', { class: `rec-row${waiting ? ' rec-row--waiting' : ''}` },
     h('dt', { class: 'rec-row__name' },

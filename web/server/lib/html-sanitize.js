@@ -37,10 +37,10 @@ const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').
 
 /** Turns entities in an attribute value back into text, so "&#106;avascript:" is seen for what it is. */
 function decodeEntities(s) {
-  return s
-    .replace(/&#x([0-9a-f]{1,6});?/gi, (_, h) => String.fromCodePoint(Math.min(parseInt(h, 16), 0x10ffff)))
-    .replace(/&#(\d{1,7});?/g, (_, d) => String.fromCodePoint(Math.min(Number(d), 0x10ffff)))
-    .replace(/&(?:(amp|lt|gt|quot)(?:;|(?![=a-z0-9]))|(apos|colon|tab|newline);)/gi, (_, a, b) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', tab: '\t', newline: '\n' }[(a || b).toLowerCase()]));
+  return s.replace(/&(?:#x([0-9a-f]{1,6});?|#(\d{1,7});?|(amp|lt|gt|quot)(?:;|(?![=a-z0-9]))|(apos|colon|tab|newline);)/gi, (_, hex, dec, a, b) => {
+    if (hex || dec) return String.fromCodePoint(Math.min(hex ? parseInt(hex, 16) : Number(dec), 0x10ffff));
+    return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', tab: '\t', newline: '\n' }[(a || b).toLowerCase()];
+  });
 }
 
 function parseAttrs(text) {

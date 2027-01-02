@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 import { api } from '../core/api.js';
 import { phoneNotices, stopPhoneNotices } from '../core/app-shell.js';

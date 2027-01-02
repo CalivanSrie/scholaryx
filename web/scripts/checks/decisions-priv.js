@@ -164,7 +164,7 @@ async function decisionsPrivChecks({ check, root }) {
     const src = fs.readFileSync(path.join(root, 'server', 'api', 'academics.js'), 'utf8');
     const at = src.indexOf("'/api/academics/sections/:id/enrollments'");
     const body = src.slice(at, src.indexOf('route(', at + 10));
-    assert.match(body, /setEnrollment\([^;]*\{ seats: true \}\)/);
+    assert.match(body, /setEnrollment\([^;]*\{ seats: true, history \}\)/);
     assert.match(body, /err\.field === 'seats'\) throw conflict\('section_full'\)/);
     assert.doesNotMatch(body, /status: 'enrolled' \}\)\)\.length/);
   });

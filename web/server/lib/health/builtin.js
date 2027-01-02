@@ -15,6 +15,7 @@ const DEEP_MS = 2500;
 const DB_TIMEOUT_MS = 2000;
 const VOLUME_MS = 1500;
 const LATE = Symbol('late');
+const NODE_MAJOR = process.versions.node.split('.')[0];
 
 const pct = (free, total) => (total > 0 ? Math.round((free / total) * 1000) / 10 : null);
 const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
@@ -168,7 +169,7 @@ async function runtime(svc) {
   const mem = process.memoryUsage();
   const loopP99Ms = svc.loopP99();
   const value = {
-    uptimeSeconds: Math.round(process.uptime()), node: process.version, app: svc.appVersion(), rssMb: Math.round((mem.rss / MB) * 10) / 10,
+    uptimeSeconds: Math.round(process.uptime()), node: svc.siteMode() === 'demo' ? null : NODE_MAJOR, app: svc.appVersion(), rssMb: Math.round((mem.rss / MB) * 10) / 10,
     heapUsedMb: Math.round((mem.heapUsed / MB) * 10) / 10, heapTotalMb: Math.round((mem.heapTotal / MB) * 10) / 10, loopP99Ms, load: svc.loadavg().map((n) => Math.round(n * 100) / 100),
   };
   const detail = loopP99Ms !== null && loopP99Ms > LOOP_WARN_MS ? ['event_loop_slow'] : [];
@@ -214,4 +215,4 @@ function registerBuiltIn() {
   useProbe({ key: 'security', order: 70, name: n('Security', 'ความปลอดภัย'), run: security });
 }
 
-module.exports = { registerBuiltIn, DISK_WARN, DISK_FAIL, DB_WARN_MS, DB_TIMEOUT_MS, VOLUME_MS, MAIL_WARN, FAIL_STREAK, OVERDUE_TIMES };
+module.exports = { registerBuiltIn, DISK_WARN, DISK_FAIL, DB_WARN_MS, DB_TIMEOUT_MS, VOLUME_MS, MAIL_WARN, FAIL_STREAK, OVERDUE_TIMES, NODE_MAJOR };

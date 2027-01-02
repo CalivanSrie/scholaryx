@@ -76,6 +76,17 @@ async function unitChecks({ check, root }) {
   const x = require(path.join(root, 'server', 'lib', 'imports', 'xlsx.js'));
   const imports = require(path.join(root, 'server', 'lib', 'imports'));
 
+  await check('imports: a type that compares rows with saved data must say which rows are hidden, unless its right covers the whole university', async () => {
+    const def = (over) => ({
+      permission: 'academics.manage', name: { en: 'Check', th: 'ตรวจ' }, columns: [{ key: 'code', type: 'text', name: { en: 'Code', th: 'รหัส' } }],
+      parseRow: () => ({ value: {} }), commit: () => ({}), exportRows: () => [], ...over,
+    });
+    for (const [i, over] of [{ isUnchanged: () => true }, { currentRow: () => null }, { isUnchanged: () => true, isHidden: 'yes' }].entries()) {
+      assert.throws(() => imports.registerType(`check-hidden-${i}`, def(over)), /isHidden/);
+      assert.equal(imports.getType(`check-hidden-${i}`), null);
+    }
+  });
+
   await check('imports: the panel tells a wrong first row, a file with nothing valid, and a file of unchanged rows plus wrong rows apart', async () => {
     const { previewNotice } = await loadPanel(root);
     const key = (data) => (previewNotice(data) || {}).key || null;
@@ -120,6 +131,37 @@ async function unitChecks({ check, root }) {
     assert.doesNotMatch(styles, /numFmtId="2"/);
     const typed = part(x.writeXlsx([{ name: 'D', rows }], { typed: true }), 'xl/worksheets/sheet1.xml');
     assert.ok(typed.includes(`<row r="2"><c r="A2" s="3"><v>5</v></c><c r="B2" s="3"><v>-5</v></c></row><row r="3">${t('A3', 0, '007')}${t('B3', 1, '=1')}</row>`), typed);
+  });
+
+  await check('imports: the sheet that is read is the one a person sees first, whatever a sheet is called, and a file two programs could read differently is refused', async () => {
+    const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    const PACKAGE = 'http://schemas.openxmlformats.org/package/2006/relationships';
+    const cellOf = (text) => `<row r="1"><c r="A1" t="inlineStr"><is><t>${text}</t></is></c></row>`;
+    const book = ({ sheets = '<sheet name="A" sheetId="1" r:id="rId1"/><sheet name="B" sheetId="2" r:id="rId2"/>', workbook = null, rels = '', first = sheetPart(cellOf('first')) } = {}) => x.zipFiles([
+      { name: '[Content_Types].xml', data: '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>' },
+      { name: '_rels/.rels', data: `<Relationships xmlns="${PACKAGE}"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+      { name: 'xl/workbook.xml', data: workbook || `<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets>${sheets}</sheets></workbook>` },
+      { name: 'xl/_rels/workbook.xml.rels', data: `<Relationships xmlns="${PACKAGE}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/one.xml"/><Relationship Id="rId2" Type="${REL}/worksheet" Target="worksheets/two.xml"/>${rels}</Relationships>` },
+      { name: 'xl/worksheets/one.xml', data: first },
+      { name: 'xl/worksheets/two.xml', data: sheetPart(cellOf('second')) },
+    ]);
+    const read = (options) => x.readXlsx(book(options))[0].cells[0];
+    const refused = (options, what) => assert.throws(() => x.readXlsx(book(options)), (err) => err.reason === 'broken_xml', what);
+    assert.equal(read(), 'first');
+    for (const name of ["a r:id='rId2' b", 'a r:id=&quot;rId2&quot;', "x id='rId2'"]) assert.equal(read({ sheets: `<sheet name="${name}" sheetId="1" r:id="rId1"/><sheet name="B" sheetId="2" r:id="rId2"/>` }), 'first', name);
+    assert.equal(read({ sheets: '<sheet name="A" sheetId="1" state="hidden" r:id="rId1"/><sheet name="B" sheetId="2" r:id="rId2"/>' }), 'second', 'a hidden sheet is passed over');
+    assert.equal(read({ sheets: '<sheet name="A" sheetId="1" state="veryHidden" r:id="rId1"/>' }), 'first', 'nothing else to read');
+    assert.equal(read({ workbook: `<x:workbook xmlns:x="${MAIN}" xmlns:q="${REL}"><x:sheets><x:sheet name="A" id="rId2" q:id="rId1"/></x:sheets></x:workbook>` }), 'first', 'other prefixes for the same names');
+    assert.equal(read({ workbook: `<workbook xmlns="${MAIN}" xmlns:r="${REL}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:AlternateContent><mc:Choice Requires="x15"><x15ac:absPath xmlns:x15ac="http://schemas.microsoft.com/office/spreadsheetml/2010/11/ac" url="C:/a"/></mc:Choice></mc:AlternateContent><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets><extLst><ext uri="u"><sheet name="Z" r:id="rId2"/></ext></extLst></workbook>` }), 'first', 'what Excel itself writes beside the sheets');
+
+    refused({ sheets: '<sheet name="A" sheetId="1" r:id="rId1" r:id="rId2"/>' }, 'one attribute twice');
+    refused({ sheets: '<sheet name="A" sheetId="1" xmlns:s="http://purl.oclc.org/ooxml/officeDocument/relationships" r:id="rId1" s:id="rId2"/>' }, 'two links for one sheet');
+    refused({ rels: `<Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/two.xml"/>` }, 'two places under one name');
+    refused({ sheets: '<sheet name="A" sheetId="1" r:id=rId1/>' }, 'no quotes');
+    refused({ sheets: '<no:sheet name="B" r:id="rId2"/><sheet name="A" sheetId="1" r:id="rId1"/>' }, 'a prefix nobody declared');
+    refused({ first: sheetPart(`<z:note xmlns:z="urn:other"><row r="1"><c r="A1" t="inlineStr"><is><t>inside something else</t></is></c></row></z:note>`) }, 'a row inside an element of another kind');
+    assert.deepEqual(x.checkXlsx(book({ sheets: '<sheet name="A" sheetId="1" r:id="rId1" r:id="rId2"/>' })), { ok: false, reason: 'broken_xml' }, 'the check of the file says the same as the reader');
   });
 
   await check('imports: xlsx from other programs: shared strings, numbers, true/false, cells without positions', async () => {

@@ -8,13 +8,13 @@ const { createAccess } = require('./access');
 const { createNetwork, limitKeyOf } = require('./network');
 const { createRateLimiter, createFailureLock } = require('./rate-limit');
 const { createPrivateStore } = require('./private-store');
-const { useCookieSpace, readAuthCookie } = require('./http');
+const { useCookieSpace, useSiteSecure, readAuthCookie } = require('./http');
 const { applySecurityHeaders, secureCookiesFrom, clientIp } = require('./security');
 const { createTrafficLog, trafficDays } = require('./traffic-log');
 const { createJobs } = require('./jobs');
 const { markSessionsReset } = require('./session-db');
 const { withTimers } = require('./timers');
-const { recordsSealed } = require('./vault');
+const { recordsSealed, refusesPlain } = require('./vault');
 const sm = require('./site-mode');
 const { ROOT } = require('./config');
 const { installNote, isLive, identityOfThisProcess } = require('./running-server');
@@ -193,6 +193,7 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
       return true;
     }
   }
+  useSiteSecure(secureNow);
 
   function knownAddress(userId, ip) {
     try {
@@ -671,6 +672,7 @@ function createSiteHost({ open, config, envState, log = console, watchMs = WATCH
     withReal,
     withOwnerCode,
     realNetwork,
+    realSealedOnly: (kind) => refusesPlain(kind, 'text', liveReal() || savedReal().settings),
     knownAddress,
     demoStatus,
     addressLimit,

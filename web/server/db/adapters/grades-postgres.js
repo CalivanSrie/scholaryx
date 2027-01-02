@@ -198,7 +198,8 @@ module.exports = function gradesPostgres({ rows, one, inTransaction, ConflictErr
       await inTransaction(async (q) => {
         const sheet = (await q('SELECT version, status, data FROM scx_grade_sheets WHERE section_id = $1 FOR UPDATE', [sectionId]))[0];
         if (!sheet || Number(sheet.version) !== Number(sheetVersion) || sheet.status !== 'open') throw new ConflictError('sheet');
-        for (const { entry, expectedVersion } of items) {
+        const audits = [];
+        for (const { entry, expectedVersion, audit = [] } of items) {
           const expected = Number(expectedVersion) || 0;
           const data = JSON.stringify({
             scores: entry.scores || {}, total: entry.total === undefined ? null : entry.total, proposed: entry.proposed || null, letter: entry.letter || null,
@@ -209,12 +210,15 @@ module.exports = function gradesPostgres({ rows, one, inTransaction, ConflictErr
                         ON CONFLICT (section_id, user_id) DO NOTHING RETURNING version`, [sectionId, entry.userId, data]))[0]
             : (await q(`UPDATE scx_grade_entries SET data = $3::jsonb, version = version + 1, updated_at = clock_timestamp()
                         WHERE section_id = $1 AND user_id = $2 AND version = $4 RETURNING version`, [sectionId, entry.userId, data, expected]))[0];
-          if (saved) out.push({ userId: entry.userId, ok: true, version: Number(saved.version) });
-          else {
+          if (saved) {
+            out.push({ userId: entry.userId, ok: true, version: Number(saved.version) });
+            audits.push(...audit);
+          } else {
             const cur = (await q('SELECT * FROM scx_grade_entries WHERE section_id = $1 AND user_id = $2', [sectionId, entry.userId]))[0];
             out.push({ userId: entry.userId, ok: false, error: 'entry_changed', current: toEntry(cur) || null });
           }
         }
+        if (audits.length) await insertAudits(q, audits);
         const editors = Array.isArray((sheet.data || {}).editors) ? sheet.data.editors : [];
         if (editor && out.some((r) => r.ok) && !editors.includes(editor)) {
           await q(`UPDATE scx_grade_sheets SET data = jsonb_set(data, '{editors}', $2::jsonb) WHERE section_id = $1`, [sectionId, JSON.stringify([...editors, editor])]);

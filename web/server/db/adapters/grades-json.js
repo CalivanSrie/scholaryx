@@ -50,6 +50,10 @@ module.exports = function gradesJson({ data, persist, copy, ConflictError }) {
   data.gradeAudit = data.gradeAudit || [];
   data.gradeViews = data.gradeViews || [];
   const nowIso = () => new Date().toISOString();
+  const auditRow = (r) => ({
+    id: r.id || crypto.randomUUID(), at: r.at || nowIso(), by: r.by || 'system', sectionId: r.sectionId || null, userId: r.userId || null, what: r.what,
+    from: r.from === undefined || r.from === null ? null : String(r.from), to: r.to === undefined || r.to === null ? null : String(r.to), reason: r.reason || '', caseId: r.caseId || null,
+  });
   const sheetOf = (id) => data.gradeSheets.find((s) => s.sectionId === id) || null;
   const sheetMatches = ({ termId, unitIds, status, sectionIds } = {}) => {
     const units = Array.isArray(unitIds) ? new Set(unitIds) : null;
@@ -125,7 +129,7 @@ module.exports = function gradesJson({ data, persist, copy, ConflictError }) {
       if (!sheet || sheet.version !== Number(sheetVersion) || sheet.status !== 'open') throw new ConflictError('sheet');
       const out = [];
       const at = nowIso();
-      for (const { entry, expectedVersion } of items) {
+      for (const { entry, expectedVersion, audit = [] } of items) {
         const i = data.gradeEntries.findIndex((e) => e.sectionId === sectionId && e.userId === entry.userId);
         const cur = i >= 0 ? data.gradeEntries[i] : null;
         if ((cur ? cur.version : 0) !== (Number(expectedVersion) || 0)) {
@@ -138,6 +142,7 @@ module.exports = function gradesJson({ data, persist, copy, ConflictError }) {
         };
         if (cur) data.gradeEntries[i] = saved;
         else data.gradeEntries.push(saved);
+        data.gradeAudit.push(...audit.map(auditRow));
         out.push({ userId: entry.userId, ok: true, version: saved.version });
       }
       if (editor && out.some((r) => r.ok) && !sheet.editors.includes(editor)) sheet.editors.push(editor);
@@ -301,10 +306,7 @@ module.exports = function gradesJson({ data, persist, copy, ConflictError }) {
     },
 
     async addGradeAudit(rows) {
-      const list = (Array.isArray(rows) ? rows : [rows]).filter(Boolean).map((r) => ({
-        id: r.id || crypto.randomUUID(), at: r.at || nowIso(), by: r.by || 'system', sectionId: r.sectionId || null, userId: r.userId || null, what: r.what,
-        from: r.from === undefined || r.from === null ? null : String(r.from), to: r.to === undefined || r.to === null ? null : String(r.to), reason: r.reason || '', caseId: r.caseId || null,
-      }));
+      const list = (Array.isArray(rows) ? rows : [rows]).filter(Boolean).map(auditRow);
       data.gradeAudit.push(...list);
       if (list.length) await persist();
       return list.map(copy);

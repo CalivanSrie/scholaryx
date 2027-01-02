@@ -4,7 +4,7 @@ const { HttpError } = require('../lib/http');
 const { createProof } = require('../lib/proof');
 const { createRateLimiter } = require('../lib/rate-limit');
 const { RateLimited } = require('../lib/rate-limits');
-const { clientIp } = require('../lib/security');
+const { askedOrigin, clientIp } = require('../lib/security');
 const { downloadHeaders } = require('../lib/uploads');
 const { forCtx } = require('../lib/calendar');
 
@@ -37,8 +37,7 @@ function register(route, ctx) {
   const originOf = (req) => {
     const publicUrl = (((settings.get() || {}).site || {}).publicUrl || '').replace(/\/+$/, '');
     if (/^https?:\/\/[^/\s]+$/.test(publicUrl)) return publicUrl;
-    const proto = (trustProxy && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim()) || (server.secureCookies ? 'https' : 'http');
-    const host = (trustProxy && String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()) || String(req.headers.host || '');
+    const { proto, host } = askedOrigin(req, server);
     return HOST.test(host) && (proto === 'http' || proto === 'https') ? `${proto}://${host}` : '';
   };
   const hostOf = (origin) => {
@@ -127,7 +126,7 @@ function register(route, ctx) {
       'Content-Type': 'text/calendar; charset=utf-8',
       'Content-Length': data.length,
       'Content-Disposition': 'inline; filename="calendar.ics"',
-      'Cache-Control': 'private, max-age=900',
+      'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     });
     res.end(data);

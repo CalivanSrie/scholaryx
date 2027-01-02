@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const net = require('node:net');
 const { limitKeyOf } = require('./network');
 const { sweepEvery } = require('./timers');
@@ -23,71 +24,89 @@ function windowMinutesOf(value, fallback) {
   return Number.isFinite(n) && n > 0 && n <= MAX_WINDOW_MINUTES ? n : fallback;
 }
 
-function makeRoom(entries, maxKeys, now, atLimit) {
-  if (entries.size < maxKeys) return;
-  const target = Math.floor(maxKeys * 0.9);
-  for (const drop of [(k, e) => e.resetAt < now, (k, e) => !atLimit(k, e), () => true]) {
-    for (const [k, e] of entries) {
-      if (entries.size <= target) return;
-      if (drop(k, e)) entries.delete(k);
+const SHARED_COUNTS = 1024;
+const SHARED_ROOM = 10;
+const LOOK_AGAIN_MS = 1000;
+
+const neighbours = (slot) => (slot.endsWith('::/64') ? slot.split(':').slice(0, 3).join(':') : slot);
+
+function createCounts({ windowMs, maxKeys, blank }) {
+  const own = new Map();
+  const shared = new Map();
+  const salt = crypto.randomBytes(16);
+  let lookedAt = 0;
+
+  const dropEnded = (now) => {
+    for (const counts of [own, shared]) for (const [key, e] of counts) if (e.resetAt < now) counts.delete(key);
+  };
+  sweepEvery(() => dropEnded(Date.now()), windowMs);
+
+  const placeOf = (slot) => crypto.createHash('sha256').update(salt).update(neighbours(String(slot))).digest().readUInt16BE(0) % SHARED_COUNTS;
+  const live = (e, now) => (e && e.resetAt > now ? e : null);
+  const hasRoom = (now) => {
+    if (own.size >= maxKeys && (now < lookedAt || now - lookedAt >= LOOK_AGAIN_MS)) {
+      lookedAt = now;
+      dropEnded(now);
     }
+    return own.size < maxKeys;
+  };
+
+  function find(key, now) {
+    const slot = slotOf(key);
+    return live(own.get(slot), now) || (shared.size ? live(shared.get(placeOf(slot)), now) : null);
   }
+
+  function start(key, now) {
+    const slot = slotOf(key);
+    const e = { ...blank(), resetAt: now + windowMs, room: 1 };
+    own.delete(slot);
+    if (hasRoom(now)) own.set(slot, e);
+    else {
+      e.room = SHARED_ROOM;
+      shared.set(placeOf(slot), e);
+    }
+    return e;
+  }
+
+  return { find, start, forget: (key) => own.delete(slotOf(key)), kept: () => own.size + shared.size };
 }
 
 function createRateLimiter({ max, windowMinutes, maxKeys = MAX_KEYS }) {
   assertWindow(windowMinutes);
-  const windowMs = windowMinutes * 60 * 1000;
   const maxFor = typeof max === 'function' ? max : () => max;
-  const hits = new Map();
-
-  sweepEvery(() => {
-    const now = Date.now();
-    for (const [key, h] of hits) if (h.resetAt < now) hits.delete(key);
-  }, windowMs);
-
-  const start = (slot, now) => {
-    hits.delete(slot);
-    makeRoom(hits, maxKeys, now, (k, h) => h.count >= maxFor(k));
-    hits.set(slot, { count: 1, resetAt: now + windowMs });
-  };
+  const counts = createCounts({ windowMs: windowMinutes * 60 * 1000, maxKeys, blank: () => ({ count: 0 }) });
+  const full = (e, key) => Boolean(e) && e.count >= maxFor(key) * e.room;
+  const secondsLeft = (e, now) => Math.max(1, Math.ceil((e.resetAt - now) / 1000));
 
   return {
     isBlocked(key) {
-      const h = hits.get(slotOf(key));
-      return Boolean(h && h.resetAt > Date.now() && h.count >= maxFor(key));
+      return full(counts.find(key, Date.now()), key);
     },
     hit(key) {
       const now = Date.now();
-      const slot = slotOf(key);
-      const h = hits.get(slot);
-      if (!h || h.resetAt < now) start(slot, now);
-      else h.count += 1;
+      (counts.find(key, now) || counts.start(key, now)).count += 1;
     },
     waitFor(key) {
-      const h = hits.get(slotOf(key));
       const now = Date.now();
-      return h && h.resetAt > now && h.count >= maxFor(key) ? Math.max(1, Math.ceil((h.resetAt - now) / 1000)) : 0;
+      const e = counts.find(key, now);
+      return full(e, key) ? secondsLeft(e, now) : 0;
     },
     reset(key) {
-      hits.delete(slotOf(key));
+      counts.forget(key);
     },
     undo(key) {
-      const h = hits.get(slotOf(key));
-      if (h && h.count > 0) h.count -= 1;
+      const e = counts.find(key, Date.now());
+      if (e && e.count > 0) e.count -= 1;
     },
     /** Counts one use. Returns 0 when allowed, or the seconds to wait when over the limit. */
     take(key) {
       const now = Date.now();
-      const slot = slotOf(key);
-      const h = hits.get(slot);
-      if (!h || h.resetAt < now) {
-        start(slot, now);
-        return 0;
-      }
-      if (h.count >= maxFor(key)) return Math.max(1, Math.ceil((h.resetAt - now) / 1000));
-      h.count += 1;
+      const found = counts.find(key, now);
+      if (full(found, key)) return secondsLeft(found, now);
+      (found || counts.start(key, now)).count += 1;
       return 0;
     },
+    kept: counts.kept,
   };
 }
 
@@ -107,42 +126,29 @@ function assertWindow(windowMinutes) {
 
 function createSpreadLimit({ max, windowMinutes, maxKeys = MAX_KEYS }) {
   assertWindow(windowMinutes);
-  const windowMs = windowMinutes * 60 * 1000;
   const maxFor = typeof max === 'function' ? max : () => max;
-  const seen = new Map();
-
-  sweepEvery(() => {
-    const now = Date.now();
-    for (const [key, e] of seen) if (e.resetAt < now) seen.delete(key);
-  }, windowMs);
-
-  const entryOf = (key, now) => {
-    const e = seen.get(slotOf(key));
-    return e && e.resetAt > now ? e : null;
-  };
+  const counts = createCounts({ windowMs: windowMinutes * 60 * 1000, maxKeys, blank: () => ({ items: new Set() }) });
+  const full = (e, key) => e.items.size >= maxFor(key) * e.room;
+  const named = (e, key, item) => (e.room === 1 ? item : `${slotOf(key)}|${item}`);
 
   return {
     isBlocked(key, item) {
-      const e = entryOf(key, Date.now());
-      return Boolean(e && !e.items.has(item) && e.items.size >= maxFor(key));
+      const e = counts.find(key, Date.now());
+      return Boolean(e && !e.items.has(named(e, key, item)) && full(e, key));
     },
     add(key, item) {
       const now = Date.now();
-      let e = entryOf(key, now);
-      if (!e) {
-        e = { items: new Set(), resetAt: now + windowMs };
-        seen.delete(slotOf(key));
-        makeRoom(seen, maxKeys, now, (k, x) => x.items.size >= maxFor(k));
-        seen.set(slotOf(key), e);
-      }
-      const fresh = !e.items.has(item);
-      e.items.add(item);
+      const e = counts.find(key, now) || counts.start(key, now);
+      const name = named(e, key, item);
+      const fresh = !e.items.has(name);
+      if (e.room === 1 || !full(e, key)) e.items.add(name);
       return fresh;
     },
     remove(key, item) {
-      const e = seen.get(slotOf(key));
-      if (e) e.items.delete(item);
+      const e = counts.find(key, Date.now());
+      if (e) e.items.delete(named(e, key, item));
     },
+    kept: counts.kept,
   };
 }
 

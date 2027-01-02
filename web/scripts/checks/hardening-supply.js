@@ -123,6 +123,54 @@ async function hardeningSupplyChecks({ check, root }) {
     assert.notEqual(await password.hashPassword('Long-river-stone-2569'), stored, 'a new salt every time');
   });
 
+  await check('crypto: password hashes take at least 32 MB each (scrypt N 2^15 with p 3), and one saved with less is moved at the next sign-in', async () => {
+    const [N, r, p] = (await password.hashPassword('Long-river-stone-2569')).split('$')[1].split(':').map(Number);
+    assert.ok(N >= 2 ** 15 && r >= 8 && p >= 3, `${N}:${r}:${p}`);
+    const salt = crypto.randomBytes(16).toString('base64url');
+    const five = `scrypt$16384:8:5$${salt}$${crypto.scryptSync('Long-river-stone-2569', salt, 64, { N: 16384, r: 8, p: 5 }).toString('base64url')}`;
+    assert.equal(await password.verifyPassword('Long-river-stone-2569', five), true);
+    assert.equal(password.needsRehash(five), true);
+  });
+
+  await check('crypto: many sign-ins at once work out two hashes at a time, so files are still read quickly; past the longest line a sign-in is told to try again', async () => {
+    const turns = require('../../server/lib/hash-turns');
+    const totp = require('../../server/lib/totp');
+    assert.ok(turns.AT_ONCE <= 2);
+    const stored = await password.hashPassword('Long-river-stone-2569');
+    const real = crypto.scrypt;
+    let inside = 0;
+    let most = 0;
+    crypto.scrypt = (text, salt, length, options, done) => {
+      inside += 1;
+      most = Math.max(most, inside);
+      return real(text, salt, length, options, (...out) => { inside -= 1; done(...out); });
+    };
+    try {
+      const work = [...Array.from({ length: 24 }, () => password.verifyPassword('a guess', stored)), totp.newBackupCodes(4)];
+      const reads = [];
+      for (let i = 0; i < 10; i += 1) {
+        const from = performance.now();
+        await fs.promises.readFile(__filename);
+        reads.push(performance.now() - from);
+      }
+      assert.ok(inside > 0, 'the hashes were still under way');
+      assert.ok(reads.toSorted((a, b) => a - b)[5] < 50, `reading a file took ${reads.map(Math.round).join(' ')} ms`);
+      const out = await Promise.all(work);
+      assert.equal(most, turns.AT_ONCE);
+      assert.deepEqual([out.slice(0, 24).some(Boolean), out[24].hashes.length], [false, 4]);
+
+      crypto.scrypt = (text, salt, length, options, done) => setImmediate(done, null, Buffer.alloc(length));
+      const flood = await Promise.allSettled(Array.from({ length: turns.WAITING_MOST + turns.AT_ONCE + 5 }, () => password.verifyPassword('a guess', stored)));
+      const refused = flood.filter((r) => r.status === 'rejected').map((r) => r.reason);
+      assert.equal(refused.length, 5);
+      assert.ok(refused.every((err) => err.status === 503 && err.code === 'try_again' && err.retryAfter > 0));
+      const made = await Promise.all(Array.from({ length: turns.WAITING_MOST + 20 }, () => password.hashPassword('Long-river-stone-2569')));
+      assert.equal(made.length, turns.WAITING_MOST + 20, 'making accounts waits instead');
+    } finally {
+      crypto.scrypt = real;
+    }
+  });
+
   await check('crypto: passwords saved with the earlier, lighter hash still sign in and are marked to be moved; broken or oversized hash settings are refused without work', async () => {
     const old = legacyHash('Earlier-hash-pw-2569');
     assert.equal(await password.verifyPassword('Earlier-hash-pw-2569', old), true);
@@ -177,6 +225,38 @@ async function hardeningSupplyChecks({ check, root }) {
     assert.match(index, /unexpected error \(ref \$\{ref\}\): \$\{logText\(err\)\}/);
     assert.doesNotMatch(index, /console\.error\([^)]*,\s*err\)/);
     assert.doesNotMatch(index, /err\.stack \? err\.stack : err/);
+  });
+
+  await check('history: hidden characters in an entry are written out as text, and a history with older lines still checks out', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-audit-text-'));
+    const before = process.env.SCX_AUDIT_KEY;
+    const { log } = console;
+    delete process.env.SCX_AUDIT_KEY;
+    console.log = () => {};
+    try {
+      const file = path.join(dir, 'admin-audit.log');
+      const old = { at: '2026-12-01T00:00:00.000Z', action: 'user_saved', name: 'old\u202eline', prev: '' };
+      fs.writeFileSync(file, `${JSON.stringify({ ...old, hash: crypto.createHash('sha256').update(JSON.stringify(old)).digest('base64url') })}\n`);
+      const s = require('../../server/lib/settings').createSettings({ appConfig: {}, envState: { dir, file: path.join(dir, 'secrets.env'), external: new Set(), fileValues: {} } });
+      s.audit({ action: 'user_saved', name: 'gpj\u202eexe.\u2028\u009b2J สมชาย', detail: { list: ['a\u2066b', 3, true, null] } });
+      const text = fs.readFileSync(file, 'utf8').trim().split('\n')[1];
+      assert.doesNotMatch(text, /[\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
+      const line = JSON.parse(text);
+      assert.equal(line.name, 'gpj\\u202eexe.\\u2028\\u009b2J สมชาย');
+      assert.deepEqual(line.detail, { list: ['a\\u2066b', 3, true, null] });
+      const seen = s.verifyAudit();
+      assert.deepEqual([seen.ok, seen.lines], [true, 2], JSON.stringify(seen));
+    } finally {
+      console.log = log;
+      if (before === undefined) delete process.env.SCX_AUDIT_KEY;
+      else process.env.SCX_AUDIT_KEY = before;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  await check('pages: every text file is sent with its character set, drawings (SVG) too', () => {
+    const { MIME } = require('../../server/lib/static');
+    for (const ext of ['.html', '.css', '.js', '.json', '.webmanifest', '.svg', '.txt', '.csv']) assert.match(MIME[ext], /; charset=utf-8$/, ext);
   });
 
   await check('config: on a live site the opt-out SCX_ALLOW_PLAIN_STORAGE=1 is ignored, so uploads and two-step secrets are never stored unencrypted', async () => {

@@ -2,8 +2,10 @@
 
 const { flushStoresIn } = require('./private-store');
 
-async function closeSiteParts({ jobs = null, flush = () => {}, sessions = null, siteSync = null, privateDir = '', db = null, admissionsDb = null, unnotice = null, unmark = () => {} } = {}) {
+async function closeSiteParts({ jobs = null, flush = () => {}, sessions = null, siteSync = null, privateDir = '', db = null, admissionsDb = null, unnotice = null, upgrade = null, unmark = () => {} } = {}) {
+  const upgraded = upgrade ? upgrade.stop() : null;
   const idle = jobs && typeof jobs.stop === 'function' ? await jobs.stop() : true;
+  await upgraded;
   flush();
   if (sessions) sessions.close();
   if (siteSync) {

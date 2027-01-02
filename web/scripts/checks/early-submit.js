@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -68,11 +68,17 @@ async function openLoader(root) {
     close();
     throw err;
   }
+  const press = (button) => {
+    let stopped = false;
+    const event = { target: { closest: (q) => (/^button\[type="button"\]\[data-wait-loader\]$/.test(q) ? button : null) }, preventDefault: () => {}, stopPropagation: () => { stopped = true; } };
+    if (byName.click) byName.click(event);
+    return stopped ? 'kept' : 'passed on';
+  };
   const failed = async () => {
     for (let i = 0; stage.document.documentElement.dataset.pageReady !== '1' && i < 400; i++) await new Promise((r) => setTimeout(r, 5));
     assert.equal(stage.document.documentElement.dataset.pageReady, '1', 'the missing page script was noticed');
   };
-  return { button, submit, reloads, failed, ready: () => byName['scx:ready'](), close };
+  return { button, submit, press, reloads, failed, ready: () => byName['scx:ready'](), close };
 }
 
 async function earlySubmitChecks({ check, root }) {
@@ -91,6 +97,36 @@ async function earlySubmitChecks({ check, root }) {
       assert.equal(form.sent, 1, 'the held form is sent once the page is ready');
     } finally {
       page.close();
+    }
+  });
+
+  await check('sign-in page: the button for the sample accounts pressed before the page is ready answers once the page is ready, one time; when the script fails the page opens again', async () => {
+    const html = fs.readFileSync(path.join(root, 'views', 'login.html'), 'utf8');
+    const tag = /<button[^>]*id="demo-try-open"[^>]*>/.exec(html)[0];
+    assert.ok(/ type="button"/.test(tag) && / data-wait-loader/.test(tag), tag);
+    const buttonOf = () => ({ clicks: 0, busy: false, setAttribute(n) { if (n === 'aria-busy') this.busy = true; }, removeAttribute(n) { if (n === 'aria-busy') this.busy = false; }, click() { this.clicks += 1; } });
+    const page = await openLoader(root);
+    try {
+      const button = buttonOf();
+      assert.equal(page.press(button), 'kept');
+      assert.equal(page.press(button), 'kept');
+      assert.equal(button.busy, true, 'it shows that it was pressed');
+      assert.equal(button.clicks, 0);
+      page.ready();
+      assert.deepEqual([button.clicks, button.busy], [1, false]);
+      assert.equal(page.press(button), 'passed on');
+      assert.equal(page.press(null), 'passed on');
+    } finally {
+      page.close();
+    }
+    const broken = await openLoader(root);
+    try {
+      assert.equal(broken.press(buttonOf()), 'kept');
+      await broken.failed();
+      for (let i = 0; !broken.reloads.length && i < 100; i++) await new Promise((r) => setTimeout(r, 5));
+      assert.equal(broken.reloads.length, 1);
+    } finally {
+      broken.close();
     }
   });
 

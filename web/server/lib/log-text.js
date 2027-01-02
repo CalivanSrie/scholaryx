@@ -19,4 +19,11 @@ function logText(value, max = 8000) {
   return text.slice(0, max).replace(UNSAFE, escapeChar);
 }
 
-module.exports = { logText };
+function logSafe(value) {
+  if (typeof value === 'string') return value.replace(UNSAFE, escapeChar);
+  if (Array.isArray(value)) return value.map(logSafe);
+  if (value && Object.getPrototypeOf(value) === Object.prototype) return Object.fromEntries(Object.entries(value).map(([key, v]) => [logSafe(key), logSafe(v)]));
+  return value;
+}
+
+module.exports = { logText, logSafe };

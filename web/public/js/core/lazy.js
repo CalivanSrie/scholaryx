@@ -14,6 +14,7 @@ const placed = (href) => href.replace(/^\/js\//, scripts);
 let started = false;
 let ready = false;
 const held = [];
+const pressed = [];
 
 let fetched = false;
 
@@ -40,7 +41,7 @@ function load() {
     ready = true;
     document.documentElement.dataset.pageReady = '1';
     document.documentElement.dataset.pageSettled = '1';
-    if (held.length) location.reload();
+    if (held.length || pressed.length) location.reload();
   });
 }
 
@@ -62,12 +63,27 @@ if (/^[a-z][a-z-]{0,40}$/.test(page)) {
     location.reload();
   });
 
+  document.addEventListener('click', (event) => {
+    if (ready) return;
+    const button = event.target.closest('button[type="button"][data-wait-loader]');
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!pressed.includes(button)) pressed.push(button);
+    button.setAttribute('aria-busy', 'true');
+    load();
+  }, true);
+
   document.querySelectorAll('button[data-wait-loader]').forEach((button) => { button.disabled = false; });
 
   document.addEventListener('scx:ready', () => {
     ready = true;
     document.documentElement.dataset.pageReady = '1';
     held.splice(0).forEach((form) => form.requestSubmit());
+    pressed.splice(0).forEach((button) => {
+      button.removeAttribute('aria-busy');
+      button.click();
+    });
   }, { once: true });
 
   if (document.documentElement.hasAttribute('data-langs')) {

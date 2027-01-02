@@ -586,6 +586,25 @@ async function admissionsReviewChecks({ check, root }) {
       await assert.rejects(type.commit([{ line: 2, value: row.value }], ictx), (e) => e.code === 'ranking_pending');
     });
 
+    await check('admissions review: a score file from another faculty gets one answer whatever the application stands at', async () => {
+      const r = await round({ kind: 'exam', committeeIds: [ids.rev1], scoreItems: [{ key: 'exam', name: { en: 'Exam', th: 'สอบ' }, max: 100, weight: 1 }], passScore: 0 });
+      const p = await programme(r, 2);
+      const sent = await application(r, [p.id]);
+      const back = await application(r, [p.id], { status: 'withdrawn' });
+      const type = require('../../server/lib/imports').getType('admission-scores');
+      const read = async (as, number) => {
+        const ictx = { db, settings, user: await w.user(as), state: {} };
+        await type.prepare(ictx);
+        const out = await type.parseRow({ application_number: number, item: 'exam', score: '1' }, ictx);
+        return out.errors ? out.errors[0].code : 'ok';
+      };
+      assert.deepEqual([await read('revFar', sent.number), await read('revFar', back.number)], ['out_of_scope', 'out_of_scope']);
+      assert.deepEqual([await read('ranker', sent.number), await read('ranker', back.number)], ['ok', 'unknown_reference']);
+      const file = Buffer.from(`application_number,item,score\n${[sent.number, back.number, `${sent.number.slice(0, -4)}ZZZZ`].map((n) => `${n},exam,1`).join('\n')}\n`);
+      const { entries } = await require('../../server/lib/imports').analyse(type, file, { db, settings, access: w.access, user: await w.user('revFar') });
+      assert.deepEqual(entries.map((e) => e.errors), Array(3).fill([{ column: 'application_number', code: 'out_of_scope' }]), 'an application that is not there gets the same answer');
+    });
+
     await check('admissions review: a changed ranking cannot be approved, a rejected list can be ranked again', async () => {
       const r4 = await round({ committeeIds: [ids.rev1], passScore: 0 });
       const p = await programme(r4, 1);

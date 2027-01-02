@@ -45,6 +45,10 @@ function showTwoStepMissing() {
   }
 }
 
+const NOT_TOLD = '\u0000';
+const serverLine = (o) => t('admin.ov.server', { db: o.checks.database, node: o.server.node || NOT_TOLD, since: formatDateTime(o.server.upSince) })
+  .split(' · ').filter((part) => !part.includes(NOT_TOLD)).join(' · ');
+
 export async function renderOverview() {
   const box = $('#overview');
   let o;
@@ -92,7 +96,7 @@ export async function renderOverview() {
             icon(o.checks[key] ? 'check' : 'info'),
             h('span', {}, t(`admin.ov.check.${key}`)),
             h('small', {}, t(o.checks[key] ? 'admin.ov.on' : 'admin.ov.off')))))),
-        h('p', { class: 'field__hint' }, t('admin.ov.server', { db: o.checks.database, node: o.server.node, since: formatDateTime(o.server.upSince) }))),
+        h('p', { class: 'field__hint' }, serverLine(o))),
       Array.isArray(o.latest) ? h('section', { class: 'card' },
         h('div', { class: 'card__head' },
           h('h3', { class: 'card__title' }, t('admin.ov.latest')),

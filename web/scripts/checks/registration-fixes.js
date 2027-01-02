@@ -117,6 +117,16 @@ async function registrationFixChecks({ check, root }) {
         const err = await type.commit([{ line: 2, value: a.value }], ctx()).catch((e) => e);
         assert.equal(err.code, 'import_has_errors', 'saving checks the rules again');
         assert.match(err.detail, /blocked/);
+        const home = structuredClone(await db.findUserById(ids.student2));
+        await db.updateUser(ids.student2, { orgUnitId: units.dept2.id, roles: [{ roleId: 'student', scopeUnitId: units.dept2.id }] });
+        await w.access.reload(db);
+        try {
+          const moved = await type.commit([{ line: 2, value: a.value }], ctx()).catch((e) => e);
+          assert.deepEqual(JSON.parse(moved.detail).map((e) => e.code), ['out_of_scope'], 'nothing else is told about a student who left the units');
+        } finally {
+          await db.updateUser(ids.student2, { orgUnitId: home.orgUnitId, roles: home.roles });
+          await w.access.reload(db);
+        }
       } finally {
         B.dropBlock('rf_hold');
       }
@@ -150,6 +160,26 @@ async function registrationFixChecks({ check, root }) {
       await db.removeEnrollment(a.id, ids.student);
       await db.removeEnrollment(b.id, ids.student);
       assert.equal(await status(a.id, 'student'), null);
+    });
+
+    await check('registration fix 7: when the database fails while the seat of a rejected request is given back, the next try gives it back', async () => {
+      await course('RF230');
+      const s = await sec('RF230', { seats: 10, schedule: [] });
+      const one = await submit('student', [{ action: 'add', sectionId: s.id }]);
+      const held = async () => (await db.listSeatHolds({ requestId: one.request.id })).length;
+      assert.equal(await held(), 1);
+      const back = require('./registration-flow').inSteps(db);
+      const real = db.releaseSeats;
+      db.releaseSeats = async () => { throw new Error('the database went away'); };
+      try {
+        await decide('teacher', one.caseId, 'reject', 'full').catch(() => {});
+      } finally {
+        db.releaseSeats = real;
+        back();
+      }
+      assert.deepEqual([(await db.getRegRequest(one.request.id)).status, await held()], ['rejected', 1]);
+      await w.engine.runEffects();
+      assert.equal(await held(), 0);
     });
 
     await check('registration fix 2: an import case cannot be decided by anyone whose own enrolment is a row of it, and each imported student holds their own seat', async () => {

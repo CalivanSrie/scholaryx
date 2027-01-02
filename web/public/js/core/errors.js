@@ -13,6 +13,7 @@ const FILE_PROBLEMS = {
   image_unreadable: 'files.imageUnreadable',
   image_not_square: 'files.imageUnreadable',
   upload_quota_full: 'files.quotaFull',
+  upload_total_full: 'files.totalFull',
   empty_file: 'files.empty',
 };
 const TYPE_NAMES = [['application/pdf', 'PDF'], ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Word (.docx)'], ['video/webm', 'WebM']];

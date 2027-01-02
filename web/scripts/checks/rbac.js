@@ -68,7 +68,7 @@ async function rbacUnitChecks({ check, root }) {
     { studentId: 'x-admin-off', email: 'x5@example.org', name: 'Off admin', faculty: '', role: 'admin' },
   ];
 
-  for (const appConfig of [{}, { roles: { adminCanHandleRequests: true }, security: { twoFactor: { requiredRoles: ['admin', 'staff', 'teacher'] } } }]) {
+  for (const appConfig of [{ security: { twoFactor: { requiredRoles: ['admin', 'staff'] } } }, { roles: { adminCanHandleRequests: true }, security: { twoFactor: { requiredRoles: ['admin', 'staff', 'teacher'] } } }]) {
     const label = appConfig.roles ? 'admins handle requests, teachers need two steps' : 'default settings';
     await check(`rbac: after the migration every demo account may do exactly what it could before (${label})`, async () => {
       const { db, access, before } = await migratedCopy(root, { seedUsers: extra, appConfig });
@@ -322,9 +322,22 @@ async function rbacHttpChecks({ check, call, signIn }) {
     ctx.people[id] = made.data.user.id;
     return made.data.user.id;
   }
+  async function secondAdminAgrees() {
+    await asMainAdmin();
+    for (const item of (await call('GET', '/api/admin/confirmations')).data.items.filter((x) => x.canDecide)) {
+      const said = await call('POST', `/api/admin/confirmations/${item.id}`, { body: { decision: 'confirm', password: MAIN_ADMIN_PW } });
+      assert.equal(said.status, 200, JSON.stringify(said.data));
+    }
+  }
   const assign = async (id, roles, home) => {
-    await asAdmin();
-    return call('POST', `/api/admin/users/${ctx.people[id]}/roles`, { body: { orgUnitId: home || ctx.eng, roles, password: adminPw } });
+    const give = async () => {
+      await asAdmin();
+      return call('POST', `/api/admin/users/${ctx.people[id]}/roles`, { body: { orgUnitId: home || ctx.eng, roles, password: adminPw } });
+    };
+    const answer = await give();
+    if (answer.data.error !== 'second_admin_needed') return answer;
+    await secondAdminAgrees();
+    return give();
   };
 
   await check('rbac: the back office lists units, roles and the permission registry', async () => {
@@ -650,17 +663,18 @@ async function rbacHttpChecks({ check, call, signIn }) {
   await check('rbac: moving an account to another faculty on the form moves its student or teacher role along; a staff scope stays as chosen', async () => {
     await makePerson('rbac-mover');
     await asAdmin();
-    const moved = await edit('rbac-mover', { faculty: BUS });
+    assert.equal((await edit('rbac-mover', { faculty: BUS })).data.error, 'proof_needed', 'a move changes who may see the account');
+    const moved = await edit('rbac-mover', { faculty: BUS, password: adminPw });
     assert.equal(moved.status, 200, JSON.stringify(moved.data));
     assert.equal(moved.data.user.orgUnitId, ctx.bus);
     assert.deepEqual(moved.data.user.roles, [{ roleId: 'student', scopeUnitId: ctx.bus }]);
     assert.equal((await edit('rbac-mover', { role: 'teacher', confirmSameName: true, password: adminPw })).status, 200);
-    const back = await edit('rbac-mover', { faculty: ENG });
+    const back = await edit('rbac-mover', { faculty: ENG, password: adminPw });
     assert.equal(back.status, 200, JSON.stringify(back.data));
     assert.equal(back.data.user.orgUnitId, ctx.eng);
     assert.deepEqual(back.data.user.roles, [{ roleId: 'teacher', scopeUnitId: ctx.eng }]);
     assert.equal((await edit('rbac-mover', { role: 'staff', allFaculties: false, staffFaculties: [ENG], password: adminPw })).status, 200);
-    const staff = await edit('rbac-mover', { faculty: BUS });
+    const staff = await edit('rbac-mover', { faculty: BUS, password: adminPw });
     assert.equal(staff.data.user.orgUnitId, ctx.bus);
     assert.deepEqual(staff.data.user.roles, [{ roleId: 'staff', scopeUnitId: ctx.eng }]);
     assert.equal((await edit('rbac-mover', { role: 'student', faculty: ENG, password: adminPw })).status, 200);
@@ -682,7 +696,7 @@ async function rbacHttpChecks({ check, call, signIn }) {
     assert.equal(created.data.user.orgUnitId, ctx.root);
     assert.deepEqual(created.data.user.roles, [{ roleId: 'student', scopeUnitId: ctx.root }]);
     ctx.people['rbac-newfac'] = created.data.user.id;
-    assert.equal((await edit('rbac-newfac', { faculty: `${NEW} 2` })).status, 200);
+    assert.equal((await edit('rbac-newfac', { faculty: `${NEW} 2`, password: pw('rbac-accounts') })).status, 200);
     await asAdmin();
     assert.deepEqual(await units(), before, 'no unit made by someone without admin.org');
     const taken = await call('POST', '/api/admin/users', { body: { studentId: 'rbac-newfac', email: 'other-newfac@example.org', name: 'Rbac again', faculty: `${NEW} 3`, role: 'student' } });

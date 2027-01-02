@@ -144,6 +144,8 @@ async function activitiesReviewChecks({ check, root }) {
         assert.ok(waiting.errors, 'a waitlisted student is refused');
         const none = await t.parseRow({ ref: a.ref, session: 's1', student_number: 's0003' }, ctx);
         assert.ok(none.errors, 'a student who did not sign up is refused');
+        const [other, nobody] = [await t.parseRow({ ref: a.ref, session: 's1', student_number: 's0009' }, ctx), await t.parseRow({ ref: a.ref, session: 's1', student_number: 's7777' }, ctx)];
+        assert.deepEqual([other.errors, other.errors], [nobody.errors, [{ column: 'student_number', code: 'unknown_reference' }]], 'a student of another faculty and a number nobody has get the same answer');
         await db.cancelSignUp({ activityId: a.id, userId: ids.student, capacity: 1, at: new Date().toISOString() });
         const out = await t.commit([{ line: 2, value: ok.value }], ctx);
         assert.equal(out.created, 0, 'the seat was lost before the commit');

@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -101,9 +101,10 @@ async function multiProcessAttemptChecks({ check, root }) {
       stops.push(await A.shareAttempts(a, { privateDir: tmp }), await A.shareAttempts(b, { privateDir: tmp }));
       assert.deepEqual(fs.readdirSync(tmp), []);
       const [one, two] = dbs.map((db) => signInSite(db, { privateDir: tmp }));
-      assert.equal(await one('192.0.2.1', user.studentId, PASSWORD), 429, 'the wait goes on');
+      assert.equal(await one('192.0.2.1', user.studentId, PASSWORD), 'invalid_credentials', 'the wait goes on: the right password does not get in, and the answer does not tell why');
       assert.equal(await two('198.51.100.7', user.studentId, PASSWORD), 'ok', 'a known address still gets in');
-      assert.equal(await two('198.51.100.8', user.studentId, PASSWORD), 429, 'one from more than 90 days ago does not');
+      assert.equal(await two('198.51.100.8', user.studentId, PASSWORD), 'invalid_credentials', 'one from more than 90 days ago does not');
+      assert.equal(await one('192.0.2.1', user.studentId, PASSWORD), 429, 'after as many tries as any name has, the wait is shown');
       assert.equal(await one('192.0.2.1', other.studentId, PASSWORD), 'ok');
       assert.deepEqual(fs.readdirSync(tmp), [], 'nothing is written to the private folder');
     });

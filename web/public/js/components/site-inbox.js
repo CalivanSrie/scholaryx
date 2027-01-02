@@ -2,7 +2,7 @@
 // settings (intro, map, Q&A topics). Only for people who edit the university pages (site.edit).
 // Everything a visitor wrote is shown with textContent (core/dom.js h()), never as HTML.
 import { api } from '../core/api.js';
-import { $, h } from '../core/dom.js';
+import { $, h, mailHref } from '../core/dom.js';
 import { t, pick, textLine, readLines } from '../core/i18n.js';
 import { toast } from '../core/toast.js';
 import { errorText } from '../core/errors.js';
@@ -104,7 +104,7 @@ function fillDetail(m) {
   const fact = (label, ...value) => [h('dt', {}, label), h('dd', {}, ...value)];
   $('#mb-facts').replaceChildren(...[
     fact(t('inbox.from'), m.name || t('inbox.anonymous')),
-    m.email ? fact(t('contact.email'), h('a', { href: `mailto:${m.email}` }, m.email)) : null,
+    m.email ? fact(t('contact.email'), h('a', { href: mailHref(m.email) }, m.email)) : null,
     m.phone ? fact(t('contact.phone'), h('a', { href: `tel:${m.phone.replace(/[^\d+]/g, '')}` }, m.phone)) : null,
     fact(t('inbox.sentAt'), formatDateTime(m.createdAt)),
     topic(m) ? fact(t('inbox.topic'), topic(m)) : null,

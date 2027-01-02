@@ -32,6 +32,7 @@ function createActivities({ db, settings, access, features = null, engine = () =
   svc.today = () => R.dayOf(svc.clock(), svc.timezone());
   svc.featureOn = (key) => !features || typeof features.on !== 'function' || features.on(key) !== false;
   svc.rights = createRights({ access });
+  svc.uploads = uploads;
   svc.files = uploads && uploads.dir ? createFileArea(uploads.dir) : null;
   svc.filesOn = () => Boolean(svc.files) && hasKey();
   svc.docgenEngine = () => docgen();

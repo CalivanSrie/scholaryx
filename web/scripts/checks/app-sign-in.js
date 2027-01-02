@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -162,6 +162,32 @@ async function appSignInChecks({ check, root }) {
       assert.equal((await w.start(device(), hashOf(random()))).to, '/login?sso=failed', 'a server that knows no app');
       assert.ok((await device().call(w.routes['GET /api/auth/sso'])).to.startsWith(w.idp.issuer), 'the website goes on as before');
     }, { androidApp: null });
+  });
+
+  await check('university sign-in: another website cannot start it, an address made up in Host is never sent to the provider, and no more is asked for than is used', async () => {
+    const { scopesOf, redirectUriFor } = require('../../server/api/sso');
+    await site(async (w) => {
+      const start = (headers) => {
+        const browser = device();
+        const req = { method: 'GET', headers: { host: 'docs.uni.example', 'user-agent': BROWSER_UA, ...headers }, socket: { remoteAddress: '203.0.113.5' } };
+        return browser.call(w.routes['GET /api/auth/sso'], { req }).then((r) => ({ to: r.to, cookies: browser.jar.size }));
+      };
+      for (const from of ['cross-site', 'same-site']) assert.deepEqual(await start({ 'sec-fetch-site': from }), { to: '/login', cookies: 0 }, from);
+      for (const from of [undefined, 'none', 'same-origin']) assert.ok((await start({ 'sec-fetch-site': from })).to.startsWith(w.idp.issuer), String(from));
+      for (const host of ['evil.example/x', 'evil.example?', 'a b', 'user@evil.example', '']) assert.deepEqual(await start({ host }), { to: '/login?sso=failed', cookies: 0 }, host);
+      const there = new URL((await start({})).to).searchParams;
+      assert.equal(there.get('redirect_uri'), 'http://docs.uni.example/api/auth/sso/callback');
+      assert.equal(there.get('scope'), 'openid email profile');
+      const app = device();
+      const req = { method: 'GET', headers: { host: 'docs.uni.example', 'sec-fetch-site': 'cross-site' }, socket: { remoteAddress: '203.0.113.5' } };
+      assert.ok((await app.call(w.routes['GET /api/auth/sso'], { req, query: `app=${hashOf(random())}` })).to.startsWith(w.idp.issuer), 'the app opens the browser from outside');
+    });
+    const fixed = { get: () => ({ site: { publicUrl: 'https://docs.uni.example' } }) };
+    assert.equal(redirectUriFor({ headers: { host: 'evil.example/x' }, socket: {} }, fixed, { app: {} }), 'https://docs.uni.example/api/auth/sso/callback');
+    assert.equal(scopesOf({ provider: 'google' }), 'openid email');
+    assert.equal(scopesOf({ provider: 'google', studentIdClaim: 'sid' }), 'openid email profile');
+    assert.equal(scopesOf({ provider: 'microsoft' }), 'openid email profile');
+    assert.equal(scopesOf({ provider: 'other', scopes: 'openid offline_access student' }), 'openid student');
   });
 
   await check('app sign-in: the second step is asked for in the app, a disabled account stays out, and a problem in the browser leads back to the app', async () => {

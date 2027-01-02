@@ -45,17 +45,18 @@ const BLOCK_PARTS = {
   place: { name: { en: 'Place', th: 'สถานที่' }, max: 150 },
   address: { name: { en: 'Address', th: 'ที่อยู่' }, max: 800, multiline: true },
   quote: { name: { en: 'Quote', th: 'คำกล่าว' }, max: 400, multiline: true },
-  name: { name: { en: 'Name', th: 'ชื่อ' }, max: 120 },
-  role: { name: { en: 'Role', th: 'ตำแหน่ง' }, max: 120 },
+  name: { name: { en: 'Name', th: 'ชื่อ' }, max: 120, personal: true },
+  role: { name: { en: 'Role', th: 'ตำแหน่ง' }, max: 120, personal: true },
   alt: { name: { en: 'Picture description', th: 'คำอธิบายภาพ' }, max: 200 },
 };
 const TABLE_PART = { name: { en: 'Table', th: 'ตาราง' }, max: 24000, multiline: true };
 const part = (en, th, max, multiline = false) => ({ name: { en, th }, max, multiline });
+const personal = (...args) => ({ ...part(...args), personal: true });
 const ALT = part('Picture description', 'คำอธิบายภาพ', 200);
 const ITEM_PARTS = {
   stats: { label: part('Label of number', 'คำอธิบายตัวเลขที่', 80) },
   cards: { title: part('Heading of card', 'หัวข้อการ์ดที่', 120), text: part('Text of card', 'ข้อความการ์ดที่', 400, true), tag: part('Tag of card', 'ป้ายกำกับการ์ดที่', 40), alt: ALT },
-  people: { name: part('Name of person', 'ชื่อคนที่', 120), role: part('Role of person', 'ตำแหน่งคนที่', 120), note: part('Note on person', 'หมายเหตุคนที่', 200), alt: ALT },
+  people: { name: personal('Name of person', 'ชื่อคนที่', 120), role: personal('Role of person', 'ตำแหน่งคนที่', 120), note: personal('Note on person', 'หมายเหตุคนที่', 200), alt: { ...ALT, personal: true } },
   items: { question: part('Question', 'คำถามที่', 200), answer: part('Answer', 'คำตอบที่', 800, true) },
   pictures: { caption: part('Caption of picture', 'คำบรรยายภาพที่', 200), alt: ALT },
 };
@@ -131,7 +132,7 @@ function slotsOf(b) {
 function blockFields(blocks, prefix = '', nameOf = (n) => n) {
   return blocks.flatMap((b, i) => slotsOf(b).map((slot) => {
     const name = slot.n ? { en: `${slot.part.name.en} ${slot.n}`, th: `${slot.part.name.th} ${slot.n}` } : slot.part.name;
-    return { path: `${prefix}blocks.${slotHash(b.type, slot)}.${slot.key}`, name: nameOf(sectionName(i, name)), value: slot.value, max: slot.part.max, multiline: slot.part.multiline === true };
+    return { path: `${prefix}blocks.${slotHash(b.type, slot)}.${slot.key}`, name: nameOf(sectionName(i, name)), value: slot.value, max: slot.part.max, multiline: slot.part.multiline === true, byHand: slot.part.personal === true };
   }));
 }
 
@@ -291,7 +292,7 @@ function facultyFields(f) {
     ...f.pages.flatMap((p) => [
       { path: `pages.${p.id}.title`, name: pageName(p, N.pageTitle), value: p.title, max: 120 },
       ...blockFields(p.blocks, `pages.${p.id}.`, (n) => pageName(p, n)),
-    ]),
+    ].map((x) => (p.published === false ? { ...x, byHand: true } : x))),
   ];
 }
 
@@ -321,7 +322,7 @@ registerSource('facultySites', {
   name: { en: 'Faculty websites', th: 'เว็บไซต์คณะและหน่วยงาน' },
   list(ctx) {
     if (!ctx.facultySites) return [];
-    return ctx.facultySites.list().map((f) => ({ id: f.code, label: f.faculty, fields: facultyFields(f) }));
+    return ctx.facultySites.list().map((f) => ({ id: f.code, label: f.faculty, published: f.published, fields: facultyFields(f) }));
   },
   save(ctx, id, path, lang, text, by) {
     const current = ctx.facultySites && ctx.facultySites.get(id);
@@ -350,6 +351,7 @@ registerSource('sitePosts', {
     const home = ctx.sitePages.get('index');
     return [...(home ? [home] : []), ...ctx.sitePages.list()].map((p) => ({
       id: p.slug,
+      published: p.published,
       label: p.slug === 'index' ? both(N.homePage, { en: p.title.en || p.title.th, th: p.title.th || p.title.en }) : p.title,
       fields: postFields(p),
     }));

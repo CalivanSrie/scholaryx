@@ -10,13 +10,17 @@ const crypto = require('node:crypto');
 const net = require('node:net');
 const { decodeCbor } = require('./cbor');
 const { HttpError } = require('./http');
+const { forwardedOf } = require('./security');
+const { sameSecret } = require('./same-secret');
+const { isStrict } = require('./strict-mode');
 
 const FLAG_UP = 0x01; // user was present
 const FLAG_UV = 0x04; // user was verified (fingerprint, face, device PIN)
 const FLAG_BS = 0x10; // passkey is synced (backed up)
 const FLAG_AT = 0x40; // attested credential data included
 
-const ALGORITHMS = [-7, -8, -257];
+const RS256 = -257;
+const algorithms = () => (isStrict() ? [-7, -8] : [-7, -8, RS256]);
 const TRANSPORTS = new Set(['internal', 'hybrid', 'usb', 'nfc', 'ble', 'smart-card']);
 
 const bad = (code = 'bad_passkey_data', status = 400) => new HttpError(status, code);
@@ -62,20 +66,23 @@ function coseToJwk(cose) {
     jwk = { kty: 'EC', crv: 'P-256', x: part(-2), y: part(-3) };
   } else if (kty === 1 && alg === -8 && cose.get(-1) === 6) {
     jwk = { kty: 'OKP', crv: 'Ed25519', x: part(-2) };
-  } else if (kty === 3 && alg === -257) {
+  } else if (kty === 3 && alg === RS256 && algorithms().includes(alg)) {
     jwk = { kty: 'RSA', n: part(-1), e: part(-2) };
   } else {
     throw bad('passkey_type_not_supported');
   }
+  let key;
   try {
-    crypto.createPublicKey({ key: jwk, format: 'jwk' });
+    key = crypto.createPublicKey({ key: jwk, format: 'jwk' });
   } catch {
     throw bad();
   }
+  if (jwk.kty === 'RSA' && key.asymmetricKeyDetails.modulusLength < 2048) throw bad('passkey_type_not_supported');
   return { alg, jwk };
 }
 
 function verifySignature({ alg, jwk }, data, signature) {
+  if (!algorithms().includes(alg)) return false;
   try {
     const key = crypto.createPublicKey({ key: jwk, format: 'jwk' });
     return crypto.verify(alg === -8 ? null : 'sha256', data, key, signature);
@@ -102,7 +109,7 @@ function assertFlags(authData) {
 }
 
 function assertRpId(authData, rpId) {
-  if (!authData.rpIdHash.equals(sha256(rpId))) throw bad('passkey_wrong_site', 403);
+  if (!sameSecret(authData.rpIdHash, sha256(rpId))) throw bad('passkey_wrong_site', 403);
 }
 
 /**
@@ -111,10 +118,7 @@ function assertRpId(authData, rpId) {
  * Browsers refuse passkeys on bare IP addresses, so those are rejected with a clear code.
  */
 function siteFor(req, { passkey = {}, server = {}, publicUrl = '', appOrigins = [] }) {
-  const forwardedHost = server.trustProxy && typeof req.headers['x-forwarded-host'] === 'string'
-    ? req.headers['x-forwarded-host'].split(',')[0].trim()
-    : '';
-  const hostHeader = forwardedHost || req.headers.host || '';
+  const hostHeader = forwardedOf(req, 'host', server.trustProxy) || req.headers.host || '';
   const hostname = hostHeader.replace(/:\d+$/, '').replace(/^\[(.*)\]$/, '$1').toLowerCase();
   // Order: explicit passkey site name → the public address set in the back office → the browser's address.
   const publicSite = publicUrl ? new URL(publicUrl) : null;
@@ -126,10 +130,7 @@ function siteFor(req, { passkey = {}, server = {}, publicUrl = '', appOrigins = 
   if (!origins && publicSite) origins = passkey.rpId ? [publicSite.origin, ...listed] : [publicSite.origin];
   if (!origins && hostname !== String(rpId).toLowerCase()) origins = listed;
   if (!origins) {
-    const forwardedProto = server.trustProxy && typeof req.headers['x-forwarded-proto'] === 'string'
-      ? req.headers['x-forwarded-proto'].split(',')[0].trim()
-      : '';
-    const proto = forwardedProto || (server.secureCookies ? 'https' : 'http');
+    const proto = forwardedOf(req, 'proto', server.trustProxy) || (server.secureCookies ? 'https' : 'http');
     origins = [`${proto}://${hostHeader}`, ...listed];
   }
   return { rpId, origins: [...origins, ...appOrigins] };
@@ -140,7 +141,7 @@ function cleanTransports(list) {
 }
 
 module.exports = {
-  ALGORITHMS,
+  algorithms,
   FLAG_BS,
   b64url,
   sha256,

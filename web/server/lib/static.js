@@ -7,6 +7,7 @@ const zlib = require('node:zlib');
 const { promisify } = require('node:util');
 const { pipeline } = require('node:stream/promises');
 const { isCurrentVersion } = require('./asset-version');
+const { createTurns } = require('./turns');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -14,7 +15,7 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
-  '.svg': 'image/svg+xml',
+  '.svg': 'image/svg+xml; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.webp': 'image/webp',
@@ -93,7 +94,35 @@ function encodingFor(req) {
   return '';
 }
 
-function packedBody(filePath, etag, encoding, size) {
+const PAGES_WAITING = 20;
+const packTurns = createTurns({ atOnce: 1, waitingMost: 200 });
+
+async function openFile(filePath) {
+  const handle = await fsp.open(filePath, 'r').catch(() => null);
+  if (!handle) return null;
+  try {
+    const stat = await handle.stat();
+    if (stat.isFile()) return { handle, stat };
+  } catch (err) {
+    await handle.close().catch(() => {});
+    throw err;
+  }
+  await handle.close().catch(() => {});
+  return null;
+}
+
+async function withOpenFile(filePath, send) {
+  const opened = MIME[path.extname(filePath).toLowerCase()] ? await openFile(filePath) : null;
+  if (!opened) return false;
+  try {
+    await send(opened);
+  } finally {
+    await opened.handle.close().catch(() => {});
+  }
+  return true;
+}
+
+function packedBody(handle, filePath, etag, encoding, size) {
   const key = `${filePath}\0${etag}\0${encoding}`;
   const hit = packed.get(key);
   if (hit) {
@@ -101,9 +130,9 @@ function packedBody(filePath, etag, encoding, size) {
     packed.set(key, hit);
     return hit.made;
   }
-  const made = fsp.readFile(filePath).then((raw) => (encoding === 'br'
+  const made = handle.readFile().then((raw) => packTurns.run(() => (encoding === 'br'
     ? brotli(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length } })
-    : gzip(raw, { level: 9 })));
+    : gzip(raw, { level: 9 }))));
   const entry = { made, size };
   const drop = (name) => {
     const old = packed.get(name);
@@ -134,23 +163,18 @@ function sendText(req, res, status, headers, body) {
     res.writeHead(status, { ...headers, Vary: vary, ...(used ? { 'Content-Encoding': used } : {}), 'Content-Length': out.length });
     res.end(req.method === 'HEAD' ? undefined : out);
   };
-  if (!encoding) {
+  if (!encoding || packTurns.waiting() >= PAGES_WAITING) {
     finish(raw, '');
     return Promise.resolve();
   }
-  return new Promise((resolve) => {
-    const pack = encoding === 'br' ? zlib.brotliCompress : zlib.gzip;
-    pack(raw, encoding === 'br' ? MADE_BR : MADE_GZIP, (err, out) => {
-      if (err) finish(raw, '');
-      else finish(out, encoding);
-      resolve();
-    });
-  });
+  return packTurns.run(() => (encoding === 'br' ? brotli(raw, MADE_BR) : gzip(raw, MADE_GZIP)))
+    .then((out) => finish(out, encoding), () => finish(raw, ''));
 }
 
-async function sendFile(req, res, filePath, { headers = {} } = {}) {
-  const stat = await fsp.stat(filePath).catch(() => null);
-  if (!stat || !stat.isFile()) return false;
+const sendFile = (req, res, filePath, options) => withOpenFile(filePath, (file) => sendOpenFile(req, res, filePath, file, options));
+
+async function sendOpenFile(req, res, filePath, { handle, stat }, { headers: given = {}, seen = null } = {}) {
+  const headers = !seen || (seen.mtimeMs === stat.mtimeMs && seen.size === stat.size) ? given : { ...given, 'Cache-Control': 'no-cache' };
   // "no-cache" makes the browser ask again each time; the tag lets it hear "not changed" (304) instead of
   // downloading every style sheet and script again on every page.
   const validators = validatorsOf(stat);
@@ -161,16 +185,16 @@ async function sendFile(req, res, filePath, { headers = {} } = {}) {
   if (notChanged(req, stat, validators.ETag)) {
     res.writeHead(304, cache);
     res.end();
-    return true;
+    return;
   }
   const type = MIME[ext] || 'application/octet-stream';
   const encoding = compressible && stat.size >= COMPRESS_MIN && stat.size <= COMPRESS_MAX ? encodingFor(req) : '';
   if (encoding) {
-    const body = await packedBody(filePath, validators.ETag, encoding, stat.size).catch(() => null);
+    const body = await packedBody(handle, filePath, validators.ETag, encoding, stat.size).catch(() => null);
     if (body) {
       res.writeHead(200, { 'Content-Type': type, 'Content-Encoding': encoding, 'Content-Length': body.length, ...cache });
       res.end(req.method === 'HEAD' ? undefined : body);
-      return true;
+      return;
     }
   }
   res.writeHead(200, {
@@ -178,27 +202,28 @@ async function sendFile(req, res, filePath, { headers = {} } = {}) {
     'Content-Length': stat.size,
     ...cache,
   });
-  if (req.method === 'HEAD') {
+  if (req.method === 'HEAD' || stat.size === 0) {
     res.end();
-    return true;
+    return;
   }
-  await sendStream(fs.createReadStream(filePath), res);
-  return true;
+  await sendStream(partOf(filePath, handle, 0, stat.size - 1), res);
 }
+
+const partOf = (filePath, handle, start, end) => fs.createReadStream(filePath, { fd: handle, start, end });
 
 /**
  * Sends a public picture or clip (/media/…).
  * Answers byte ranges (one range), so a clip can start playing and jump to any point without
  * downloading the whole file first.
  */
-async function sendMedia(req, res, filePath, { cache = PUBLIC_MEDIA_CACHE } = {}) {
-  const stat = await fsp.stat(filePath).catch(() => null);
-  if (!stat || !stat.isFile()) return false;
+const sendMedia = (req, res, filePath, options) => withOpenFile(filePath, (file) => sendOpenMedia(req, res, filePath, file, options));
+
+async function sendOpenMedia(req, res, filePath, { handle, stat }, { cache = PUBLIC_MEDIA_CACHE } = {}) {
   const validators = validatorsOf(stat);
   if (notChanged(req, stat, validators.ETag)) {
     res.writeHead(304, { 'Cache-Control': cache, ...validators });
     res.end();
-    return true;
+    return;
   }
   const headers = {
     'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
@@ -223,7 +248,7 @@ async function sendMedia(req, res, filePath, { cache = PUBLIC_MEDIA_CACHE } = {}
     if (start > end || start >= stat.size) {
       res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
       res.end();
-      return true;
+      return;
     }
     status = 206;
     headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`;
@@ -232,10 +257,9 @@ async function sendMedia(req, res, filePath, { cache = PUBLIC_MEDIA_CACHE } = {}
   res.writeHead(status, headers);
   if (req.method === 'HEAD' || stat.size === 0) {
     res.end();
-    return true;
+    return;
   }
-  await sendStream(fs.createReadStream(filePath, { start, end }), res);
-  return true;
+  await sendStream(partOf(filePath, handle, start, end), res);
 }
 
 module.exports = { safeJoin, sendFile, sendMedia, sendText, encodingFor, MIME, PUBLIC_MEDIA_CACHE };

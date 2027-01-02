@@ -1,9 +1,11 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { shareAttempts } = require('../../server/lib/attempts');
 const { hashPassword } = require('../../server/lib/password');
 const { createNetwork } = require('../../server/lib/network');
 const { createFailureLock, createSpreadLimit, createRateLimiter } = require('../../server/lib/rate-limit');
@@ -84,13 +86,82 @@ async function signInLockChecks({ check }) {
     assert.equal(await bench.login('198.51.100.10', '64009001', 'right password 2569'), 200, 'home still gets in');
 
     const neighbour = [];
+    const before = bench.checked();
     for (let i = 1; i <= 6; i++) neighbour.push(await bench.login(`2001:db8:aa:1::${100 + i}`, '64009001', `guess ${i}`));
-    assert.deepEqual(neighbour, [...Array(5).fill('invalid_credentials'), 429], 'someone on the phone\'s /64 gets twice the tries, then waits');
+    assert.equal(bench.checked() - before, 6, 'someone on the phone\'s /64 gets twice the tries, then waits');
+    assert.deepEqual(neighbour, Array(6).fill(429), 'and is told only what a stranger is told');
     assert.equal(await bench.login('2001:db8:aa:1::5', '64009001', 'right password 2569'), 429, 'that address now waits too');
+    assert.equal(bench.checked() - before, 6);
     assert.equal(await bench.login('198.51.100.10', '64009001', 'right password 2569'), 200, 'the other known address is not affected');
 
+    const again = bench.checked();
     const parallel = await Promise.all(Array.from({ length: 50 }, (_, i) => bench.login('198.51.100.10', '64009001', `again ${i}`)));
-    assert.equal(tally(parallel).invalid_credentials, 5, 'many at once from home also stop at its allowance');
+    assert.equal(bench.checked() - again, 6, 'many at once from home also stop at its allowance');
+    assert.deepEqual(tally(parallel), { 429: 50 });
+  });
+
+  await check('sign-in lock: the answers to wrong passwords do not tell an account from a made-up name: its student number then its email, an address full of names, an account that waits', async () => {
+    const security = { loginMaxAttempts: 3, loginMaxAttemptsPerAddress: 40, loginAccountLock: { maxFailures: 7, firstWaitMinutes: 10, maxWaitMinutes: 60 } };
+    const same = async (what, run) => {
+      const real = await signInBench({ security });
+      assert.equal(await real.login('198.51.100.10', '64009001', 'right password 2569'), 200, 'the person signs in there');
+      const other = await signInBench({ security });
+      const [seen, made] = await Promise.all([run(real, '64009001', 'a@example.edu'), run(other, '64009009', 'z@example.edu')]);
+      assert.deepEqual(seen, made, what);
+      return { real, seen };
+    };
+    const times = async (n, fn) => {
+      const out = [];
+      for (let i = 1; i <= n; i += 1) out.push(await fn(i));
+      return out;
+    };
+    for (const [address, kind] of [['198.51.100.10', 'an address the person has used'], ['198.51.100.99', 'another address']]) {
+      const { seen } = await same(`student number, then email, from ${kind}`, async (bench, number, email) => [
+        ...await times(4, (i) => bench.login(address, number, `guess ${i}`)),
+        ...await times(4, (i) => bench.login(address, email, `guess ${i}`)),
+        await bench.login(address, email.toUpperCase(), 'last'),
+      ]);
+      assert.deepEqual(tally(seen), { invalid_credentials: 6, 429: 3 });
+
+      const { real, seen: refused } = await same(`an address full of names, ${kind}`, async (bench, number, email) => {
+        await times(19, (i) => bench.login(address, `made-up-${i}`, 'guess'));
+        return [await bench.login(address, number, 'guess'), await bench.login(address, email, 'guess'), await bench.login(address, email, 'guess'), await bench.login(address, number, 'guess')];
+      });
+      assert.deepEqual(refused, ['invalid_credentials', 429, 429, 'invalid_credentials']);
+      const own = address === '198.51.100.10';
+      assert.equal(await real.login('198.51.100.10', 'A@Example.edu', 'right password 2569'), own ? 429 : 200, own ? 'the wrong tries came from there and used up what that address may try' : 'the right password still works where the person signed in before');
+    }
+
+    const { real, seen } = await same('an account that waits after wrong passwords from many places', async (bench, number, email) => {
+      const out = await times(7, (i) => bench.login(`192.0.2.${i}`, number, 'guess'));
+      const slow = [];
+      for (const [address, name] of [['198.51.100.10', number], ['198.51.100.77', number], ['198.51.100.10', email], ['198.51.100.77', email]]) {
+        const from = Date.now();
+        out.push(await bench.login(address, name, 'guess'));
+        if (out.at(-1) === 429) slow.push(Date.now() - from > 900);
+      }
+      return [out, slow];
+    });
+    assert.deepEqual(seen[0].slice(-5), [429, 429, 429, 'invalid_credentials', 'invalid_credentials']);
+    assert.deepEqual(seen[1], [true, true], 'a refusal takes a set time, whether the password was looked at or not');
+    assert.equal(await real.login('198.51.100.10', '64009001', 'right password 2569'), 200);
+    assert.equal(await real.login('198.51.100.55', 'a@example.edu', 'right password 2569'), 'invalid_credentials', 'while the account waits, a new address does not learn that the password is right');
+  });
+
+  await check('sign-in lock: one sign-in clears the wrong tries of both names from that address, and tries that could not be checked count for nothing', async () => {
+    const bench = await signInBench();
+    for (let i = 0; i < 9; i += 1) await bench.login('198.51.100.10', '64009001', `guess ${i}`);
+    assert.equal(await bench.login('198.51.100.10', 'a@example.edu', 'right password 2569'), 200);
+    for (let i = 0; i < 9; i += 1) assert.equal(await bench.login('198.51.100.10', '64009001', `guess ${i}`), 'invalid_credentials');
+    assert.equal(await bench.login('198.51.100.10', '64009001', 'right password 2569'), 200);
+    const real = crypto.scrypt;
+    try {
+      crypto.scrypt = (...args) => args.at(-1)(Object.assign(new Error('no room'), { code: 'no_room' }));
+      for (let i = 0; i < 30; i += 1) assert.equal(await bench.login('198.51.100.44', '64009002', 'other password 2569'), 'no_room');
+    } finally {
+      crypto.scrypt = real;
+    }
+    assert.equal(await bench.login('198.51.100.44', '64009002', 'other password 2569'), 200);
   });
 
   await check('sign-in lock: one address may fail on only so many different accounts; names already tried and known accounts still work', async () => {
@@ -109,6 +180,57 @@ async function signInLockChecks({ check }) {
     for (let i = 1; i <= 50; i++) await home.login('203.0.113.4', `made-up-${i}`, 'guess');
     assert.equal(await home.login('203.0.113.4', '64009001', 'right password 2569'), 429, 'a new account from that address waits');
     assert.equal(await home.login('203.0.113.4', '64009002', 'other password 2569'), 200, 'an account that signed in there before does not');
+  });
+
+  await check('sign-in lock: a wrong password costs the same hash work and the same database questions for a current hash, an old one, one that cannot be read, an account without a password and a name that is no account', async () => {
+    const legacy = (p) => {
+      const salt = crypto.randomBytes(16).toString('base64url');
+      const key = crypto.scryptSync('right password 2569', salt, 64, { N: 16384, r: 8, p });
+      return `scrypt$${p === 1 ? '16384' : `16384:8:${p}`}$${salt}$${key.toString('base64url')}`;
+    };
+    const person = (id, passwordHash) => ({ id, studentId: id, email: `${id}@example.edu`, name: id, role: 'student', passwordHash });
+    const users = [
+      person('now', await hashPassword('right password 2569')), person('old-one', legacy(1)), person('old-five', legacy(5)),
+      person('unreadable', 'none'), person('no-password', ''),
+    ];
+    const asked = [];
+    const answers = { attemptBlocked: false, takeAttempt: 0, takeSpread: 'new', beginGuess: 0, failGuess: { wait: 0, trips: 0 }, hasMark: false, sweepAttempts: 0 };
+    const db = { async findUserByLogin(id) { return users.find((u) => u.studentId === id) || null; } };
+    for (const m of ['takeAttempt', 'attemptBlocked', 'undoAttempt', 'resetAttempt', 'takeSpread', 'removeSpread', 'beginGuess', 'releaseGuess', 'succeedGuess', 'failGuess', 'restoreGuess', 'saveMark', 'hasMark', 'sweepAttempts']) {
+      db[m] = async () => {
+        asked.push(m);
+        return answers[m];
+      };
+    }
+    const stop = await shareAttempts(db);
+    const real = crypto.scrypt;
+    let work = 0;
+    try {
+      const routes = {};
+      const settings = { privateDir: '', get: () => ({}), audit() {}, secret: () => 'a-test-key-for-names' };
+      require('../../server/api/auth').register((method, url, handler) => { routes[`${method} ${url}`] = handler; }, {
+        db, settings, auth: { startSession() {} }, config: { app: { server: {}, security: {} } }, access: { homePath: () => '/' }, secondStep: { begin() {} }, network: createNetwork({ settings }),
+      });
+      const ask = (identifier) => outcome(routes['POST /api/auth/login']({ req: { headers: {}, socket: { remoteAddress: '198.51.100.5' } }, res: {}, body: { identifier, password: 'a guess' } }));
+      await ask('warm-up');
+      crypto.scrypt = (...args) => {
+        const { N, r, p } = args[3];
+        work += N * r * p;
+        return real(...args);
+      };
+      const costs = {};
+      for (const name of ['now', 'old-one', 'old-five', 'unreadable', 'no-password', 'no-such-account']) {
+        work = 0;
+        asked.length = 0;
+        assert.equal(await ask(name), 'invalid_credentials', name);
+        costs[name] = { work, asked: asked.toSorted().join(' ') };
+      }
+      for (const [name, cost] of Object.entries(costs)) assert.deepEqual(cost, costs['no-such-account'], name);
+      assert.ok(work > 0 && costs['no-such-account'].asked.includes('hasMark'));
+    } finally {
+      crypto.scrypt = real;
+      stop();
+    }
   });
 
   await check('sign-in lock: the change history keeps a typed name only when it is an account', async () => {

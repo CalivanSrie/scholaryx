@@ -8,6 +8,7 @@ const { createAcademics } = require('../academics');
 const { createBase, sha, addDays, daysBetween, readIntSettings } = require('../exams/common');
 const { createLive, personal } = require('../exams/live');
 const { createFileArea } = require('../assistance/files');
+const { turnFor } = require('../upload-quota');
 
 const TYPES = { class: 'absences.class', makeup: 'absences.makeup', termleave: 'absences.termleave' };
 const KINDS = ['class', 'missed_exam', 'term_leave'];
@@ -117,7 +118,7 @@ function createAbsenceService({ db, settings, access, features = null, engine = 
     if (!svc.isStudent(user) || !files) throw svc.fail(404, 'not_found');
     store.requireKey();
     try {
-      const ref = await files.save(user.id, buffer);
+      const ref = await files.save(user.id, buffer, { turn: turnFor(uploads, user, buffer) });
       return { evidence: { id: ref.id, size: ref.size, type: ref.ext } };
     } catch (err) {
       if (err.code === 'records_key_missing') throw svc.fail(503, 'records_key_missing');

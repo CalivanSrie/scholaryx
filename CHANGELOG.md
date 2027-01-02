@@ -7,6 +7,167 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.4.0] - 2027-01-02
+
+A round about security. Updating is advised to everybody: two of the faults below let a stranger hold up or stop the
+server. Updating from 1.3.0: back up first. What needs something from you is in
+[docs/UPDATING.md](docs/UPDATING.md#changes-since-v100).
+
+### Added
+
+- `docs/SECURITY-DESIGN.md`: what each protection level requires, who may see and change which field, the policy and list
+  of keys, the limits on heavy work, and a list of the logs. It also lists what is looked at besides a right (addresses,
+  times, tries), the longest waits for every service the server connects to, and when to move to another algorithm.
+- `docs/DATA-CHECKS.md`: what a value must look like, which values must agree, and how much one person may do.
+- `SECURITY.md` and `docs/SECURITY-DESIGN.md` list every way in, what a browser must know, every kind of upload and why the
+  bot check loads one script from outside. `docs/DATA-INVENTORY.md` gives every activity a level and names every table.
+- The owner of an account gets a mail when the way it signs in changes (two-step sign-in, backup codes, passkeys, university
+  account, a password or email address set by an administrator), after a sign-in that looks unusual (after five wrong
+  tries, after months without use, or the right password without the second step), and two days before a temporary
+  password or an invitation ends.
+- **Strict mode** (`SCX_STRICT=1`, off as installed): stricter rules for codes, university sign-in, passkeys, calendar links,
+  uploads, webhooks, the demo data set and links to other websites. Each one stops something that works today and is
+  described in `.env.example`.
+- The public website and the pages for applicants can have host names of their own (`SCX_WEBSITE_URL`, `SCX_APPLY_URL`, empty
+  as installed). Nobody can sign in there, so a fault in a public page does not reach people who are signed in.
+- New administrator rights wait until a second administrator agrees (`npm run admin:confirm` where there is only one).
+- **Admin → Security → Every account must use two-step verification** asks the second step of everybody.
+- A university account can be unlinked under My account, while a password or a passkey remains, and by an administrator.
+- The server log and the change history can go to a log service as they are written (`SCX_LOG_TO`, syslog over TLS), and the
+  server log can be JSON (`SCX_LOG_JSON`). One number links a request in the history, the record of visits and the server log.
+- The server can answer https by itself, and let in only a proxy that shows a certificate (`SCX_HTTPS`). It can show its own
+  certificate to the database, the virus scanner and the log service, and reach a scanner over TLS.
+- Every secret can come from a file, as key vaults, Docker and Kubernetes hand them over (`<name>_FILE`).
+- Every answer of the API for other systems is signed for the key that asked.
+- A package of a release without the automated checks, the sample university and the demo data set
+  (`web/deploy/release/make-package.js`), and a workflow that signs a proof of where it was made.
+- Browsers report what the content policy stopped, and the server log tells it once a minute.
+- The sign-in page tells people whose browser is too old or has no JavaScript.
+- `npm run uploads:organize -- --restored`: for older files or an older database put back by hand.
+
+### Changed
+
+- Teachers must turn on two-step sign-in, like administrators and staff.
+- With email set up, resetting somebody's password sends them a one-time link and shows the administrator no password.
+- An administrator who resets somebody's two-step sign-in chooses how the person was recognised; the history keeps it.
+- A session works only in the browser it began in, and gets a new token after a password or code was given again.
+- Religion, blood group, disability and family income in a student record are covered until somebody asks to see each one.
+- When a session ends, the page is taken out of the document, not only hidden, and comes back for the same person only.
+- A PDF or Word file that names its author is kept only after the sender agrees.
+- What one person keeps in all places together is limited to 5 GB and 5,000 files.
+- Sending, closing and offering a registration, and payments, grades, awards and bookings with their approval, are each saved
+  in one step, so a fault in the middle leaves nothing half done. Two approvals at once no longer give one seat twice.
+- Values and files stored before encryption are encrypted when the server starts. When none is left, anything that is not
+  encrypted is refused. Every backup file has a key of its own, and backup codes are hashed like passwords.
+- The server names keys older than 2 years and keys typed by hand. Cipher and seal of new data can be chosen in `.env`.
+- Wrong passwords and codes on the way to a change are written to the change history, with the address of every entry.
+- On https all cookies begin with `__Host-`. The language and the roll-call device move to the new names by themselves.
+- The exact name of the university sign-in provider is kept, and answers under another name are refused.
+- A new rule for how long data is kept covers files for credit transfer, theses and integrity cases that nothing uses. Like
+  every such rule it is off until the privacy office turns it on.
+- On Android, only the chosen server and the app itself can use the functions of the phone, and no notice appears after
+  signing out. The build compares Gradle and its packages with their SHA-256 sums.
+
+- Every refusal for lack of a right is written to the change history, not only some kinds. The refused requests of one
+  address are still counted together.
+- Password hashes take twice the memory (32 MB each). Each one moves at the next sign-in. At most two are worked out at
+  once; when very many people sign in at the same moment, some are asked to try again.
+- A password is checked exactly as it was typed. One of more than 256 characters is refused; before, the rest was cut off.
+- The answers to wrong passwords no longer tell whether an account exists. Somebody who enters the student number and then
+  the email address has the tries of both, and a refusal takes one second.
+- A link from another website to the university sign-in opens the sign-in page, where the person presses the button.
+- When no database connection is free for 15 seconds, the answer is "try again" (503) instead of a page that never ends.
+- Mail goes out four letters at a time. A link to set a new password goes before other mail.
+- A calendar link is sent with `Cache-Control: no-store`.
+- `SCX_IDLE_MINUTES` changes only the roles it names, and a wrong value is left out with a warning. Before, a wrong value
+  turned signing out after a while off for everybody.
+- Plain http addresses for programs (`/i18n/`, `/.well-known/`) are answered 403, not sent on to https.
+- Behind Cloudflare, `X-Forwarded-Host` counts only when the tunnel changes `Host` to this computer.
+- The first visible sheet of an Excel file is imported, and Excel files that two programs could read differently are
+  refused.
+- An administrator with two-step sign-in on enters the password and a code before setting somebody's password or email
+  address, resetting their two-step sign-in, removing their passkeys or turning their account on again. Linking one's own
+  university account asks for both too.
+- A new password may not consist only of the names of the system, the university, its address and the roles.
+- An answer "not found" to a signed-in person who asked for something that is not there or not theirs is written to the
+  change history.
+- Requests held back by a limit, with the wrong kind of body or without the bot check are written down too: those of
+  signed-in people in the change history, those of strangers counted in the server log.
+- Functions that need a sign-in no longer answer a browser that was sent there by another website. Pages still do.
+- A temporary password made by an administrator cannot be chosen again later as one's own.
+- A role without the right to send requests cannot send, open or change any, and staff who also teach cannot name themselves as the
+  teacher who signs. Teachers no longer receive the sign-in names of the others who teach a class with them.
+- Parts of pages (styles, scripts, pictures) asked for over plain http are answered 403. Pages still lead to https.
+- Files in `web/public` of a kind the site does not use are no longer sent out.
+- Pages of signed-in people and pictures that are not published cannot be put into pages of other sites.
+- Wrong sign-in tries before an unusual sign-in are counted over all server processes when the database is PostgreSQL.
+- A scheduled job that ran too long or lost its right to run cannot use the database any more.
+- The overview for administrators and System health name only the main version of Node.js.
+- With two-step sign-in on, a new password, passkeys, new backup codes, turning two-step off and signing out other devices
+  ask for the password and a code. Approvals and other daily work ask for one of them, as before.
+- The owner of an account gets a mail when its password changes.
+- Teachers are signed out after 60 minutes without use. To keep the old way, set `session.idleMinutes.teacher` to `0` in
+  `app.json` of the private folder.
+- Turning an account on again and moving it to another faculty ask for the administrator's password, and a new email
+  address given by an administrator signs the person out everywhere.
+- Every line of the server log starts with the time in UTC and a level. Adjust programs that read the log.
+- Behind several proxies, only the part of `X-Forwarded-Host` and `X-Forwarded-Proto` that your own proxy added counts
+  (`SCX_TRUST_PROXY_HOPS`). A public form that sends one field twice is refused.
+- When a session ends while text is still unsent, the page is hidden until the same person signs in again, also in the
+  other tabs. The text is kept for that person. Before, the box could be closed and the page read.
+- New passwords are also compared with 5,897 well-known leaked passwords of 10 or more characters.
+- Word and Excel files whose XML is not UTF-8 or UTF-16, or that declare another encoding, are refused.
+- A page that is left open hides itself when its session ends, without waiting for a touch.
+- When an admin removes the fingerprint or face sign-in of a person, that person is also signed out on every device.
+- Removing one of your own passkeys signs out your other devices, and the question before it says so.
+- Turning two-step sign-in off and making new backup codes sign out the other devices, and signing out one other device
+  asks for the password or a code first.
+- The Android app is not copied to a new phone, its release build refuses unencrypted connections, and signing out removes
+  the calendar file and the photos it still held.
+
+### Fixed
+
+- **A message of many spaces on the public contact forms could hold up the server for seconds, without a sign-in.** So
+  could long runs of spaces or combining marks in other texts and imported files.
+- **The server stopped when PostgreSQL closed a connection that was not in use.** It now goes on and opens a new one.
+- The Android app asked for the sign-in again when it was closed within a few seconds after signing in.
+- The button for the sample accounts of a demo site did nothing when it was pressed before the page was ready.
+- An Excel file could name a sheet so that another sheet than the one a person sees was imported.
+- Several server processes that share one private folder no longer lose settings, mail or history entries of each other,
+  and a security notice is sent once.
+- A file that is replaced at the moment it is sent is sent whole, the old one or the new one.
+- A very long address leads to the sign-in page instead of an error.
+- Hidden characters in a name can no longer change how a line of the change history reads.
+- A comment or a text holding the word `stream` in a PDF no longer hides forms, attached files or 3D parts from the
+  upload check.
+- An import file gives staff of one faculty the same answer for every row of another faculty, so a guess about who is
+  enrolled where is no longer confirmed. The fee payment and admission score imports had the same gap.
+- "Sign out on all other devices" no longer makes the sign-in count as new. An account without a password could be kept
+  "just signed in" that way.
+- With the json database, one write that failed no longer stops every later one until a restart.
+- A fee item of another faculty can no longer be put on an invoice or in a fee rule.
+- A Word file can no longer hide a template from another website or a dangerous field behind a second attribute of the
+  same name. Files with such attributes are refused.
+- The record of visits keeps every page a person opens, also when the request calls itself a background one, except what
+  a page asks for by itself. Keys inside addresses stay hidden however the address is written, also in the change history.
+- University sign-in refuses tokens that are not sign-in tokens, provider keys shorter than 2048 bits and the metadata of
+  another Microsoft tenant. A passkey with an RSA key shorter than 2048 bits is refused.
+- Email addresses with control or separator characters are refused, and a cell of a downloaded CSV file can no longer
+  hide a formula behind an invisible character.
+- A form question can no longer take a name that turned its checks off, and spaces no longer choose the first option.
+- Answers to broken requests carry the same browser protections as pages.
+- The seat of a rejected registration request is given back also when the database failed the first time.
+- The translation service and the bot check are never followed to another address, so their keys stay with them.
+- Word and Excel files that hold links to other places on a disk are refused, and a mail server that never ends its
+  answer is cut off.
+- Names of downloaded files with an apostrophe, brackets or a star are written the way browsers expect.
+- Students no longer receive the sign-in names of their teachers with their course list. Lists for the office no longer
+  carry what no page shows: the email address of a student in a list of requests, the name under which the server keeps
+  the file of a form, and the values that protect the change history and the fee entries against changes.
+- An email address with `?` or `&` in it can no longer add receivers or text to a mail opened from a page.
+- Drafting a translation with AI no longer sends unpublished pages or the fields about a person, and the page says that a
+  name written inside a text goes with it.
+
 ## [1.3.0] - 2026-12-27
 
 Updating from 1.2.0: back up first. What needs something from you is in

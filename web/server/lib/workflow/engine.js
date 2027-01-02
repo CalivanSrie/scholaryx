@@ -628,7 +628,7 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
     return { error: blocked ? [409, 'already_decided'] : [403, 'not_your_step'] };
   }
 
-  async function start({ type, subjectUserId, createdBy, unitId, title, payload, context, id = null, returned = false, silent = false, migrated = false }) {
+  async function start({ type, subjectUserId, createdBy, unitId, title, payload, context, id = null, returned = false, silent = false, migrated = false, save = null }) {
     if (!ready()) throw new Error('workflow: the database adapter has no case methods (server/db/CONTRACT.md)');
     const def = types.get(type);
     if (!def) throw new Error(`workflow: unknown type "${type}"`);
@@ -665,7 +665,7 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
       c.history.push(event(when, 'returned'));
       events.activated = [];
     }
-    const saved = await createWithReference(db, c);
+    const saved = await createWithReference(save ? { createCase: save } : db, c);
     audit({ action: migrated ? 'workflow_migrated' : 'workflow_started', name: `${saved.reference} ${type}` }, creator);
     if (!silent) await announce(saved, events, creator);
     return saved;
@@ -825,7 +825,7 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
     }, { authorised, inactiveSubject });
   }
 
-  async function revise(caseId, change = {}, by) {
+  async function revise(caseId, change = {}, by, { save = null } = {}) {
     const user = await asUser(by);
     if (change.payload !== undefined) checkPayload(change.payload);
     for (let attempt = 0; attempt < RETRIES; attempt += 1) {
@@ -846,7 +846,7 @@ function createEngine({ db, access, settings = null, mail = null, now = Date.now
       await advance(next, when, events);
       let saved;
       try {
-        saved = await db.updateCase(c.id, {
+        saved = await (save || ((...args) => db.updateCase(...args)))(c.id, {
           payload, context, unitId, version, status: next.status, round: next.round, steps: next.steps, history: next.history, participants: next.participants,
         }, { expectedUpdatedAt: c.updatedAt });
       } catch (err) {

@@ -24,6 +24,7 @@ const { RateLimited } = require('./rate-limits');
 const { createRateLimiter, windowMinutesOf } = require('./rate-limit');
 const { asText, cut } = require('./text');
 const { answerOf } = require('./turnstile');
+const { isTyped, slowKey, saltOf } = require('./crypto-suites');
 
 const KINDS = ['contact', 'qa', 'feedback'];
 const STATUSES = ['new', 'read', 'answered', 'closed'];
@@ -55,6 +56,7 @@ const LOOKS_LIKE_HTML = {
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g;
 // A Google Maps "embed a map" link, the only kind of frame these pages may show.
 const MAP_EMBED = /^https:\/\/www\.google\.com\/maps\/embed\?[\w!.%:+=&,~-]{10,4000}$/;
+const MAP_CODE_MAX = 10000;
 // "Open in Google Maps": a normal Google Maps link or a short maps.app.goo.gl one.
 const MAP_LINK = /^https:\/\/(?:(?:www\.)?google\.(?:com|co\.th)\/maps|maps\.google\.(?:com|co\.th)|maps\.app\.goo\.gl|goo\.gl\/maps)(?:[/?#][^\s"'<>]*)?$/;
 
@@ -69,13 +71,14 @@ const DEFAULT_CATEGORIES = [
 /** One line of plain text: control characters out, spaces folded, cut to `max`. */
 const line = (v, max) => cut(asText(v).replace(CONTROL, '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim(), max);
 /** Text that keeps its paragraphs: line breaks stay (at most two in a row), control characters go. */
-const paragraphs = (v, max) => cut(asText(v).replace(/\r\n?/g, '\n').replace(CONTROL, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), max);
+const paragraphs = (v, max) => cut(asText(v).replace(/\r\n?/g, '\n').replace(CONTROL, '').replace(/(?<![ \t])[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), max);
 const tooLong = (v, max) => typeof v === 'string' && v.trim().length > max;
 
 /** A pasted "embed a map" code (<iframe src="…">) or its link, as the link; '' when it is not a Google Maps embed. */
 function mapEmbed(v) {
   if (typeof v !== 'string') return '';
   let s = v.trim();
+  if (s.length > MAP_CODE_MAX) return '';
   const fromFrame = /<iframe\b[^>]*\ssrc\s*=\s*["']([^"']+)["']/i.exec(s);
   if (fromFrame) s = fromFrame[1].replace(/&amp;/g, '&').trim();
   return MAP_EMBED.test(s) ? s : '';
@@ -263,7 +266,7 @@ function createMessages({ db, settings, mail, network = null, siteSettings, secu
         raw = fallbackKey;
       }
     }
-    return raw;
+    return isTyped(raw) ? slowKey(raw, saltOf(raw)) : raw;
   }
   const sign = (text) => crypto.createHmac('sha256', key()).update(text).digest('base64url');
 

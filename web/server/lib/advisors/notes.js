@@ -14,11 +14,17 @@ module.exports = function notes(svc) {
   };
   svc.sealTopic = (text) => {
     if (!text) return '';
-    return vault.hasKey('records') ? `s1:${vault.sealText('records', text)}` : `p1:${text}`;
+    if (vault.hasKey('records')) return `s1:${vault.sealText('records', text)}`;
+    if (vault.refusesPlain('records', 'text')) throw svc.fail(503, 'records_key_missing');
+    return `p1:${text}`;
   };
   svc.openTopic = (v) => {
     const s = String(v || '');
-    if (s.startsWith('p1:')) return s.slice(3);
+    if (s.startsWith('p1:')) {
+      if (!vault.refusesPlain('records', 'text')) return s.slice(3);
+      vault.plainRefused('records', 'text');
+      return '';
+    }
     if (!s.startsWith('s1:') || !vault.hasKey('records')) return '';
     try {
       return vault.openText('records', s.slice(3));

@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -63,7 +63,7 @@ async function uploadUnitChecks({ check }) {
     let routes;
     try {
       routes = routesOf(require('../../server/api/files'), {
-        db, uploads: { save: async () => 'x', remove: async () => {} }, access: {}, settings: { audit() {} }, config: { app: { server: {} } },
+        db, uploads: { save: async () => 'x', remove: async () => {} }, access: { require() {} }, settings: { audit() {} }, config: { app: { server: {} } },
       });
     } finally {
       if (before === undefined) delete process.env.SCX_UPLOAD_QUOTA_MB;

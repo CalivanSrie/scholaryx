@@ -30,6 +30,7 @@ function createIssues({ db, settings, access, features = null, uploads = null, l
   svc.timezone = () => AR.settingsOf(settings).timezone;
   svc.today = () => ER.dayOf(svc.clock(), svc.timezone());
   svc.rights = createRights({ access });
+  svc.uploads = uploads;
   svc.files = uploads && uploads.dir ? createFileArea(uploads.dir) : null;
   svc.org = () => ({ tree: access.tree(), rootId: access.tree().rootId });
   svc.config = () => S.fallback((settings.get() || {}).issues, svc.org());

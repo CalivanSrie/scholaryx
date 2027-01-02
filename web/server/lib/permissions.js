@@ -113,8 +113,11 @@ const LEGACY_ROLES = ['student', 'teacher', 'staff', 'admin'];
 const PRIMARY_ORDER = ['admin', 'staff', 'registrar', 'finance', 'dean', 'department_head', 'teacher', 'student'];
 const ROLE_ID = /^[a-z][a-z0-9_]{1,39}$/;
 
+const TWO_FACTOR_ROLES = ['admin', 'staff', 'teacher'];
+const twoFactorRolesOf = (appConfig = {}) => new Set(((appConfig.security || {}).twoFactor || {}).requiredRoles || TWO_FACTOR_ROLES);
+
 function defaultRoles(appConfig = {}) {
-  const required = new Set(((appConfig.security || {}).twoFactor || {}).requiredRoles || ['admin', 'staff']);
+  const required = twoFactorRolesOf(appConfig);
   const idle = ((appConfig.session || {}).idleMinutes) || {};
   return BUILT_IN_ROLES.map((r) => {
     const legacy = LEGACY_ROLES.includes(r.id);
@@ -143,5 +146,5 @@ function primaryRole(roleIds) {
 
 module.exports = {
   PERMISSIONS, GROUPS, KEYS, byKey, isAdminPermission, PROTECTED, RECORD_WRITES, PRIVILEGED, STAFF_WORK, ADMIN_OVERSEES, BUILT_IN_ROLES, BUILT_IN_IDS, LEGACY_ROLES, ADMIN_GRANTS,
-  PRIMARY_ORDER, ROLE_ID, defaultRoles, cleanPermissions, primaryRole,
+  PRIMARY_ORDER, ROLE_ID, twoFactorRolesOf, defaultRoles, cleanPermissions, primaryRole,
 };

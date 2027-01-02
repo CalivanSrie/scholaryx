@@ -10,17 +10,22 @@ const { ConflictError } = require('../db');
 const oidc = require('../lib/oidc');
 const { createPendingStarts, addressSlot } = require('../lib/pending-starts');
 const { RateLimited } = require('../lib/rate-limits');
-const { clientIp } = require('../lib/security');
-const { createProof } = require('../lib/proof');
+const { clientIp, askedOrigin } = require('../lib/security');
+const { createProof, confirmWith } = require('../lib/proof');
+const { isStrict } = require('../lib/strict-mode');
 const { serial } = require('../lib/records/self-grant');
 const { isLive } = require('../lib/demo-accounts');
 const { logText } = require('../lib/log-text');
 const { forgetResetLinks } = require('./reset');
+const { isPasskeyReady } = require('./passkey');
 
 const SECRET_NAME = 'SCX_SSO_CLIENT_SECRET';
 const COOKIE = 'scx_sso';
+const HOST = /^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$|^\[[0-9A-Fa-f:]+\](:\d{1,5})?$/;
 const PENDING_MS = 10 * 60 * 1000;
 const APP_CODE_MS = 2 * 60 * 1000;
+const CLOCK_MS = 60 * 1000;
+const OWN_PATH = /^\/(?![/\\])[^\\\s]*$/;
 const isAppKey = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 
 function ssoOf(settings) {
@@ -35,6 +40,20 @@ function isSsoReady(settings) {
 function isSsoConfigured(settings) {
   const sso = ssoOf(settings);
   return Boolean(sso.clientId && oidc.issuerFor(sso) && !oidc.isSharedTenant(sso) && settings.secret(SECRET_NAME));
+}
+
+const pinOf = (sso) => {
+  const pin = sso.issuerPin;
+  return pin && typeof pin === 'object' && typeof pin.is === 'string' && pin.for === oidc.issuerFor(sso) ? pin.is : '';
+};
+const providerOfSettings = (sso, options = {}) => oidc.discover(oidc.issuerFor(sso), { ...options, expected: pinOf(sso) });
+
+function pinIssuer(settings, issuer) {
+  const over = settings.getOverrides();
+  const sso = ssoOf(settings);
+  const pin = { for: oidc.issuerFor(sso), is: issuer };
+  if (pinOf(sso) === issuer) return;
+  settings.saveOverrides({ ...over, auth: { ...(over.auth || {}), sso: { ...((over.auth || {}).sso || {}), issuerPin: pin } } });
 }
 
 /**
@@ -67,7 +86,7 @@ async function isSsoUsable(settings) {
   let entry = health.get(issuer) || { ok: null, at: 0, pending: null };
   const fresh = entry.ok !== null && Date.now() - entry.at < (entry.ok ? HEALTH_OK_MS : HEALTH_DOWN_MS);
   if (!fresh && !entry.pending) {
-    const pending = oidc.discover(issuer, { fresh: true, local: !isLive(settings) })
+    const pending = providerOfSettings(ssoOf(settings), { fresh: true, local: !isLive(settings) })
       .then(() => noteHealth(issuer, true), (err) => noteHealth(issuer, false, err.message));
     entry = { ...entry, pending };
     health.set(issuer, entry);
@@ -89,6 +108,10 @@ async function isSsoUsable(settings) {
 async function testConnection(sso, settings = null) {
   const local = !isLive(settings);
   const doc = await oidc.discover(oidc.issuerFor(sso), { fresh: true, local });
+  const signs = doc.id_token_signing_alg_values_supported;
+  if (isStrict() && Array.isArray(signs) && !signs.some((a) => oidc.allowedAlgs().includes(a))) {
+    throw new oidc.OidcError('bad_discovery', `Strict mode (SCX_STRICT) needs a provider that signs with ${oidc.allowedAlgs().join(' or ')}; this one offers ${signs.slice(0, 10).join(', ')}`);
+  }
   const jwks = await oidc.fetchJson(doc.jwks_uri, { local });
   const keys = Array.isArray(jwks.keys) ? jwks.keys.length : 0;
   if (!keys) throw new oidc.OidcError('bad_discovery', 'The provider lists no signing keys');
@@ -141,9 +164,11 @@ function trustedEmail(sso, claims) {
 function linkProblem(user, subject, signedIn, matchBy = 'email', isStudent = (u) => u.role === 'student', isPrivileged = (u) => u.role === 'admin') {
   if (user.ssoSubject && providerOf(user.ssoSubject) === providerOf(subject)) return 'bound_to_another';
   const ownSession = Boolean(signedIn && signedIn.id === user.id);
+  if (user.ssoUnlinked === true && !ownSession) return 'unlinked_before';
   if (user.signedUp && user.passwordHash && !user.ssoSubject && !ownSession) return 'made_on_signup';
   if (matchBy === 'studentId' && !isStudent(user) && !ownSession) return 'not_a_student';
   if (!ownSession && isPrivileged(user)) return 'privileged_account';
+  if (!ownSession && isStrict()) return 'link_first';
   return '';
 }
 
@@ -151,12 +176,17 @@ function linkProblem(user, subject, signedIn, matchBy = 'email', isStudent = (u)
 function redirectUriFor(req, settings, config) {
   const publicUrl = (settings.get().site || {}).publicUrl;
   if (publicUrl) return `${publicUrl}/api/auth/sso/callback`;
-  const server = config.app.server || {};
-  const proto = (server.trustProxy && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim())
-    || (server.secureCookies ? 'https' : 'http');
-  const host = (server.trustProxy && String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()) || req.headers.host;
-  return `${proto}://${host}/api/auth/sso/callback`;
+  const { proto, host } = askedOrigin(req, config.app.server || {});
+  return HOST.test(host) && (proto === 'http' || proto === 'https') ? `${proto}://${host}/api/auth/sso/callback` : '';
 }
+
+const DEFAULT_SCOPES = 'openid email profile';
+function scopesOf(sso) {
+  const unused = new Set(['offline_access', ...(sso.provider === 'google' && !sso.studentIdClaim ? ['profile'] : [])]);
+  return (sso.scopes || DEFAULT_SCOPES).split(' ').filter((s) => s && !unused.has(s)).join(' ');
+}
+
+const askedByAnotherSite = (req) => ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']);
 
 async function usedBefore(db, user) {
   if (user.passwordHash || user.ssoSubject) return true;
@@ -178,7 +208,7 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
   async function providerNow() {
     const issuer = oidc.issuerFor(ssoOf(settings));
     try {
-      return await oidc.discover(issuer, { local: !isLive(settings) });
+      return await providerOfSettings(ssoOf(settings), { local: !isLive(settings) });
     } catch (err) {
       console.warn(`[sso] cannot read provider settings: ${err.message}`);
       noteHealth(issuer, false, err.message); // the button is hidden until the provider answers again
@@ -186,9 +216,13 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     }
   }
 
-  async function open(req, res, user) {
+  const acceptsSteps = (claims) => {
     const tf = (config.app.security || {}).twoFactor || {};
-    if (user.twoFactor && user.twoFactor.enabled && tf.trustSso !== true) {
+    return tf.trustSso === true && oidc.usedTwoSteps(claims, tf.ssoTwoStepValues);
+  };
+
+  async function open(req, res, user, twoSteps) {
+    if (user.twoFactor && user.twoFactor.enabled && twoSteps !== true) {
       await secondStep.begin(res, user);
       return { twoFactor: true };
     }
@@ -197,13 +231,13 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     return { home: access.homePath(user) };
   }
 
-  async function startAt(doc, req, res, { linkFor = null, app = '' } = {}) {
+  async function startAt(doc, req, res, { linkFor = null, app = '', confirm = null } = {}) {
     const sso = ssoOf(settings);
     const state = oidc.randomToken();
     const nonce = oidc.randomToken();
     const verifier = oidc.randomToken(48);
     const redirectUri = redirectUriFor(req, settings, config);
-    const wait = await pending.add(state, { nonce, verifier, redirectUri, linkFor, app }, addressSlot(ipOf(req), network));
+    const wait = await pending.add(state, { nonce, verifier, redirectUri, linkFor, app, ...(confirm ? { confirm: { ...confirm, at: Date.now() } } : {}) }, addressSlot(ipOf(req), network));
     if (wait) throw new RateLimited('too_many_attempts', wait);
     setStateCookie(res, state, PENDING_MS / 1000);
 
@@ -212,12 +246,13 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
       response_type: 'code',
       client_id: sso.clientId,
       redirect_uri: redirectUri,
-      scope: sso.scopes || 'openid email profile',
+      scope: scopesOf(sso),
       state,
       nonce,
       code_challenge: oidc.pkceChallenge(verifier),
       code_challenge_method: 'S256',
       ...(sso.provider === 'microsoft' || sso.provider === 'google' ? { prompt: 'select_account' } : {}),
+      ...(confirm ? { max_age: '0', ...(sso.provider === 'google' ? {} : { prompt: 'login' }) } : {}),
     }).toString();
     return url.toString();
   }
@@ -226,6 +261,8 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     if (!isSsoReady(settings)) return redirect(res, '/login?sso=off');
     const app = query.get('app') || '';
     if (query.has('app') && !(config.app.androidApp && isAppKey(app))) return redirect(res, '/login?sso=failed');
+    if (!app && askedByAnotherSite(req)) return redirect(res, '/login');
+    if (!redirectUriFor(req, settings, config)) return redirect(res, `/login?sso=failed${app ? '&app=1' : ''}`);
     const doc = await providerNow();
     return redirect(res, doc ? await startAt(doc, req, res, { app }) : `/login?sso=failed${app ? '&app=1' : ''}`);
   }, { feature: 'sso', public: true });
@@ -240,22 +277,68 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
       if (user) note(req, user, { ok: false, reason: 'account_disabled' });
       throw new HttpError(403, 'account_disabled');
     }
-    return open(req, res, user);
+    return open(req, res, user, left.twoSteps);
   }, { feature: 'sso', public: true });
 
   route('POST', '/api/auth/sso/link', async ({ req, res, user, body }) => {
     if (!isSsoReady(settings)) throw new HttpError(404, 'not_available');
     if (user.ssoSubject) throw new HttpError(409, 'university_account_linked');
-    await proof.prove(req, user, body);
+    if (!redirectUriFor(req, settings, config)) throw new HttpError(400, 'bad_request');
+    await proof.proveBoth(req, user, body);
     const doc = await providerNow();
     if (!doc) throw new HttpError(503, 'university_sign_in_down');
     return { url: await startAt(doc, req, res, { linkFor: user.id }) };
   }, { feature: 'sso' });
 
+  route('POST', '/api/auth/sso/confirm', async ({ req, res, user, body }) => {
+    if (!isSsoReady(settings)) throw new HttpError(404, 'not_available');
+    if (!user.ssoSubject || confirmWith(user) !== 'signin') throw new HttpError(409, 'no_university_account');
+    if (!redirectUriFor(req, settings, config)) throw new HttpError(400, 'bad_request');
+    const back = typeof body.back === 'string' && body.back.length <= 500 && OWN_PATH.test(body.back) ? body.back : '/profile';
+    const doc = await providerNow();
+    if (!doc) throw new HttpError(503, 'university_sign_in_down');
+    return { url: await startAt(doc, req, res, { confirm: { userId: user.id, back } }) };
+  }, { feature: 'sso' });
+
+  async function confirmed(req, res, user, { confirm }, claims) {
+    const same = Boolean(user) && user.id === confirm.userId && user.ssoSubject === ssoSubjectOf(ssoOf(settings), claims) && confirmWith(user) === 'signin';
+    const again = claims.auth_time === undefined || (typeof claims.auth_time === 'number' && claims.auth_time * 1000 >= confirm.at - CLOCK_MS);
+    if (!same || !again) {
+      if (user) note(req, user, { ok: false, reason: 'not_confirmed' });
+      return;
+    }
+    await auth.startSession(res, user, req);
+    note(req, user, { ok: true });
+    audit(user, req, { action: 'sso_confirmed', name: user.studentId });
+  }
+
+  const hasOtherWayIn = async (user) => Boolean(user.passwordHash)
+    || (isPasskeyReady(db, settings) && (await db.listPasskeys(user.id)).length > 0);
+
+  route('POST', '/api/auth/sso/unlink', async ({ req, res, user, body }) => {
+    if (typeof db.updateUser !== 'function') throw new HttpError(404, 'not_available');
+    if (!user.ssoSubject) throw new HttpError(409, 'no_university_account');
+    if (!(await hasOtherWayIn(user))) throw new HttpError(409, 'only_way_in');
+    await proof.proveBoth(req, user, body);
+    if (protectedHolds && protectedHolds.heldUntil(user)) await protectedHolds.hold(user.id, { reason: 'sso_unlinked', by: user, before: user });
+    const updated = await serial(db, async () => {
+      const fresh = await db.findUserById(user.id);
+      if (!fresh || !(await hasOtherWayIn(fresh))) throw new HttpError(409, 'only_way_in');
+      return db.updateUser(user.id, { ssoSubject: null, ssoUnlinked: true });
+    });
+    await auth.endAllSessions(user.id);
+    await auth.startSession(res, updated, req, { renew: true });
+    audit(user, req, { action: 'sso_unlinked', name: user.studentId });
+    if (mail && typeof mail.signInChanged === 'function') mail.signInChanged(user, 'university_unlinked');
+    return { ok: true };
+  }, { feature: 'sso' });
+
   route('GET', '/api/auth/sso/callback', async ({ req, res, query, user: signedIn }) => {
     let fromApp = false;
+    let back = '';
     const fail = (code) => {
       setStateCookie(res, '', 0);
+      if (back) return redirect(res, back);
       return redirect(res, `/login?sso=${code}${fromApp ? '&app=1' : ''}`);
     };
     if (!isSsoReady(settings)) return fail('off');
@@ -263,6 +346,7 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     const state = query.get('state') || '';
     const entry = state ? await pending.take(state) : null;
     fromApp = Boolean(entry && entry.app);
+    if (entry && entry.confirm) back = entry.confirm.back;
     if (query.get('error')) return fail(query.get('error') === 'access_denied' ? 'cancelled' : 'failed');
     const cookieState = readAuthCookie(req, COOKIE, secureNow());
     if (!entry || !cookieState || cookieState !== state) return fail('expired');
@@ -274,7 +358,7 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     let claims;
     try {
       const local = !isLive(settings);
-      const doc = await oidc.discover(oidc.issuerFor(sso), { local });
+      const doc = await providerOfSettings(sso, { local });
       const tokens = await oidc.exchangeCode({
         local,
         tokenEndpoint: doc.token_endpoint,
@@ -295,6 +379,12 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     } catch (err) {
       console.warn(`[sso] sign-in refused: ${logText(`${err.code || ''} ${err.message}`)}`);
       return fail('failed');
+    }
+
+    if (entry.confirm) {
+      await confirmed(req, res, signedIn, entry, claims);
+      setStateCookie(res, '', 0);
+      return redirect(res, back);
     }
 
     const email = trustedEmail(sso, claims);
@@ -340,9 +430,9 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
       };
       const why = problemOf(user);
       if (why) return refuse(user, why);
-      if (protectedHolds && !(owner && owner.id === user.id) && (await usedBefore(db, user))) {
-        await protectedHolds.hold(user.id, { reason: 'sso_linked', by: null, before: user });
-      }
+      const byOwner = Boolean(owner && owner.id === user.id);
+      const inUse = byOwner || (await usedBefore(db, user));
+      const held = protectedHolds && !byOwner && inUse ? await protectedHolds.hold(user.id, { reason: 'sso_linked', by: null, before: user }) : null;
       try {
         const found = user;
         const done = await serial(db, async () => {
@@ -351,11 +441,12 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
           if (fresh.ssoSubject === subject) return { user: fresh };
           const late = problemOf(fresh);
           if (late) return { user: fresh, late };
-          const linked = (await db.updateUser(found.id, { ssoSubject: subject })) || fresh;
+          const linked = (await db.updateUser(found.id, { ssoSubject: subject, ssoUnlinked: false })) || fresh;
           await forgetResetLinks(settings, found.id);
-          return { user: linked };
+          return { user: linked, linked: true };
         });
         if (done.late) return refuse(done.user, done.late);
+        if (done.linked && inUse && !(held && held.told) && mail && typeof mail.signInChanged === 'function') mail.signInChanged(done.user, 'university_linked');
         user = done.user;
       } catch (err) {
         if (!(err instanceof ConflictError) && err.code !== 'SCX_CONFLICT') throw err;
@@ -371,12 +462,12 @@ function register(route, { db, auth, config, settings, secondStep, access, secur
     setStateCookie(res, '', 0);
     if (entry.app) {
       const appCode = oidc.randomToken();
-      if (await appCodes.add(appCode, { userId: user.id, challenge: entry.app }, addressSlot(ipOf(req), network))) return fail('failed');
+      if (await appCodes.add(appCode, { userId: user.id, challenge: entry.app, twoSteps: acceptsSteps(claims) }, addressSlot(ipOf(req), network))) return fail('failed');
       return redirect(res, `/login?app=1#${appCode}`);
     }
-    const opened = await open(req, res, user);
+    const opened = await open(req, res, user, acceptsSteps(claims));
     return redirect(res, opened.twoFactor ? '/login?step=2fa' : opened.home);
   }, { feature: 'sso', public: true });
 }
 
-module.exports = { register, isSsoReady, isSsoConfigured, isSsoUsable, forgetSsoHealth, testConnection, redirectUriFor, ssoSubjectOf, trustedEmail, linkProblem, SECRET_NAME };
+module.exports = { register, isSsoReady, isSsoConfigured, isSsoUsable, forgetSsoHealth, testConnection, pinIssuer, pinOf, redirectUriFor, scopesOf, ssoSubjectOf, trustedEmail, linkProblem, SECRET_NAME };

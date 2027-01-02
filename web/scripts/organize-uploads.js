@@ -19,6 +19,8 @@ const vault = require('../server/lib/vault');
 const { createDb } = require('../server/db');
 const { createFileStore, dropCancelledFiles } = require('../server/lib/uploads');
 const { sealOlderFiles } = require('../server/lib/sealed-files');
+const { sealOlderText, sealOlderDisk, forgetSealedOnly, notEncrypted } = require('../server/lib/sealed-only');
+const { refuseNpmFlags } = require('./lib/npm-flags');
 const { refuseWhileRunning } = require('../server/lib/running-server');
 
 const EXT = {
@@ -29,7 +31,15 @@ const EXT = {
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
 };
 
+const RESTORED = '--restored';
+const SHOWN = 20;
+
 async function main() {
+  refuseNpmFlags('uploads:organize', { [RESTORED]: 'restored' }, `[${RESTORED}]`);
+  const args = process.argv.slice(2);
+  const unknown = args.find((a) => a !== RESTORED);
+  if (unknown) throw new Error(`Unknown option: ${unknown.slice(0, 60)}. Usage: npm run uploads:organize [-- ${RESTORED}]. Nothing was changed.`);
+  const restored = args.includes(RESTORED);
   const envState = loadSecretsEnv(ROOT);
   // Files must be encrypted with the server's own key. No key here means this is not the server's private
   // folder (SCX_PRIVATE_DIR set differently) or the server never started: a new key would lock the files away.
@@ -40,10 +50,21 @@ async function main() {
   const config = loadConfig();
   refuseWhileRunning(config.database, config.root, 'the new file records');
   const settings = createSettings({ appConfig: config.app, envState });
-  vault.initVault(settings);
   const db = await createDb(config.database, { root: config.root });
-  if (settings.secret(vault.KEY_NAMES.records)) await vault.startRecordsKey({ settings, db });
   const uploads = createFileStore(path.resolve(process.env.SCX_UPLOAD_DIR || path.join(config.root, 'data', 'uploads')));
+  await vault.startKeys({ settings, db, uploadsDir: uploads.dir });
+  vault.initVault(settings);
+  if (settings.secret(vault.KEY_NAMES.records)) await vault.startRecordsKey({ settings, db });
+  if (restored) forgetSealedOnly(settings);
+  else {
+    const odd = await notEncrypted({ db, settings, uploads });
+    if (odd.length) {
+      for (const name of odd.slice(0, SHOWN)) console.error(`  not encrypted: ${name}`);
+      throw new Error(`${odd.length > SHOWN ? `More than ${SHOWN}` : odd.length} file(s) or value(s) are not encrypted, although all of them were. Nothing was changed. `
+        + `If you put older data back yourself, run: ${vault.RESTORED_COMMAND}. If not, someone changed the data from outside: look into it first.`);
+    }
+  }
+  const text = await sealOlderText({ db, settings });
   const legacy = new Set(await uploads.legacyFiles());
   if (!legacy.size) console.log('Nothing to move: every file is already in its person\'s folder.');
   let moved = 0;
@@ -114,6 +135,8 @@ async function main() {
     throw new Error(`${older.problems.length} file(s) were left as they were, see above. `
       + (noKey ? `There is no ${vault.KEY_NAMES.records} in ${envState.file}: start the server once, stop it and run this again.` : 'The rest is done. Look at these files, then run this again.'));
   }
+  await sealOlderDisk({ settings, uploads, live: false });
+  if (text.left.length) throw new Error(`${text.left.length} value(s) of the database were left as they were, see above. The rest is done.`);
 }
 
 main().catch((err) => {

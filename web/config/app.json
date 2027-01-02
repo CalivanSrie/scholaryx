@@ -14,16 +14,22 @@
     "publicUrl": ""
   },
   "session": {
-    "_readme": "persist: keep people signed in when the server restarts (saved as hashes in the private folder; delete sessions.json there to sign everyone out).",
+    "_readme": "persist: keep people signed in when the server restarts (saved as hashes in the private folder; delete sessions.json there to sign everyone out). sameDevice: a session is refused in another kind of browser or system than the one it began in.",
     "ttlHours": 8,
     "persist": true,
+    "sameDevice": true,
     "idleMinutes": {
       "admin": 30,
-      "staff": 30
+      "staff": 30,
+      "teacher": 60
     }
   },
   "auth": {
     "_readme_accounts": "There is no self sign-up: admins create accounts (Admin → Accounts) and, when email is set up, send each person an invitation to set a password. The university sign-in only opens accounts that already exist.",
+    "twoFactor": {
+      "_readme": "everyone: every account must turn on two-step sign-in, students too. Usually changed in /console → Security (applies at once).",
+      "everyone": false
+    },
     "passkey": {
       "_readme": "Sign in with fingerprint or face. Leave rpId and origins empty to use site.publicUrl, or the address in the browser. Changing rpId later makes existing passkeys stop working.",
       "enabled": true,
@@ -49,12 +55,14 @@
   },
   "security": {
     "twoFactor": {
-      "_readme": "Two-step sign-in (authenticator app codes). requiredRoles must turn it on before using anything else. trustSso: skip the code after the university sign-in (only if the university already asks for a second step there).",
+      "_readme": "Two-step sign-in (authenticator app codes). requiredRoles must turn it on before using anything else; everybody else may (auth.twoFactor.everyone asks it of every account). trustSso: skip the code after the university sign-in, only when the university says in its answer that a second step was used there: amr has mfa, or amr, acr or acrs has a value listed in ssoTwoStepValues. When it says nothing the code is asked for.",
       "requiredRoles": [
         "admin",
-        "staff"
+        "staff",
+        "teacher"
       ],
-      "trustSso": false
+      "trustSso": false,
+      "ssoTwoStepValues": []
     },
     "_readme": "Many students share one campus IP address. Raise the per-address numbers if whole campuses get locked out.",
     "loginMaxAttempts": 10,
@@ -66,6 +74,8 @@
       "firstWaitMinutes": 5,
       "maxWaitMinutes": 60
     },
+    "_readme_minStepMs": "The shortest time, in thousandths of a second, between a person's last request in a system and the step that sends something for good (a registration, a payment, a booking, a grade sheet, a decision …). A step that comes sooner is not refused: the server waits for the rest of the time first. 0 turns it off; at most 5000.",
+    "minStepMs": 500,
     "rateLimits": {
       "_readme": "Requests allowed in a time window. Over the limit the server answers 429 and says how long to wait. Signed-in calls count per account; signed-out calls count per address (raise perAddress if a whole campus shares one address). What each upload accepts is fixed in server/lib/uploads.js.",
       "api": {

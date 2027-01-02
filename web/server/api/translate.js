@@ -81,6 +81,7 @@ function register(route, ctx) {
     const to = langOf(body.to, 'to');
     if (from === to) throw invalid('to', 'same_language');
     const { field } = await fieldOf(s, body.id, body.path);
+    if (field.byHand) throw new HttpError(403, 'translate_not_public');
     const text = String(field.value[from] || '').trim();
     if (!text) throw new HttpError(400, 'translate_nothing');
     if (text.length > MAX_CHARS) throw new HttpError(400, 'translate_too_long');

@@ -19,8 +19,8 @@ android {
     defaultConfig {
         applicationId "org.scholaryx.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 10300
-        versionName "1.3.0"
+        versionCode 10400
+        versionName "1.4.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -560,4 +560,13 @@ async function registrationFlowChecks({ check, root }) {
   }
 }
 
-module.exports = { registrationFlowChecks, regWorld };
+function inSteps(db) {
+  const kept = {};
+  for (const name of ['sendRegRequest', 'closeRegRequest']) {
+    kept[name] = db[name];
+    db[name] = undefined;
+  }
+  return () => Object.assign(db, kept);
+}
+
+module.exports = { registrationFlowChecks, regWorld, inSteps };

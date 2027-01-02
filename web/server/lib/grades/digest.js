@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { makeMac, macFits, isLabelledMac } = require('../crypto-suites');
 
 const KEY_NAME = 'SCX_SIGNING_KEY';
 
@@ -27,33 +28,30 @@ function sheetDigest({ section, credits, sheet, scale, rows }) {
   });
 }
 
-function sealOf(key, { sectionId, round, digest, step, by, at }) {
-  if (!key) return '';
-  return crypto.createHmac('sha256', key).update(`${sectionId}|${round}|${digest}|${step}|${by}|${at}`).digest('hex');
-}
+const macOf = (key, text) => makeMac(key, text, { plainKey: key, encoding: 'hex' });
+const macOk = (key, text, stored) => macFits(key, text, stored, { plainKey: key, encoding: 'hex' });
+const sealText = ({ sectionId, round, digest, step, by, at }) => `${sectionId}|${round}|${digest}|${step}|${by}|${at}`;
+const sealOf = (key, about) => (key ? macOf(key, sealText(about)) : '');
 
 const HEX_SEAL = /^[0-9a-f]{64}$/;
-const isSeal = (v) => typeof v === 'string' && HEX_SEAL.test(v);
-const sameSeal = (a, b) => crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
-const carriedSeal = (key, sig, { sectionId, round }, at) => crypto.createHmac('sha256', key)
-  .update(JSON.stringify(['carried', sectionId, round, sig.digest, sig.step, sig.by, sig.at, sig.seal, at])).digest('hex');
+const isSeal = (v) => typeof v === 'string' && (HEX_SEAL.test(v) || isLabelledMac(v));
+const carriedText = (sig, { sectionId, round }, at) => JSON.stringify(['carried', sectionId, round, sig.digest, sig.step, sig.by, sig.at, sig.seal, at]);
 
 function carriedOk(key, sig, where) {
   const c = sig && sig.carried;
-  return Boolean(key && c && typeof c === 'object') && isSeal(sig.seal) && isSeal(c.seal) && sameSeal(carriedSeal(key, sig, where, c.at), c.seal);
+  return Boolean(key && c && typeof c === 'object') && isSeal(sig.seal) && isSeal(c.seal) && macOk(key, carriedText(sig, where, c.at), c.seal);
 }
 
 function sealOk(key, sig, { sectionId, round }) {
   if (!key || !sig || !isSeal(sig.seal)) return false;
-  const want = sealOf(key, { sectionId, round, digest: sig.digest, step: sig.step, by: sig.by, at: sig.at });
-  return sameSeal(want, sig.seal) || carriedOk(key, sig, { sectionId, round });
+  return macOk(key, sealText({ sectionId, round, digest: sig.digest, step: sig.step, by: sig.by, at: sig.at }), sig.seal) || carriedOk(key, sig, { sectionId, round });
 }
 
 function carry(sig, where, { now, old, at }) {
   if (!sig || !sig.seal) return { state: 'none' };
   if (sealOk(now, sig, where)) return { state: 'current' };
   if (!sealOk(old, sig, where)) return { state: 'invalid' };
-  return { state: 'carried', signature: { ...sig, carried: { at, seal: carriedSeal(now, sig, where, at) } } };
+  return { state: 'carried', signature: { ...sig, carried: { at, seal: macOf(now, carriedText(sig, where, at)) } } };
 }
 
 const signingKey = (settings) => (settings && typeof settings.secret === 'function' ? String(settings.secret(KEY_NAME) || '') : '');

@@ -267,4 +267,4 @@ async function backupsRestoreTestChecks({ check, root }) {
   });
 }
 
-module.exports = { backupsRestoreTestChecks };
+module.exports = { backupsRestoreTestChecks, restoreWorld };

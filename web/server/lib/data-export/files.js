@@ -64,8 +64,7 @@ function createExportArea(privateDir) {
       return false;
     }
     if (!full) return false;
-    const had = fs.existsSync(full);
-    await fsp.rm(full, { force: true }).catch(() => {});
+    const had = await fsp.unlink(full).then(() => true, (err) => err.code !== 'ENOENT');
     const folder = path.dirname(full);
     if (!(await fsp.readdir(folder).catch(() => ['x'])).length) await fsp.rmdir(folder).catch(() => {});
     return had;

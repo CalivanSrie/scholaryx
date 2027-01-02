@@ -82,6 +82,7 @@ registerType('registration-requests', {
   permission: 'registration.manage',
   name: { en: 'Registration requests', th: 'คำขอลงทะเบียน' },
   maxRows: 5000,
+  hiddenIds: ['student_id'],
   columns: [
     STUDENT_COL,
     TERM_COL,
@@ -136,9 +137,11 @@ registerType('registration-requests', {
     };
     for (const { line, value } of items) {
       const u = await userOf(value.userId);
-      if (!u || !ctx.access.is.student(u)) errors.push({ line, column: 'student_id', code: 'unknown_reference' });
-      else if (u.id === ctx.user.id) errors.push({ line, column: 'student_id', code: 'own_request' });
-      else if (!svc.rights.manages(ctx.user, u)) errors.push({ line, column: 'student_id', code: 'out_of_scope' });
+      const refused = !u || !ctx.access.is.student(u) ? 'unknown_reference' : u.id === ctx.user.id ? 'own_request' : !svc.rights.manages(ctx.user, u) ? 'out_of_scope' : '';
+      if (refused) {
+        errors.push({ line, column: 'student_id', code: refused });
+        continue;
+      }
       const section = await sectionOf(ctx, value.sectionId);
       if (!section) {
         errors.push({ line, column: 'section_id', code: 'unknown_reference' });
@@ -146,12 +149,10 @@ registerType('registration-requests', {
       }
       const course = await courseOf(section.courseCode);
       const current = await currentOf(section.id, value.userId);
-      rows.push({ ...value, orgUnitId: u ? u.orgUnitId || null : null, courseCode: section.courseCode, credits: course ? Number(course.credits) || 0 : 0, baseStatus: current ? current.status : null });
-      if (u) {
-        if (!byStudent.has(u.id)) byStudent.set(u.id, { student: u, lines: [], rows: [] });
-        byStudent.get(u.id).lines.push(line);
-        byStudent.get(u.id).rows.push(value);
-      }
+      rows.push({ ...value, orgUnitId: u.orgUnitId || null, courseCode: section.courseCode, credits: course ? Number(course.credits) || 0 : 0, baseStatus: current ? current.status : null });
+      if (!byStudent.has(u.id)) byStudent.set(u.id, { student: u, lines: [], rows: [] });
+      byStudent.get(u.id).lines.push(line);
+      byStudent.get(u.id).rows.push(value);
     }
     for (const { student, lines, rows: list } of byStudent.values()) {
       for (const r of await refusalsOf(svc, student, list[0].termId, list)) errors.push({ line: lines[r.index], column: 'section_id', code: r.code });
@@ -181,6 +182,7 @@ registerType('section-class-codes', {
     { key: 'class_code', type: 'text', max: 20, name: { en: 'Class code', th: 'รหัสชั้นเรียน' }, help: { en: '4 to 20 letters, digits or -, such as a Google Classroom code. Empty removes it.', th: 'ตัวอักษร ตัวเลข หรือ - 4 ถึง 20 ตัว เช่น รหัส Google Classroom เว้นว่างเพื่อลบ' }, example: 'abc123x' },
   ],
   scopeColumn: 'section_id',
+  hiddenIds: ['section_id'],
   prepare(ctx) {
     const svc = serviceOf(ctx);
     if (!svc.rights.live(ctx.user)) throw svc.fail(403, 'forbidden');

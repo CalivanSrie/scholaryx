@@ -233,7 +233,7 @@ module.exports = function billing(svc) {
     const lines = [];
     body.lines.forEach((l, i) => {
       const item = l && items.get(l.itemId);
-      if (!item) {
+      if (!item || !svc.itemFor(item, student.orgUnitId)) {
         fields[`lines.${i}.itemId`] = 'invalid';
         return;
       }

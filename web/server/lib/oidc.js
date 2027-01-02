@@ -13,6 +13,8 @@ const https = require('node:https');
 const net = require('node:net');
 const { isAllowedUrl } = require('./urls');
 const { isPublicAddress } = require('./integrations/egress');
+const { sameSecret } = require('./same-secret');
+const { isStrict } = require('./strict-mode');
 
 const CACHE_MS = 60 * 60 * 1000;
 const discoveryCache = new Map();
@@ -122,18 +124,25 @@ async function fetchJson(url, options = {}) {
 }
 
 const MICROSOFT = 'https://login.microsoftonline.com/';
+const TENANT_ID = /^https:\/\/login\.microsoftonline\.com\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/v2\.0$/i;
 
 function issuerMatches(configured, named) {
-  if (named.replace(/[/]+$/, '') === configured) return true;
+  const plain = named.replace(/[/]+$/, '');
+  if (plain === configured) return true;
+  if (TENANT_ID.test(configured)) return plain.toLowerCase() === configured.toLowerCase();
   return configured.startsWith(MICROSOFT) && named.startsWith(MICROSOFT);
 }
 
 /** Reads <issuer>/.well-known/openid-configuration (cached for an hour). */
-async function discover(issuer, { fresh = false, local } = {}) {
+async function discover(issuer, { fresh = false, local, expected = '' } = {}) {
   const key = String(issuer || '').replace(/\/+$/, '');
   if (!isAllowedUrl(key)) throw new OidcError('bad_url', 'The issuer address must start with https://');
+  const exact = (doc) => {
+    if (expected && doc.issuer !== expected) throw new OidcError('bad_discovery', 'The provider names another issuer than the one saved when the university sign-in was set up');
+    return doc;
+  };
   const hit = discoveryCache.get(key);
-  if (hit && !fresh && hit.expires > Date.now()) return hit.value;
+  if (hit && !fresh && hit.expires > Date.now()) return exact(hit.value);
   const doc = await fetchJson(`${key}/.well-known/openid-configuration`, { local });
   for (const field of ['issuer', 'authorization_endpoint', 'token_endpoint', 'jwks_uri']) {
     if (typeof doc[field] !== 'string') throw new OidcError('bad_discovery', `The provider did not list "${field}"`);
@@ -142,6 +151,7 @@ async function discover(issuer, { fresh = false, local } = {}) {
     if (!isAllowedUrl(doc[field])) throw new OidcError('bad_discovery', `"${field}" is not an https address`);
   }
   if (!issuerMatches(key, doc.issuer)) throw new OidcError('bad_discovery', 'The provider names another issuer than the configured one');
+  exact(doc);
   discoveryCache.set(key, { value: doc, expires: Date.now() + CACHE_MS });
   return doc;
 }
@@ -163,8 +173,12 @@ async function signingKey(jwksUri, kid, local) {
 
 const ALGS = {
   RS256: { hash: 'sha256', kty: 'RSA' },
+  PS256: { hash: 'sha256', kty: 'RSA', pss: true },
   ES256: { hash: 'sha256', dsaEncoding: 'ieee-p1363', kty: 'EC', crv: 'P-256' },
 };
+const STRICT_ALGS = ['PS256', 'ES256'];
+const STRICT_RSA_BITS = 3072;
+const allowedAlgs = () => (isStrict() ? STRICT_ALGS : Object.keys(ALGS));
 
 function decodePart(part) {
   try {
@@ -180,8 +194,9 @@ async function verifyIdToken(token, { jwksUri, issuer, clientId, nonce, now = Da
   if (parts.length !== 3) throw new OidcError('bad_token', 'Not a signed token');
   const header = decodePart(parts[0]);
   const claims = decodePart(parts[1]);
-  const alg = ALGS[header.alg];
+  const alg = allowedAlgs().includes(header.alg) ? ALGS[header.alg] : null;
   if (!alg) throw new OidcError('bad_token', `Unsupported signature type ${header.alg}`);
+  if (/^(?:application\/)?(?:at|logout|secevent)\+jwt$/i.test(String(header.typ || ''))) throw new OidcError('bad_token', 'Not an ID token');
 
   const jwk = await signingKey(jwksUri, header.kid, local);
   if (jwk.kty !== alg.kty || (alg.crv && jwk.crv !== alg.crv) || (jwk.alg && jwk.alg !== header.alg)) throw new OidcError('bad_token', 'The signing key does not fit the signature type');
@@ -191,9 +206,11 @@ async function verifyIdToken(token, { jwksUri, issuer, clientId, nonce, now = Da
   } catch {
     throw new OidcError('bad_token', 'Provider key is unusable');
   }
+  if (alg.kty === 'RSA' && key.asymmetricKeyDetails.modulusLength < (isStrict() ? STRICT_RSA_BITS : 2048)) throw new OidcError('bad_token', 'The provider key is too short');
   const signed = Buffer.from(`${parts[0]}.${parts[1]}`);
   const signature = Buffer.from(parts[2], 'base64url');
-  const ok = crypto.verify(alg.hash, signed, alg.dsaEncoding ? { key, dsaEncoding: alg.dsaEncoding } : key, signature);
+  const pss = { key, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST };
+  const ok = crypto.verify(alg.hash, signed, alg.pss ? pss : alg.dsaEncoding ? { key, dsaEncoding: alg.dsaEncoding } : key, signature);
   if (!ok) throw new OidcError('bad_signature', 'Token signature is not valid');
 
   // Microsoft's shared "common"/"organizations" endpoints publish a {tenantid} placeholder as the issuer.
@@ -208,7 +225,7 @@ async function verifyIdToken(token, { jwksUri, issuer, clientId, nonce, now = Da
   if (typeof claims.exp !== 'number' || claims.exp < nowSec - 60) throw new OidcError('expired', 'Token has expired');
   if (typeof claims.iat === 'number' && claims.iat > nowSec + 300) throw new OidcError('bad_claims', 'Token is dated in the future');
   if (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf > nowSec + 60)) throw new OidcError('bad_claims', 'Token is not valid yet');
-  if (!nonce || claims.nonce !== nonce) throw new OidcError('bad_claims', 'Token does not belong to this sign-in');
+  if (!nonce || !sameSecret(claims.nonce, nonce)) throw new OidcError('bad_claims', 'Token does not belong to this sign-in');
   return claims;
 }
 
@@ -244,4 +261,11 @@ function issuerFor(sso) {
   return sso.issuer || '';
 }
 
-module.exports = { OidcError, fetchJson, discover, verifyIdToken, exchangeCode, randomToken, pkceChallenge, issuerFor, isSharedTenant };
+const lowerList = (v) => (Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'string' && x).map((x) => x.toLowerCase());
+
+function usedTwoSteps(claims, accepted = []) {
+  const shown = [...lowerList(claims.amr), ...lowerList(claims.acr), ...lowerList(claims.acrs)];
+  return lowerList(claims.amr).includes('mfa') || lowerList(accepted).some((v) => shown.includes(v));
+}
+
+module.exports = { allowedAlgs, usedTwoSteps, OidcError, fetchJson, discover, verifyIdToken, exchangeCode, randomToken, pkceChallenge, issuerFor, issuerMatches, isSharedTenant };

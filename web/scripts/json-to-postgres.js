@@ -17,10 +17,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { ROOT } = require('../server/lib/config');
-const { loadSecretsEnv } = require('../server/lib/settings');
+const { loadSecretsEnv, createSettings } = require('../server/lib/settings');
 
-loadSecretsEnv(ROOT); // SCX_DB_URL may be in .env or the private secrets.env
+const envState = loadSecretsEnv(ROOT); // SCX_DB_URL may be in .env or the private secrets.env
 const { loadConfig } = require('../server/lib/config');
+const { forgetSealedOnly } = require('../server/lib/sealed-only');
 const L = require('../server/lib/academics/legacy');
 const { refuseNpmFlags } = require('./lib/npm-flags');
 
@@ -52,7 +53,7 @@ async function main() {
   const data = JSON.parse(fs.readFileSync(from, 'utf8'));
   const replace = process.argv.includes('--replace');
 
-  const client = new pg.Client({ connectionString, ssl: opts.ssl ? { rejectUnauthorized: opts.sslRejectUnauthorized !== false } : false });
+  const client = new pg.Client({ connectionString, ssl: require('../server/lib/tls-peer').databaseTls(opts) });
   await client.connect();
   const q = (text, params) => client.query(text, params);
   const json = (v) => (v == null ? null : JSON.stringify(v));
@@ -83,13 +84,13 @@ async function main() {
     }
     for (const u of data.users || []) {
       await q(`INSERT INTO scx_users (id, student_id, email, name, faculty, role, password_hash, created_at, avatar, active,
-                 staff_faculties, must_change_password, teaching, advisor_id, two_factor, signed_up, sso_subject, org_unit_id, invited_at, lang, directory_id, withheld, advisor_records, confirmed, faculty_en)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,coalesce($8::timestamptz, now()),$9::jsonb,$10,$11::jsonb,$12,$13::jsonb,$14,$15::jsonb,$16,$17,$18,$19::timestamptz,$20,$21,$22::jsonb,$23,$24::jsonb,$25)`,
+                 staff_faculties, must_change_password, teaching, advisor_id, two_factor, signed_up, sso_subject, org_unit_id, invited_at, lang, directory_id, withheld, advisor_records, confirmed, faculty_en, sso_unlinked)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,coalesce($8::timestamptz, now()),$9::jsonb,$10,$11::jsonb,$12,$13::jsonb,$14,$15::jsonb,$16,$17,$18,$19::timestamptz,$20,$21,$22::jsonb,$23,$24::jsonb,$25,$26)`,
       [u.id, u.studentId, u.email, u.name, u.faculty || '', u.role || 'student', u.passwordHash || '', time(u.createdAt), json(u.avatar),
         u.active !== false, json(Array.isArray(u.staffFaculties) ? u.staffFaculties : null), u.mustChangePassword === true,
         json(u.teaching), u.advisorId || null, json(u.twoFactor), u.signedUp === true, u.ssoSubject || null, u.orgUnitId || null, time(u.invitedAt), u.lang || null, u.directoryId || null,
         json(Array.isArray(u.withheld) && u.withheld.length ? u.withheld : null), u.advisorRecords || null,
-        json(Array.isArray(u.confirmed) && u.confirmed.length ? u.confirmed : null), u.facultyEn || '']);
+        json(Array.isArray(u.confirmed) && u.confirmed.length ? u.confirmed : null), u.facultyEn || '', u.ssoUnlinked === true]);
       for (const a of Array.isArray(u.roles) ? u.roles : []) {
         await q('INSERT INTO scx_user_roles (user_id, role_id, scope_unit_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [u.id, a.roleId, a.scopeUnitId || null]);
       }
@@ -230,6 +231,7 @@ async function main() {
       count('issued documents');
     }
     await copyStudentRecords({ q, data, count });
+    forgetSealedOnly(createSettings({ appConfig: config.app, envState }), ['text']);
     await q('COMMIT');
     console.log(`Copied from ${path.relative(process.cwd(), from) || from}:`);
     for (const [k, v] of Object.entries(counts)) console.log(`  ${k}: ${v}`);

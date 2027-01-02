@@ -1,20 +1,17 @@
 'use strict';
 
-const { HttpError, serializeCookie, appendCookie } = require('../lib/http');
+const { HttpError } = require('../lib/http');
 const { createProof } = require('../lib/proof');
 const { clientIp } = require('../lib/security');
 const { publicUser } = require('../lib/auth');
 const languages = require('../lib/languages');
 const { ANY, rejectUnknown } = require('../lib/admin-guard');
 
-const COOKIE_AGE = 365 * 24 * 3600;
-
 function register(route, ctx) {
   const { db, auth, config, settings, access, mail = null } = ctx;
   const trustProxy = Boolean(((config && config.app && config.app.server) || {}).trustProxy);
   const proof = createProof({ db, auth, mail, audit: (user, req, entry) => settings.audit({ ...entry, by: user.id, byName: user.name }) });
-  const secure = () => (typeof ctx.secureCookies === 'function' ? ctx.secureCookies() : false);
-  const langCookie = (code) => serializeCookie('scx_lang', code, { maxAge: COOKIE_AGE, secure: secure() }).replace('; HttpOnly', '');
+  const secure = () => Boolean(typeof ctx.secureCookies === 'function' ? ctx.secureCookies() : false);
 
   route('POST', '/api/me/language', async ({ res, user, body }) => {
     if (typeof db.updateUser !== 'function') throw new HttpError(404, 'not_available');
@@ -25,7 +22,7 @@ function register(route, ctx) {
       throw err;
     }
     const updated = user.lang === code ? user : await db.updateUser(user.id, { lang: code });
-    appendCookie(res, langCookie(code));
+    languages.rememberChoice(res, code, secure());
     return { lang: code, user: publicUser(updated || user) };
   }, { feature: 'accounts' });
 

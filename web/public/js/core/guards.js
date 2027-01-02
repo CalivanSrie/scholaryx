@@ -35,7 +35,8 @@ export function watchIdle(idleMinutes) {
   setInterval(() => {
     const left = idle - (Date.now() - lastContact);
     if (left <= 0) {
-      import('./session-end.js').then((m) => m.signInAgain({ code: 'idle_timeout' }, { unattended: true }));
+      if (dialog) dialog.close();
+      import('./session-end.js').then((m) => m.signInAgain({ code: 'idle_timeout' }));
       return;
     }
     if (left > WARN_BEFORE) return;
@@ -75,13 +76,14 @@ function warn(onStay) {
   leave.addEventListener('click', async () => {
     await stopPhoneNotices();
     await api('/auth/logout', { method: 'POST', body: {}, redirectOn401: false }).catch(() => {});
-    location.replace('/login');
+    import('./session-end.js').then((m) => m.signedOut()).catch(() => location.replace('/login'));
   });
   box.addEventListener('close', () => { box.remove(); onStay(); });
   document.body.append(box);
   box.showModal();
   stay.focus();
   return {
+    close: () => box.close(),
     tick(ms) {
       const s = Math.max(0, Math.ceil(ms / 1000));
       left.textContent = t('idle.left', { time: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` });

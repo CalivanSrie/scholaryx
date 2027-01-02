@@ -117,6 +117,36 @@ async function feesReviewChecks({ check, root }) {
       await refused(x.importBatch(await user('confirmer'), [row(c, ids.student3, units.dept.id, 2), row(b, ids.far, units.dept2.id, 3)], crypto.randomBytes(32).toString('hex')), 'forbidden', 403);
     });
 
+    await check('fees review: a bank file from another faculty learns neither who an invoice is for nor how it stands', async () => {
+      const def = require('../../server/lib/imports').getType('fee-payments');
+      const it = await item('RVFAR', 2500);
+      const open = await invoice('student3', [{ itemId: it.id }]);
+      const closed = await invoice('student2', [{ itemId: it.id }]);
+      const fix = await x.askCorrection(await user('collector'), { kind: 'cancel_invoice', targetId: closed.id, reason: 'error', idemKey: key() });
+      await approve('confirmer', fix.caseId);
+      assert.equal((await db.getFeeInvoice(closed.id)).status, 'cancelled');
+      const numberOf = async (id) => (await db.findUserById(ids[id])).studentId;
+      const read = async (as, inv, student) => {
+        const out = await def.parseRow({ invoice_number: inv.number, student_number: student, amount: '25.00', paid_on: today, channel: 'bank_file', reference: 'RVX1' }, { db, access: w.access, settings: w.settings, user: await user(as), state: {} });
+        return out.errors ? out.errors.map((e) => `${e.column}:${e.code}`).join() : 'ok';
+      };
+      const [three, two] = [await numberOf('student3'), await numberOf('student2')];
+      const far = [];
+      for (const [inv, student] of [[open, three], [open, two], [open, 'nobody'], [closed, two], [closed, three]]) far.push(await read('feeFar', inv, student));
+      assert.deepEqual(far, Array(5).fill('invoice_number:out_of_scope'));
+      const sent = async (as, numbers) => {
+        const rows = numbers.map((number) => `${number},${three},25.00,${today},bank_file,RVX1`);
+        const file = Buffer.from(`invoice_number,student_number,amount,paid_on,channel,reference\n${rows.join('\n')}\n`);
+        const { entries } = await require('../../server/lib/imports').analyse(def, file, { db, access: w.access, settings: w.settings, user: await user(as) });
+        return entries.map((e) => e.errors.map((x2) => `${x2.column}:${x2.code}`).join());
+      };
+      assert.deepEqual(await sent('feeFar', [open.number, closed.number, 'IV1999-000001']), Array(3).fill('invoice_number:out_of_scope'), 'nor whether it is there');
+      assert.deepEqual(await sent('feeRoot', ['IV1999-000001']), ['invoice_number:unknown_invoice']);
+      assert.equal(await read('collector', open, three), 'ok');
+      assert.equal(await read('collector', open, two), 'student_number:student_mismatch');
+      assert.equal(await read('collector', closed, two), 'invoice_number:unknown_invoice');
+    });
+
     await check('fees review: a held recorder cannot cancel a pending fee case through the approval engine, and a rejection names the person who rejected', async () => {
       const it = await item('RVH', 3000);
       const inv = await invoice('student3', [{ itemId: it.id }]);
@@ -330,6 +360,13 @@ async function feesReviewChecks({ check, root }) {
       const seen = (await x.listItems(await user('collector'), { get: (k) => (k === 'limit' ? '200' : '') })).items.map((i) => i.id);
       assert.equal(seen.includes(sib.id), false);
       assert.equal(seen.includes(own.id), true);
+      const bill = (it) => x.manualInvoice(mgr, { studentId: ids.student2, lines: [{ itemId: it.id }], idemKey: key() });
+      const rule = (it) => x.saveRule(mgr, null, { termId: '2569-2', itemId: it.id, unitId: units.fac.id, per: 'term', amountSatang: 100, idemKey: key() });
+      await refused(bill(sib), 'invalid_fields', 400);
+      await refused(rule(sib), 'invalid_fields', 400);
+      const made = (await bill(own)).invoice;
+      assert.ok((await rule(own)).rule.id);
+      await refused(x.askCorrection(await user('collector'), { kind: 'cancel_invoice', targetId: made.id, reason: 'error', replacement: { lines: [{ itemId: sib.id, quantity: 1 }] }, idemKey: key() }), 'invalid_fields', 400);
       assert.ok((await db.listFeeItems({ q: 'REG', limit: 5 })).every((i) => seen.includes(i.id)));
       assert.ok((await x.listItems(mgr, { get: (k) => (k === 'limit' ? '200' : '') })).items.some((i) => i.id === sib.id));
     });

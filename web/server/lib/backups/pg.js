@@ -5,6 +5,9 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { keepOwnerOnly } = require('../owner-only');
 const { samplePg } = require('./sealed-sample');
+const { errorText } = require('../server-log');
+const { WAIT_MS } = require('../../db/pool');
+const { databaseTls } = require('../tls-peer');
 
 function binary(name) {
   const exe = process.platform === 'win32' ? `${name}.exe` : name;
@@ -27,8 +30,9 @@ function pgRestore() {
 
 function dumpSslEnv(opts, env = process.env) {
   if (!opts.ssl) return { PGSSLMODE: 'disable' };
-  if (opts.sslRejectUnauthorized === false) return { PGSSLMODE: 'require' };
-  return { PGSSLMODE: 'verify-full', PGSSLROOTCERT: env.PGSSLROOTCERT || 'system' };
+  const own = env.SCX_TLS_CERT && env.SCX_TLS_KEY ? { PGSSLCERT: env.SCX_TLS_CERT, PGSSLKEY: env.SCX_TLS_KEY } : {};
+  if (opts.sslRejectUnauthorized === false) return { PGSSLMODE: 'require', ...own };
+  return { PGSSLMODE: 'verify-full', PGSSLROOTCERT: env.PGSSLROOTCERT || env.SCX_TLS_CA || 'system', ...own };
 }
 
 function makeBackupDir(dir) {
@@ -127,13 +131,11 @@ function runTool(file, args, env, { spawnImpl = spawn, timeoutMs = 6 * 60 * 60 *
   });
 }
 
-function sslOf(opts = {}) {
-  return opts.ssl ? { rejectUnauthorized: opts.sslRejectUnauthorized !== false } : false;
-}
-
 function openClient(raw, opts = {}) {
   const { Client } = require('pg');
-  return new Client({ connectionString: raw, ssl: sslOf(opts) });
+  const client = new Client({ connectionString: raw, ssl: databaseTls(opts), connectionTimeoutMillis: WAIT_MS });
+  client.on('error', (err) => console.error(`[backups] a connection to the database was lost: ${errorText(err, { stack: false })}`));
+  return client;
 }
 
 const TABLE = /^scx_[a-z0-9_]{1,60}$/;
@@ -227,5 +229,5 @@ const driver = {
 };
 
 module.exports = {
-  pgDump, pgRestore, dumpSslEnv, makeBackupDir, startDumpFile, target, dumpArgs, testRestoreArgs, liveRestoreArgs, childEnv, runTool, openClient, countTables, schemaTables, sslOf, TABLE, driver,
+  pgDump, pgRestore, dumpSslEnv, makeBackupDir, startDumpFile, target, dumpArgs, testRestoreArgs, liveRestoreArgs, childEnv, runTool, openClient, countTables, schemaTables, TABLE, driver,
 };

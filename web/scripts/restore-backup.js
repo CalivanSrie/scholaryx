@@ -61,6 +61,8 @@ async function restore({
   const R = require('../server/lib/backups/records');
   const C = require('../server/lib/backups/crypt');
   const PG = require('../server/lib/backups/pg');
+  const { forgetSealedOnly, hasMarks } = require('../server/lib/sealed-only');
+  const { RESTORED_COMMAND } = require('../server/lib/vault');
   const records = R.createRecords(paths.privateDir, { exists: (f) => fs.existsSync(path.join(paths.backups, f)) });
   const row = records.byFile(args.file);
   if (!row || !row.ok || row.removedAt) throw new RestoreError('not_listed', `${args.file} is not a finished backup in backups.json. Only backups the Backups page lists can be restored.`);
@@ -100,6 +102,7 @@ async function restore({
       plain = path.join(tmp, row.file.replace(/\.enc$/, ''));
       await C.decryptFile(file, plain, key.key);
     }
+    forgetSealedOnly(site, ['text']);
     if (adapter === 'postgres') {
       const opts = database.postgres || {};
       const url = opts.url || env.SCX_DB_URL || opts.connectionString;
@@ -130,6 +133,7 @@ async function restore({
     }
     site.audit({ action: 'backup_restored', name: `${row.id}${before ? ` before=${before.id}` : ''}`, by: 'system', byName: BY });
     log.log(`Restored ${row.file}. Start the server again (npm start).`);
+    if (hasMarks(site)) log.log(`If you also put older uploaded files back by hand, run this before you start the server: ${RESTORED_COMMAND}`);
     return { done: true, restored: row.id, before: before ? before.id : null };
   } finally {
     if (db && typeof db.close === 'function') await db.close();

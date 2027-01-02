@@ -1,13 +1,18 @@
 'use strict';
 
 const zlib = require('node:zlib');
-const { readZip } = require('../file-checks/docx');
+const { readZip, xmlText, attributes, BrokenXml } = require('../file-checks/docx');
+const { withoutLongMarks } = require('../long-marks');
 
 const MB = 1024 * 1024;
-const LIMITS = { entries: 300, declared: 64 * MB, part: 24 * MB, unpacked: 40 * MB, columns: 76, cells: 600000, strings: 600000 };
+const LIMITS = { entries: 300, declared: 64 * MB, part: 24 * MB, unpacked: 40 * MB, columns: 76, cells: 600000, strings: 600000, spaces: 200 };
 const MAIN_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const SHEET_SPACES = new Set([NS, 'http://purl.oclc.org/ooxml/spreadsheetml/main']);
+const REL_SPACES = new Set([REL, 'http://purl.oclc.org/ooxml/officeDocument/relationships']);
+const PACKAGE_SPACES = new Set(['http://schemas.openxmlformats.org/package/2006/relationships']);
+const READ_ELEMENTS = new Set(['Relationship', 'sheet', 'si', 'row', 'c', 'v', 'is', 't', 'rPh']);
 
 class Broken extends Error {
   constructor(reason) {
@@ -24,7 +29,11 @@ const decodeXml = (s) => s.replace(/&(#x[0-9a-fA-F]{1,6}|#\d{1,7}|quot|apos|amp|
 });
 const decodeEscapes = (s) => s.replace(/_x([0-9A-Fa-f]{4})_/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
 
+const PLAIN_TAG = /[^"'<>]*>/y;
+
 function tagEnd(xml, from) {
+  PLAIN_TAG.lastIndex = from;
+  if (PLAIN_TAG.test(xml)) return PLAIN_TAG.lastIndex - 1;
   let quote = '';
   for (let i = from; i < xml.length; i++) {
     const c = xml[i];
@@ -37,20 +46,48 @@ function tagEnd(xml, from) {
   return -1;
 }
 
-const SPECIAL = [['<![CDATA[', ']]>'], ['<!--', '-->'], ['<?', '?>']];
+const strict = (read) => (given) => {
+  try {
+    return read(given);
+  } catch (err) {
+    throw err instanceof BrokenXml ? new Broken('broken_xml') : err;
+  }
+};
+const textOf = strict((data) => xmlText(data, true));
+const attributesOf = strict(attributes);
+const valueOf = (attrs, name) => decodeXml(attrs.get(name) ?? '');
 
-function* pieces(xml) {
+const SPECIAL = [['<![CDATA[', ']]>'], ['<!--', '-->'], ['<?', '?>']];
+const NAME = /[^\s/]*/y;
+
+function scopeOf(tag, up, depth) {
+  let spaces = null;
+  for (const [key, value] of attributesOf(tag)) {
+    if (key !== 'xmlns' && !key.startsWith('xmlns:')) continue;
+    if (!spaces) spaces = new Map(up.spaces);
+    spaces.set(key.slice(6), decodeXml(value));
+    if (spaces.size > LIMITS.spaces) throw new Broken('too_complex');
+  }
+  return spaces ? { spaces, up, depth } : up;
+}
+
+function* pieces(xml, own) {
   let pos = 0;
+  let depth = 0;
+  let scope = { spaces: new Map([['', ''], ['xml', 'xml']]), up: null, depth: 0 };
+  let passing = 0;
+  let foreign = false;
+  let declared = xml.indexOf('xmlns');
   while (pos < xml.length) {
     const lt = xml.indexOf('<', pos);
-    if (lt !== pos) yield { text: decodeXml(xml.slice(pos, lt < 0 ? xml.length : lt)) };
+    if (lt !== pos && !passing) yield { text: decodeXml(xml.slice(pos, lt < 0 ? xml.length : lt)) };
     if (lt < 0) return;
     const mark = xml[lt + 1];
     const special = mark === '!' || mark === '?' ? SPECIAL.find(([start]) => xml.startsWith(start, lt)) : null;
     if (special) {
       const end = xml.indexOf(special[1], lt + special[0].length);
       if (end < 0) throw new Broken('broken_xml');
-      if (special[0] === '<![CDATA[') yield { text: xml.slice(lt + 9, end) };
+      if (special[0] === '<![CDATA[' && !passing) yield { text: xml.slice(lt + 9, end) };
       pos = end + special[1].length;
       continue;
     }
@@ -59,25 +96,34 @@ function* pieces(xml) {
     if (gt < 0) throw new Broken('broken_xml');
     const tag = xml.slice(lt + 1, gt);
     const closing = tag.startsWith('/');
-    const qname = tag.slice(closing ? 1 : 0).split(/[\s/]/, 1)[0];
-    yield { name: qname.slice(qname.indexOf(':') + 1), tag, closing, empty: tag.endsWith('/') };
+    NAME.lastIndex = closing ? 1 : 0;
+    const qname = NAME.exec(tag)[0];
+    const empty = tag.endsWith('/');
+    const colon = qname.indexOf(':');
+    const name = qname.slice(colon + 1);
+    if (declared >= 0 && declared < lt) declared = xml.indexOf('xmlns', lt);
+    const here = !closing && declared >= 0 && declared < gt ? scopeOf(tag, scope, depth + 1) : scope;
+    const space = here.spaces.get(colon < 0 ? '' : qname.slice(0, colon));
+    if (space === undefined) throw new Broken('broken_xml');
+    const known = space === '' || own.has(space);
+    const read = known && name !== 'extLst';
+    if (!passing) {
+      if (read) yield { name, tag, closing, empty, spaces: here.spaces };
+    } else if (foreign && known && READ_ELEMENTS.has(name)) throw new Broken('broken_xml');
+    if (closing) {
+      if (passing === depth) passing = 0;
+      if (scope.up && scope.depth === depth) scope = scope.up;
+      depth -= 1;
+    } else if (!empty) {
+      depth += 1;
+      scope = here;
+      if (!passing && !read) {
+        passing = depth;
+        foreign = !known;
+      }
+    }
     pos = gt + 1;
   }
-}
-
-const ATTRS = new Map(['Id', 'Type', 'Target', 'TargetMode', 'id', 'r', 't']
-  .map((name) => [name, new RegExp(`\\s(?:[\\w.-]+:)?${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`)]));
-
-function attr(tag, name) {
-  const m = ATTRS.get(name).exec(tag);
-  return m ? decodeXml(m[1] ?? m[2]) : '';
-}
-
-function textOf(data) {
-  if (data[0] === 0xff && data[1] === 0xfe) return data.subarray(2).toString('utf16le');
-  if (data[0] === 0xfe && data[1] === 0xff) return Buffer.from(data.subarray(2, data.length & ~1)).swap16().toString('utf16le');
-  const text = data.toString('utf8');
-  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 function openZip(buf) {
@@ -112,11 +158,33 @@ function openZip(buf) {
 }
 
 function relationships(xml) {
-  const out = [];
-  for (const p of pieces(xml)) {
-    if (p.name === 'Relationship' && !p.closing) out.push({ id: attr(p.tag, 'Id'), type: attr(p.tag, 'Type'), target: attr(p.tag, 'Target'), mode: attr(p.tag, 'TargetMode') });
+  const out = new Map();
+  for (const p of pieces(xml, PACKAGE_SPACES)) {
+    if (p.name !== 'Relationship' || p.closing) continue;
+    const attrs = attributesOf(p.tag);
+    const id = valueOf(attrs, 'Id');
+    if (out.has(id)) throw new Broken('broken_xml');
+    out.set(id, { id, type: valueOf(attrs, 'Type'), target: valueOf(attrs, 'Target'), mode: valueOf(attrs, 'TargetMode') });
   }
-  return out;
+  return [...out.values()];
+}
+
+function relationOf(attrs, spaces) {
+  const found = [...attrs].filter(([key]) => key.endsWith(':id') && REL_SPACES.has(spaces.get(key.slice(0, -3))));
+  if (found.length > 1) throw new Broken('broken_xml');
+  return found.length ? decodeXml(found[0][1]) : '';
+}
+
+function firstSheet(workbook) {
+  let first = null;
+  for (const p of pieces(workbook, SHEET_SPACES)) {
+    if (p.name !== 'sheet' || p.closing) continue;
+    const attrs = attributesOf(p.tag);
+    const id = relationOf(attrs, p.spaces);
+    if (!/^(?:h|veryH)idden$/.test(valueOf(attrs, 'state'))) return id;
+    first ??= id;
+  }
+  return first || '';
 }
 
 function resolvePath(base, target) {
@@ -156,13 +224,7 @@ function locate(zip) {
   const workbookPath = resolvePath('', main[0].target);
   const workbook = zip.part(workbookPath);
   if (!workbook) throw new Broken('not_xlsx');
-  let sheetId = '';
-  for (const p of pieces(workbook)) {
-    if (p.name === 'sheet' && !p.closing) {
-      sheetId = attr(p.tag, 'id');
-      break;
-    }
-  }
+  const sheetId = firstSheet(workbook);
   if (!sheetId) throw new Broken('not_xlsx');
   const wbRels = zip.part(relsOf(workbookPath));
   if (!wbRels) throw new Broken('not_xlsx');
@@ -180,7 +242,7 @@ function sharedStrings(xml) {
   let cur = null;
   let inT = false;
   let skip = 0;
-  for (const p of pieces(xml)) {
+  for (const p of pieces(xml, SHEET_SPACES)) {
     if (p.text !== undefined) {
       if (cur !== null && inT && !skip) cur += p.text;
       continue;
@@ -206,7 +268,7 @@ function columnIndex(ref) {
   return n - 1;
 }
 
-const clean = (s) => s.normalize('NFC').replace(/\s+/g, ' ').trim();
+const clean = (s) => withoutLongMarks(s).normalize('NFC').replace(/\s+/g, ' ').trim();
 
 function cellValue(cell, strings) {
   const text = cell.text;
@@ -248,7 +310,7 @@ function sheetRows(xml, strings, { maxRows }) {
     }
     row = null;
   };
-  for (const p of pieces(xml)) {
+  for (const p of pieces(xml, SHEET_SPACES)) {
     if (p.text !== undefined) {
       if (cell && !skip && (inV || (inIs && inT))) cell.text += p.text;
       continue;
@@ -259,7 +321,7 @@ function sheetRows(xml, strings, { maxRows }) {
         continue;
       }
       if (row) endRow();
-      const r = Number(attr(p.tag, 'r'));
+      const r = Number(valueOf(attributesOf(p.tag), 'r'));
       rowNo = Number.isInteger(r) && r > rowNo && r <= 1048576 ? r : rowNo + 1;
       row = { line: rowNo, cells: [], next: 0 };
       if (p.empty) endRow();
@@ -269,8 +331,9 @@ function sheetRows(xml, strings, { maxRows }) {
         continue;
       }
       if (cell) endCell();
-      const ref = attr(p.tag, 'r');
-      cell = { col: ref ? columnIndex(ref) : row.next, type: attr(p.tag, 't'), text: '' };
+      const attrs = attributesOf(p.tag);
+      const ref = valueOf(attrs, 'r');
+      cell = { col: ref ? columnIndex(ref) : row.next, type: valueOf(attrs, 't'), text: '' };
       if (p.empty) endCell();
     } else if (p.name === 'v') inV = !p.closing && !p.empty;
     else if (p.name === 'is') inIs = !p.closing && !p.empty;
@@ -350,8 +413,8 @@ function sheetXml(rows, { typed = false } = {}) {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="${NS}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${body}</sheetData></worksheet>`;
 }
 
-const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="${NS}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" quotePrefix="1"/><xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
-const TYPED_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="${NS}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" quotePrefix="1"/><xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="${NS}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" quotePrefix="1"/><xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" quotePrefix="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+const TYPED_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="${NS}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" quotePrefix="1"/><xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" quotePrefix="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
 function zipFiles(files) {
   const locals = [];

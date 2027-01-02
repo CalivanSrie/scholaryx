@@ -1,5 +1,7 @@
 'use strict';
 
+const { countUnused, removeUnused } = require('../unused-files');
+
 const KEY = /^[a-z][A-Za-z0-9]{2,39}$/;
 const DELETE = 'delete';
 const ANONYMISE = 'anonymise';
@@ -33,6 +35,12 @@ function issueFiles(ctx) {
   return require('../issues').forCtx(ctx).files || null;
 }
 
+function placesWithFiles(ctx) {
+  if (!ctx || !ctx.uploads || !ctx.uploads.dir) return [];
+  const flows = require('../approvals').attach(ctx);
+  return ['transfer', 'integrity', 'thesis'].map((key) => flows[key]).filter((x) => x && x.on() && x.kept).map((x) => x.kept);
+}
+
 defineKind({
   key: 'signIns', feature: 'signInStats', name: { en: 'Sign-in history', th: 'ประวัติการเข้าสู่ระบบ' }, minDays: 30, maxDays: 730, defaultDays: 180, action: DELETE,
   methods: ['countSignInsBefore', 'purgeSignInsBefore'],
@@ -56,6 +64,24 @@ defineKind({
   methods: ['countDataAccessBefore', 'deleteDataAccessBefore'],
   count: ({ db, before }) => db.countDataAccessBefore({ before }),
   purge: ({ db, before, limit }) => db.deleteDataAccessBefore({ before, limit }),
+});
+defineKind({
+  key: 'classListViews', feature: 'classLists', name: { en: 'Who viewed class lists', th: 'ประวัติผู้เปิดดูรายชื่อนักศึกษา' }, minDays: 365, maxDays: 3650, defaultDays: 730, action: DELETE,
+  methods: ['countClassListViewsBefore', 'deleteClassListViewsBefore'],
+  count: ({ db, before }) => db.countClassListViewsBefore({ before }),
+  purge: ({ db, before, limit }) => db.deleteClassListViewsBefore({ before, limit }),
+});
+defineKind({
+  key: 'assistViews', feature: 'assistance', name: { en: 'Who viewed requests for special assistance', th: 'ประวัติผู้เปิดดูคำขอความช่วยเหลือพิเศษ' }, minDays: 365, maxDays: 3650, defaultDays: 730, action: DELETE,
+  methods: ['countAssistViewsBefore', 'deleteAssistViewsBefore'],
+  count: ({ db, before }) => db.countAssistViewsBefore({ before }),
+  purge: ({ db, before, limit }) => db.deleteAssistViewsBefore({ before, limit }),
+});
+defineKind({
+  key: 'integrityViews', feature: 'integrity', name: { en: 'Who viewed academic integrity cases', th: 'ประวัติผู้เปิดดูกรณีความซื่อสัตย์ทางวิชาการ' }, minDays: 365, maxDays: 3650, defaultDays: 730, action: DELETE,
+  methods: ['countIntegrityViewsBefore', 'deleteIntegrityViewsBefore'],
+  count: ({ db, before }) => db.countIntegrityViewsBefore({ before }),
+  purge: ({ db, before, limit }) => db.deleteIntegrityViewsBefore({ before, limit }),
 });
 defineKind({
   key: 'announcementPeople', feature: 'announcements',
@@ -123,6 +149,23 @@ defineKind({
   methods: ['countMessageSendersBefore', 'anonymiseMessageSendersBefore'],
   count: ({ db, before }) => db.countMessageSendersBefore({ before }),
   purge: ({ db, before, limit }) => db.anonymiseMessageSendersBefore({ before, limit }),
+});
+defineKind({
+  key: 'unusedFiles', feature: 'retention',
+  name: { en: 'Files sent for credit transfer, theses and integrity cases that no request or case uses', th: 'ไฟล์ที่ส่งไว้สำหรับการเทียบโอน วิทยานิพนธ์ และกรณีความซื่อสัตย์ทางวิชาการ แต่ไม่มีคำขอหรือกรณีใดใช้' },
+  minDays: 7, maxDays: 365, defaultDays: 30, action: DELETE,
+  methods: ['findUserByLogin'],
+  ready: (ctx) => placesWithFiles(ctx).length > 0,
+  count: async ({ before, ctx }) => {
+    let n = 0;
+    for (const place of placesWithFiles(ctx)) n += await countUnused({ ...place, before: Date.parse(before) });
+    return n;
+  },
+  purge: async ({ before, limit, ctx }) => {
+    let n = 0;
+    for (const place of placesWithFiles(ctx)) if (n < limit) n += await removeUnused({ ...place, before: Date.parse(before), limit: limit - n });
+    return n;
+  },
 });
 
 module.exports = { defineKind, list, get, KINDS };

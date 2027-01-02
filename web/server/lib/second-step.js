@@ -232,7 +232,7 @@ function createCodeCheck(db, { now = Date.now, openSecret = (sealed) => vault.op
     let used = null;
     let patch;
     if (isAppCode) {
-      const step = totp.verify(openSecret(tf.secret), given, { lastStep: tf.lastStep || 0, now: at });
+      const step = totp.verify(openSecret(tf.secret), given, { lastStep: tf.lastStep || 0, now: at, algorithm: tf.algorithm });
       if (step !== null) {
         used = 'code';
         patch = { ...rest, lastStep: step };

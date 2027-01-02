@@ -80,6 +80,7 @@ registerType('admission-rounds', {
   name: { en: 'Admission rounds (drafts)', th: 'รอบรับสมัคร (ฉบับร่าง)' },
   maxRows: 300,
   columns: ROUND_COLUMNS,
+  hiddenIds: ['curriculum'],
   scopeColumn: 'unit',
   unitsOf: (value) => [value.unitId],
   async prepare(ictx) {

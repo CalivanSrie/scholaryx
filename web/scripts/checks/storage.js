@@ -36,7 +36,7 @@ function quotaRoutes(maxBytes) {
   const routes = {};
   try {
     filesApi.register((method, pattern, fn) => { routes[`${method} ${pattern}`] = fn; }, {
-      db, uploads, access: {}, settings: { audit() {} }, config: { app: { server: {} } },
+      db, uploads, access: { require() {} }, settings: { audit() {} }, config: { app: { server: {} } },
     });
   } finally {
     for (const [name, value] of [['SCX_UPLOAD_QUOTA_MB', saved.mb], ['SCX_UPLOAD_QUOTA_HOURS', saved.hours]]) {
@@ -114,6 +114,16 @@ async function storageChecks({ check, call, upload, signIn, files, uploadDir }) 
     assert.deepEqual(ownerOnlyProblems(closedAtStart, { deep: false }), [], 'closed by the server, not only by the folder above');
     const source = fs.readFileSync(path.join(__dirname, '..', '..', 'server', 'index.js'), 'utf8');
     assert.match(source, /dropCancelledFiles\(db, uploads\)\.then/, 'files of requests cancelled earlier are deleted at start');
+  });
+
+  await check('storage: a question cannot take a name every object has, and only a plain option number chooses an option', async () => {
+    const label = { th: 'ยอมรับ', en: 'Agree' };
+    const named = cleanFields([{ id: '__proto__', type: 'checkbox', label, required: true }, { id: 'constructor', type: 'text', label }]);
+    assert.deepEqual(named.map((f) => f.id), ['q1', 'q2']);
+    assert.throws(() => checkAnswers(named, {}), (e) => e.fields.q1 === 'required' && !e.fields.q2);
+    const pick = cleanFields([{ type: 'select', label, required: true, options: [label, label] }]);
+    for (const wrong of ['   ', '\t', '0x0', '1e0', '2', '-1', ' 1']) assert.throws(() => checkAnswers(pick, { q1: wrong }), (e) => e.fields.q1 === 'option', JSON.stringify(wrong));
+    for (const right of ['1', 1]) assert.equal(checkAnswers(pick, { q1: right }).answers.q1, 1);
   });
 
   await check('storage: answers longer than the question allows are refused, not cut; a thread holds 200 messages', async () => {

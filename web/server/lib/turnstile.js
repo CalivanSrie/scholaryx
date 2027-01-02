@@ -49,7 +49,7 @@ function createTurnstile(env = process.env, { fetchImpl = globalThis.fetch, site
     const form = new URLSearchParams({ secret, response: token });
     if (ip) form.set('remoteip', ip);
     try {
-      const res = await fetchImpl(VERIFY_URL, { method: 'POST', body: form, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const res = await fetchImpl(VERIFY_URL, { method: 'POST', redirect: 'error', body: form, signal: AbortSignal.timeout(TIMEOUT_MS) });
       const data = await res.json();
       if (!data || data.success !== true) return false;
       const hosts = TEST_SECRET.test(secret) ? new Set() : hostsOf(siteUrls());

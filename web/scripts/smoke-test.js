@@ -285,9 +285,9 @@ async function passkeyChecks() {
     cookie = '';
     await call('POST', '/api/auth/login', { at, body: { identifier: 'pk-0001', password: made.data.temporaryPassword } });
     assert.equal((await call('POST', '/api/me/password', { at, body: { current: made.data.temporaryPassword, next: password } })).status, 200);
-    const add = async () => {
+    const add = async (proof = {}) => {
       const d = softDevice('localhost', at);
-      const opt = await call('POST', '/api/passkeys/register/options', { at, body: { password } });
+      const opt = await call('POST', '/api/passkeys/register/options', { at, body: { password, ...proof } });
       assert.equal(opt.status, 200, JSON.stringify(opt.data));
       assert.equal((await call('POST', '/api/passkeys/register/verify', { at, body: d.register(opt.data.publicKey.challenge) })).status, 201);
       return d;
@@ -309,11 +309,13 @@ async function passkeyChecks() {
     // Two-step turned on by the person, then reset by an admin (a lost phone): the passkey goes too.
     await asPerson();
     const s = (await call('POST', '/api/me/2fa/setup', { at, body: { password } })).data;
-    assert.equal((await call('POST', '/api/me/2fa/enable', { at, body: { code: totp.codeAt(s.secret) } })).status, 200);
-    const second = await add();
+    const turnedOn = await call('POST', '/api/me/2fa/enable', { at, body: { code: totp.codeAt(s.secret) } });
+    assert.equal(turnedOn.status, 200);
+    assert.equal((await call('POST', '/api/passkeys/register/options', { at, body: { password } })).data.detail, 'code', 'with two-step on, a code is asked for too');
+    const second = await add({ code: turnedOn.data.backupCodes[0] });
     await asAdmin();
     assert.equal(await countNow(), 1);
-    assert.equal((await call('POST', `/api/admin/users/${id}/2fa/reset`, { at, body: { password: 'scholaryx-admin' } })).status, 200);
+    assert.equal((await call('POST', `/api/admin/users/${id}/2fa/reset`, { at, body: { password: 'scholaryx-admin', identityCheck: 'in_person' } })).status, 200);
     assert.equal(await countNow(), 0);
     assert.ok(await gone(second), 'after a two-step reset');
 
@@ -327,7 +329,7 @@ async function passkeyChecks() {
     await asAdmin();
     const entries = (await call('GET', '/api/admin/audit', { at })).data.entries;
     assert.ok(entries.some((e) => e.action === 'user_passkeys_removed' && e.name === 'pk-0001: 2'), '"remove all" is in the history');
-    assert.ok(entries.some((e) => e.action === 'two_factor_reset' && e.name === 'pk-0001; passkeys removed: 1'));
+    assert.ok(entries.some((e) => e.action === 'two_factor_reset' && e.name === 'pk-0001; identity checked: in_person; passkeys removed: 1'));
     assert.ok(entries.some((e) => e.action === 'user_password_reset' && e.name === 'pk-0001; passkeys removed: 1'));
     assert.ok(entries.some((e) => e.action === 'passkey_added' && e.name.startsWith('pk-0001: ')));
     // Not on one's own account here (that is one at a time, on the account page).
@@ -846,6 +848,8 @@ const { admissionsReviewUnitChecks, admissionsReviewJsonChecks, admissionsReview
 const { admissionsEnrolChecks, admissionsEnrolAdapterChecks, admissionsEnrolHttpChecks, admissionsSeatJoinChecks, admissionsOfficeMenuChecks, admissionsFlowHttpChecks } = require('./checks/admissions-enrol');
 const { backupsRestoreTestChecks } = require('./checks/backups-restore-test');
 const { backupsSealedChecks } = require('./checks/backups-sealed');
+const { keyStrengthChecks } = require('./checks/key-strength');
+const { oldSealChecks } = require('./checks/old-seals');
 const { fileCheckThreadChecks } = require('./checks/file-check-threads');
 const { virusScanChecks } = require('./checks/virus-scan');
 const { rotateAdmissionsChecks } = require('./checks/rotate-admissions');
@@ -863,6 +867,13 @@ const { harden2SmallChecks } = require('./checks/harden2-small');
 const { harden2RegistrationChecks } = require('./checks/harden2-registration');
 const { harden2FlowChecks } = require('./checks/harden2-flow');
 const { harden2FileChecks } = require('./checks/harden2-files');
+const { uploadTotalChecks } = require('./checks/upload-totals');
+const { registrationOneStepChecks } = require('./checks/registration-one-step');
+const { oneStepChecks } = require('./checks/one-step');
+const { stepPaceChecks } = require('./checks/step-pace');
+const { openOnceChecks } = require('./checks/open-once');
+const { accountFactChecks } = require('./checks/account-facts');
+const { sameAnswerChecks } = require('./checks/same-answer');
 const { next1RaceChecks } = require('./checks/next1-races');
 const { feesChecks } = require('./checks/fees');
 const { feesMoneyChecks } = require('./checks/fees-money');
@@ -958,13 +969,27 @@ const { uiux1K1Checks } = require('./checks/uiux1-k1');
 const { readinessChecks } = require('./checks/readiness');
 const { shareCardChecks } = require('./checks/share-card');
 const { trafficLogChecks } = require('./checks/traffic-log');
+const { steadyServerChecks } = require('./checks/steady-server');
 const { appSignInChecks } = require('./checks/app-sign-in');
+const { accountNoticeChecks } = require('./checks/account-notices');
 const { pausedPageChecks } = require('./checks/paused-pages');
 const { firstSecondChecks } = require('./checks/first-seconds');
 const { phoneNoticeChecks } = require('./checks/phone-notices');
 const { sealedFileChecks } = require('./checks/sealed-files');
 const { readinessPageChecks } = require('./checks/readiness-page');
 const { publicAnswerChecks } = require('./checks/public-answers');
+const { strictModeChecks } = require('./checks/strict-mode');
+const { signInRuleChecks } = require('./checks/sign-in-rules');
+const { secondAdminChecks } = require('./checks/second-admin');
+const { internalTlsChecks } = require('./checks/internal-tls');
+const { fileDetailChecks } = require('./checks/file-details');
+const { releasePackageChecks } = require('./checks/release-package');
+const { logTrailChecks } = require('./checks/log-trail');
+const { cspReportChecks } = require('./checks/csp-reports');
+const { oldBrowserChecks } = require('./checks/old-browser');
+const { leavingChecks } = require('./checks/leaving');
+const { leastFieldChecks } = require('./checks/least-fields');
+const { ownHostChecks } = require('./checks/own-hosts');
 
 const PDF = testFiles.PDF.ok;
 const PHOTO = testFiles.WEBP.lossy;
@@ -1345,9 +1370,11 @@ async function main() {
         const identifier = [person.studentId, person.email, person.email.toUpperCase()][i % 3];
         assert.equal((await call('POST', '/api/auth/login', { body: { identifier, password: 'wrong-guess' } })).status, 401);
       }
-      const r = await call('POST', '/api/auth/login', { body: { identifier: person.studentId, password: person.password } });
-      assert.equal(r.status, 429, 'ten wrong guesses in all, so this account is locked for a while');
-      assert.equal(cookie, '');
+      for (const identifier of [person.studentId, person.email]) {
+        const r = await call('POST', '/api/auth/login', { body: { identifier, password: person.password } });
+        assert.equal(r.status, 401, 'ten wrong guesses in all, so this account is locked for a while; the answer does not tell that both names are one account');
+        assert.equal(cookie, '');
+      }
     });
     await passkeyChecks();
     await adminAndSsoChecks();
@@ -1613,6 +1640,8 @@ async function main() {
     await backupsChecks({ check, root });
     await backupsRestoreTestChecks({ check, root });
     await backupsSealedChecks({ check, root });
+    await keyStrengthChecks({ check, root });
+    await oldSealChecks({ check, root });
     await fileCheckThreadChecks({ check, root });
     await virusScanChecks({ check, root });
     await rotateAdmissionsChecks({ check, root });
@@ -1630,6 +1659,13 @@ async function main() {
     await harden2RegistrationChecks({ check, root });
     await harden2FlowChecks({ check, root });
     await harden2FileChecks({ check, root });
+    await uploadTotalChecks({ check, root });
+    await registrationOneStepChecks({ check, root });
+    await oneStepChecks({ check, root });
+    await stepPaceChecks({ check, root });
+    await openOnceChecks({ check, root });
+    await accountFactChecks({ check, root });
+    await sameAnswerChecks({ check, root });
     await next1RaceChecks({ check, root });
     await admissionsUnitChecks({ check, root });
     await admissionsJsonChecks({ check, root });
@@ -1737,13 +1773,27 @@ async function main() {
     await readinessChecks({ check, root });
     await shareCardChecks({ check, root });
     await trafficLogChecks({ check, root });
+    await steadyServerChecks({ check, root });
     await appSignInChecks({ check, root });
+    await accountNoticeChecks({ check, root });
     await pausedPageChecks({ check, root });
     await firstSecondChecks({ check, root });
     await phoneNoticeChecks({ check, root });
     await sealedFileChecks({ check, root });
     await readinessPageChecks({ check, root });
     await publicAnswerChecks({ check });
+    await strictModeChecks({ check, root });
+    await signInRuleChecks({ check, root });
+    await secondAdminChecks({ check, root });
+    await internalTlsChecks({ check, root });
+    await fileDetailChecks({ check, root });
+    await releasePackageChecks({ check, root });
+    await logTrailChecks({ check, root });
+    await cspReportChecks({ check, root });
+    await oldBrowserChecks({ check, root });
+    await leavingChecks({ check, root });
+    await leastFieldChecks({ check, root });
+    await ownHostChecks({ check, root });
   } finally {
     const exited = server.exitCode !== null || server.signalCode !== null ? Promise.resolve() : new Promise((resolve) => server.once('exit', resolve));
     server.kill();

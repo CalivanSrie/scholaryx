@@ -22,6 +22,8 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
+export const mailHref = (email) => `mailto:${encodeURIComponent(email).replace('%40', '@')}`;
+
 export const iconHref = (name) => `${document.documentElement?.dataset?.icons || '/assets/icons.svg'}#${name}`;
 
 export function icon(name, extraClass = '') {

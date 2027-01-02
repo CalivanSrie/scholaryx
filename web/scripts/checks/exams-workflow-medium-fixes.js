@@ -161,6 +161,10 @@ async function examsWorkflowMediumFixChecks({ check, root }) {
       const item = (line, sec, extra = {}) => ({ line, value: { sectionId: sec.id, kind: 'final', date: w.isoDay(33), start: '09:00', end: '11:00', room: { room: '301', building: 'A', campusId: '', capacity: 30, assist: false }, ...extra } });
       const secA = await section('EX102', { students: ['student'] });
       assert.ok((await type.parseRow(typed(secA), ctxFor(officer))).value);
+      const elsewhere = { ...secA, id: '2569-1|EX102|09', section: '09', unitId: w.units.fac2.id };
+      await db.saveSection(elsewhere);
+      for (const term of ['2569-1', '2569-2']) assert.equal((await type.parseRow(typed(elsewhere, { term_id: term }), ctxFor(officer))).errors[0].code, 'out_of_scope', `another faculty's section gets one answer whatever the term (${term})`);
+      assert.equal((await type.parseRow(typed(secA, { term_id: '2569-2' }), ctxFor(officer))).errors[0].code, 'unknown_reference');
       w.access.useHolds((u) => (u && u.id === ids.officer ? Date.now() + 864e5 : 0));
       try {
         assert.equal((await type.parseRow(typed(secA), ctxFor(officer))).errors[0].code, 'out_of_scope');

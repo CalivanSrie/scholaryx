@@ -690,6 +690,19 @@ async function httpChecks({ check, root }) {
     passwords.set(who, next);
     await signIn(who);
   }
+  async function resetByAdmin(who) {
+    const before = smtp.mails.length;
+    const reset = need(await request(MAIN.id, 'POST', `/api/admin/users/${ids[who]}/password`, proved(MAIN.id)));
+    assert.deepEqual(Object.keys(reset), ['sent'], 'no password is shown to the administrator');
+    const letter = await waitMail((m) => smtp.mails.indexOf(m) >= before && m.to === reset.sent.email && /reset#token=/.test(m.text));
+    assert.ok(letter, 'the link goes to the person');
+    const token = letter.text.match(/reset#token=([\w-]+)/)[1];
+    const next = `River-stone-2569-${crypto.randomBytes(6).toString('hex')}`;
+    need(await request('anon', 'POST', '/api/auth/reset', { token, password: next }));
+    passwords.set(who, next);
+    await signIn(who);
+    return token;
+  }
   let keeper = '';
   let lastGiven = null;
   async function person(id, roles, home, { role = 'student' } = {}) {
@@ -755,10 +768,9 @@ async function httpChecks({ check, root }) {
     });
     if (!ready) return;
 
-    await check('holds http: an admin\'s temporary password pauses the holder\'s record rights, tells the old address and the bell; other work goes on', async () => {
+    await check('holds http: an admin\'s password reset pauses the holder\'s record rights, tells the old address and the bell; other work goes on', async () => {
       const before = smtp.mails.length;
-      const reset = need(await request(MAIN.id, 'POST', `/api/admin/users/${ids['ph-reg1']}/password`, proved(MAIN.id)));
-      await newPassword('ph-reg1', reset.temporaryPassword);
+      const token = await resetByAdmin('ph-reg1');
       const view = await me('ph-reg1');
       assert.ok(view.hold && Date.parse(view.hold.until) > Date.now() + DAY - 120000, JSON.stringify(view.hold));
       assert.ok(!view.permissions.some((k) => P.PROTECTED.has(k)));
@@ -767,15 +779,14 @@ async function httpChecks({ check, root }) {
       need(await request('ph-reg1', 'GET', '/api/staff/requests'));
       const mail = await waitMail((m, i) => smtp.mails.indexOf(m) >= before && m.to === 'ph-reg1@example.org' && /paused|พัก/.test(subjectOf(m)));
       assert.ok(mail, 'a notice to the address');
-      assert.ok(mail.text.includes('24') && !mail.text.includes(reset.temporaryPassword), 'no secret in the notice');
+      assert.ok(mail.text.includes('24') && !mail.text.includes(token), 'no secret in the notice');
       const bell = need(await request('ph-reg1', 'GET', '/api/notifications'));
       assert.ok(bell.items.some((n) => n.kind === 'hold' && n.reason === 'password_reset' && n.until), JSON.stringify(bell.items.slice(0, 3)));
       assert.ok((await audit()).some((e) => e.action === 'protected_hold' && e.name.includes('ph-reg1')));
     });
 
     await check('holds http: a paused student cannot open or change their own record, consent or photo, but requests still work', async () => {
-      const reset = need(await request(MAIN.id, 'POST', `/api/admin/users/${ids['ph-pupil']}/password`, proved(MAIN.id)));
-      await newPassword('ph-pupil', reset.temporaryPassword);
+      await resetByAdmin('ph-pupil');
       const wrong = [];
       for (const [method, url, body] of [
         ['GET', '/api/records/me'], ['GET', `/api/records/${ids['ph-pupil']}`], ['GET', '/api/records/me/changes'], ['GET', '/api/records/me/views'],
@@ -792,7 +803,7 @@ async function httpChecks({ check, root }) {
     });
 
     await check('holds http: an admin\'s two-step reset pauses the holder', async () => {
-      need(await request(MAIN.id, 'POST', `/api/admin/users/${ids['ph-reg2']}/2fa/reset`, proved(MAIN.id)));
+      need(await request(MAIN.id, 'POST', `/api/admin/users/${ids['ph-reg2']}/2fa/reset`, proved(MAIN.id, { identityCheck: 'in_person' })));
       await signIn('ph-reg2');
       assert.equal(await held('ph-reg2'), true);
       assert.equal(await canView('ph-reg2', 'ph-pupil2'), false);
@@ -801,11 +812,14 @@ async function httpChecks({ check, root }) {
     await check('holds http: an admin changing the email pauses the holder and tells the old address, not the new one', async () => {
       const before = smtp.mails.length;
       need(await request(MAIN.id, 'POST', `/api/admin/users/${ids['ph-reg3']}`, proved(MAIN.id, { email: 'ph-reg3.elsewhere@example.org' })));
+      assert.equal((await request('ph-reg3', 'GET', '/api/me')).status, 401, 'the sessions of the account end');
+      await signIn('ph-reg3');
       assert.equal(await held('ph-reg3'), true);
       const mail = await waitMail((m) => smtp.mails.indexOf(m) >= before && /paused|พัก/.test(subjectOf(m)));
       assert.ok(mail);
       assert.equal(mail.to, 'ph-reg3@example.org');
       need(await request(MAIN.id, 'POST', `/api/admin/users/${ids['ph-reg3']}`, proved(MAIN.id, { email: 'ph-reg3@example.org' })));
+      await signIn('ph-reg3');
       assert.equal(await held('ph-reg3'), true, 'changing it back does not lift the pause');
     });
 
@@ -820,8 +834,7 @@ async function httpChecks({ check, root }) {
     await check('holds http: repeated triggers only extend; the person\'s own password change is no trigger', async () => {
       const first = Date.parse((await me('ph-reg1')).hold.until);
       await sleep(1100);
-      const reset = need(await request(MAIN.id, 'POST', `/api/admin/users/${ids['ph-reg1']}/password`, proved(MAIN.id)));
-      await newPassword('ph-reg1', reset.temporaryPassword);
+      await resetByAdmin('ph-reg1');
       assert.ok(Date.parse((await me('ph-reg1')).hold.until) > first);
       const count = (await audit()).filter((e) => e.action === 'protected_hold' && e.name.startsWith('ph-reg5')).length;
       const next = `River-stone-2569-${crypto.randomBytes(6).toString('hex')}`;
@@ -834,13 +847,14 @@ async function httpChecks({ check, root }) {
 
     await check('holds http: an admin email change then "forgot password" through the new address stays paused and extends', async () => {
       need(await request(MAIN.id, 'POST', `/api/admin/users/${ids['ph-pupil2']}`, proved(MAIN.id, { email: 'taken.over@example.org' })));
+      await signIn('ph-pupil2');
       const first = Date.parse((await me('ph-pupil2')).hold.until);
       await sleep(1100);
       const before = smtp.mails.length;
       need(await request('anon', 'POST', '/api/auth/forgot', { identifier: 'taken.over@example.org' }));
-      const link = await waitMail((m) => smtp.mails.indexOf(m) >= before && m.to === 'taken.over@example.org' && /reset\?token=/.test(m.text));
+      const link = await waitMail((m) => smtp.mails.indexOf(m) >= before && m.to === 'taken.over@example.org' && /reset#token=/.test(m.text));
       assert.ok(link, 'the reset link went to the new address');
-      const token = link.text.match(/reset\?token=([\w-]+)/)[1];
+      const token = link.text.match(/reset#token=([\w-]+)/)[1];
       need(await request('anon', 'POST', '/api/auth/reset', { token, password: 'Someone-else-chose-2569' }));
       passwords.set('ph-pupil2', 'Someone-else-chose-2569');
       await signIn('ph-pupil2');
@@ -883,8 +897,7 @@ async function httpChecks({ check, root }) {
       assert.equal(await ssoRound('dean-stranger', false), '/login?sso=privileged_account');
       const login = fs.readFileSync(path.join(root, 'public', 'js', 'pages', 'login.js'), 'utf8');
       assert.match(login, /'privileged_account'/, 'the sign-in page explains it');
-      const reset = need(await request(MAIN.id, 'POST', `/api/admin/users/${made.user.id}/password`, proved(MAIN.id)));
-      await newPassword('ph-dean', reset.temporaryPassword);
+      await resetByAdmin('ph-dean');
       const home = await ssoRound('ph-dean', true);
       assert.ok(home && !home.startsWith('/login'), home);
       assert.ok((await audit()).some((e) => e.action === 'protected_hold' && e.name.startsWith('ph-dean') && e.name.includes('password_reset')), 'the normal pause');
@@ -924,6 +937,8 @@ async function httpChecks({ check, root }) {
       need(await request(MAIN.id, 'POST', '/api/admin/settings', proved(MAIN.id, { settings: { ...settings, auth: { ...settings.auth, passkey: { enabled: true, rpId: 'localhost', origins: [] } } } })));
       assert.equal(await held('ph-reg7'), false);
       need(await request(MAIN.id, 'POST', `/api/admin/users/${ids['ph-reg7']}`, proved(MAIN.id, { removePasskeys: true })));
+      assert.equal((await request('ph-reg7', 'GET', '/api/me')).status, 401, 'signed out on every device');
+      await signIn('ph-reg7');
       assert.equal(await held('ph-reg7'), true);
       assert.ok((await audit()).some((e) => e.action === 'protected_hold' && e.name.startsWith('ph-reg7') && e.name.includes('passkeys_removed')));
     });
@@ -969,8 +984,7 @@ async function httpChecks({ check, root }) {
       const listed = async (who) => (await request(who, 'GET', `/api/workflow/cases/${change.caseId}`)).status;
       const first = await listed('ph-reg1');
       assert.equal(first, 200);
-      const reset = need(await request(MAIN.id, 'POST', `/api/admin/users/${ids['ph-reg1']}/password`, proved(MAIN.id)));
-      await newPassword('ph-reg1', reset.temporaryPassword);
+      await resetByAdmin('ph-reg1');
       for (const who of ['ph-reg2', 'ph-reg3', 'ph-reg4', 'ph-reg5', 'ph-reg6']) await signIn(who);
       assert.equal(await listed('ph-reg1'), 404, 'paused: not theirs while paused');
       await site.stop();

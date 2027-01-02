@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const R = require('./rules');
 const { createLive } = require('../exams/live');
+const { startWithRecord, recordAtStart } = require('../workflow/start-with');
 
 const TYPE = 'bookings.request';
 const int = (v) => (typeof v === 'number' ? v : typeof v === 'string' && /^\d{1,6}$/.test(v.trim()) ? Number(v) : NaN);
@@ -148,9 +149,19 @@ module.exports = function bookings(svc) {
       id: `bk_${crypto.randomUUID()}`, resourceId: r.id, unitId: r.unitId, userId: user.id, kind: r.kind, date: null, start: null, end: null, fromDate: null, toDate: null, ...span,
       purpose, status: e ? 'pending' : 'approved', caseId: e ? `wf_${crypto.randomBytes(12).toString('base64url')}` : null, note: '', cancelledBy: null, createdAt: now, decidedAt: e ? null : now,
     };
+    const step = ['createBooking', row, slots, { maxActive: svc.config().maxActivePerUser, now, resourceVersion: r.version }];
+    const what = r.kind === 'room' ? `${row.date} ${row.start}-${row.end}` : `${row.fromDate} – ${row.toDate}`;
     let saved;
     try {
-      saved = await db.createBooking(row, slots, { maxActive: svc.config().maxActivePerUser, now, resourceVersion: r.version });
+      saved = !e ? await db.createBooking(...step.slice(1)) : await startWithRecord({
+        db, step, record: { ...row, version: 1 }, log: svc.log,
+        start: (save) => e.start({
+          id: row.caseId, type: TYPE, subjectUserId: user.id, createdBy: user.id, unitId: r.unitId,
+          title: { en: `Booking ${r.code} ${what}`, th: `การจอง ${r.code} ${what}` },
+          payload: { bookingId: row.id, resourceId: r.id, version: 1, code: r.code, when: what }, context: { managers: [...(r.managerIds || [])] }, save: save && save.create,
+        }),
+        undo: (made) => db.setBookingStatus({ id: made.id, expectedVersion: made.version, status: 'cancelled', patch: { cancelledBy: 'system', cancelledAt: svc.nowIso() } }).catch(() => {}),
+      });
     } catch (err) {
       if (svc.conflict(err) && err.field === 'resource') throw svc.fail(409, 'resource_changed');
       if (svc.conflict(err) && err.field === 'too_many') throw svc.fail(409, 'too_many');
@@ -158,17 +169,6 @@ module.exports = function bookings(svc) {
       throw err;
     }
     if (e) {
-      const what = r.kind === 'room' ? `${saved.date} ${saved.start}-${saved.end}` : `${saved.fromDate} – ${saved.toDate}`;
-      try {
-        await e.start({
-          id: saved.caseId, type: TYPE, subjectUserId: user.id, createdBy: user.id, unitId: r.unitId,
-          title: { en: `Booking ${r.code} ${what}`, th: `การจอง ${r.code} ${what}` },
-          payload: { bookingId: saved.id, resourceId: r.id, version: saved.version, code: r.code, when: what }, context: { managers: [...(r.managerIds || [])] },
-        });
-      } catch (err) {
-        await db.setBookingStatus({ id: saved.id, expectedVersion: saved.version, status: 'cancelled', patch: { cancelledBy: 'system', cancelledAt: svc.nowIso() } }).catch(() => {});
-        throw err;
-      }
       const now = await db.getBooking(saved.id);
       if (now && now.status !== 'pending') {
         await cancelCase(saved.caseId, user.id, { inactiveSubject: true });
@@ -292,6 +292,8 @@ module.exports = function bookings(svc) {
   };
 
   const caseBooking = async (c) => {
+    const first = c ? recordAtStart(db, c.id) : null;
+    if (first) return first;
     const p = (c && c.payload) || {};
     const b = await svc.bookingOf(p.bookingId);
     return b && b.caseId === c.id ? b : null;

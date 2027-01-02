@@ -132,7 +132,11 @@ function createEnrolmentFlow({ db, settings, features = null, engine = () => nul
       if (taken >= section.seats) throw failure('section_full');
     }
     const last = [...c.history].reverse().find((h) => h && h.action === 'approve' && h.by) || {};
-    await db.setEnrollment({ sectionId: section.id, userId: c.subjectUserId, status: 'enrolled', source: 'registration', at: new Date().toISOString(), by: last.by || '' });
+    try {
+      await db.setEnrollment({ sectionId: section.id, userId: c.subjectUserId, status: 'enrolled', source: 'registration', at: new Date().toISOString(), by: last.by || '' }, { seats: true });
+    } catch (err) {
+      throw err && err.code === 'SCX_CONFLICT' && err.field === 'seats' ? failure('section_full') : err;
+    }
     settings.audit({ action: 'enrolment_approved', name: `${c.reference} ${section.id}`, by: last.by || '', byName: last.byName || '' });
   }
 

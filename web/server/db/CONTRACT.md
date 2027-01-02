@@ -34,7 +34,7 @@ text. Store and return every value as given, an object or a string.
 
 | Shape | Fields |
 |---|---|
-| User | `id, studentId, email, name, faculty, facultyEn, role, passwordHash, createdAt, orgUnitId, roles[]` (see Organisation and roles), plus the fields listed under Accounts (`active, staffFaculties, mustChangePassword, teaching, signedUp, ssoSubject, directoryId, invitedAt, confirmed, advisorId, advisorRecords, twoFactor, lang`). `facultyEn`: the English name of the faculty text, `''` or missing when none was given (postgres column `faculty_en`, added on start) |
+| User | `id, studentId, email, name, faculty, facultyEn, role, passwordHash, createdAt, orgUnitId, roles[]` (see Organisation and roles), plus the fields listed under Accounts (`active, staffFaculties, mustChangePassword, teaching, signedUp, ssoSubject, ssoUnlinked, directoryId, invitedAt, confirmed, advisorId, advisorRecords, twoFactor, lang`). `facultyEn`: the English name of the faculty text, `''` or missing when none was given (postgres column `faculty_en`, added on start) |
 | OrgUnit | `id, kind, parentId, code, name { en, th }, subtype, siteCode, active, sort, createdAt, updatedAt` |
 | Role | `id, name { en, th }, permissions[], builtIn, requireTwoFactor, idleMinutes, rightIds, grandfathered, createdAt, updatedAt` (`rightIds` and `grandfathered`: see Accounts) |
 | Category | `id, name { en, th }, icon, sort` |
@@ -127,6 +127,9 @@ versions; nothing makes such accounts any more, but they keep working) is set by
 `updateUser` does not change it. `ssoSubject` (the
 university account it is bound to, `<provider>|<id>`, unique, or absent) is kept by `createUser` and `updateUser` (a falsy
 value removes it; a taken one throws `ConflictError('ssoSubject')`);
+`ssoUnlinked` (true after the university account was taken off, until the person links one again from their own session;
+`updateUser` only, false removes it; postgres `scx_users.sso_unlinked`, added on start) keeps a university sign-in from
+binding the account again by its email or number: an adapter that does not keep it loses that protection;
 `findUserBySsoSubject(subject)` returns that account or null. The university sign-in needs both `findUserBySsoSubject` and
 `updateUser` (it binds the account on the first sign-in); without either the server refuses that sign-in.
 `directoryId` (the person in the university directory the account was made from or linked to by the account
@@ -177,7 +180,7 @@ saved. An adapter with a fixed set of accounts may leave it out knowing those fe
 | Method | Returns | Notes |
 |---|---|---|
 | `listUsers({ q, role, active, limit, roleId, roleScopeUnitIds, orgUnitId, orgUnitIds, ids, advisorId, advisorRecords, nameOrNumber, strict })` | User[] | `q` matches name, student number, email, faculty; with `nameOrNumber` only name and student number. `orgUnitIds`: only people whose home unit is one of these. `roleId`: only people holding that role (over any unit); with `roleScopeUnitIds` only those holding it over one of these units or with no unit scope (a coarse filter: every caller checks access again with `server/lib/access.js`). `orgUnitId`: only people with that home unit; `null` = people with none yet. `ids`: only these account ids. `advisorId` / `advisorRecords`: only students with that advisor / whose advisor's record access is confirmed for that person (callers check the fields again). `strict` (with `q`): only the whole student ID or the whole email (case-insensitive), or a name whose first word starts with the first word of `q` and, when `q` has a second word, a later word starts with it (the back-office people search) |
-| `updateUser(id, patch, { expect })` | User \| null | `null` when there is no such account, or when `expect` is given (`twoFactor`, `passwordHash` or both; any other key is a `TypeError`) and a stored value differs from it: then nothing changes. The comparison and the change are one atomic step, so of two processes that read the same value only one saves. An adapter that ignores `expect` is safe with one server process only. Keys not in `patch` stay. Patch any of `name, email, faculty, facultyEn, role, active, staffFaculties, teaching, passwordHash, mustChangePassword, orgUnitId, roles, invitedAt, lang, ssoSubject, directoryId, advisorId, advisorRecords, twoFactor, withheld, confirmed` (`signedUp` is never patched). `roles` replaces the whole list. A falsy `facultyEn`, `lang`, `teaching`, `orgUnitId`, `ssoSubject`, `directoryId` or `advisorRecords` removes that value. Throw `ConflictError('email')` on a taken email (case-insensitive), `ConflictError('ssoSubject')` on a taken `ssoSubject` and `ConflictError('directoryId')` on a taken `directoryId`. When the patch has `confirmed` or `roles`, also keep only the confirmations that still match one of the account's role assignments, in the same write (see Accounts) |
+| `updateUser(id, patch, { expect })` | User \| null | `null` when there is no such account, or when `expect` is given (`twoFactor`, `passwordHash` or both; any other key is a `TypeError`) and a stored value differs from it: then nothing changes. The comparison and the change are one atomic step, so of two processes that read the same value only one saves. An adapter that ignores `expect` is safe with one server process only. Keys not in `patch` stay. Patch any of `name, email, faculty, facultyEn, role, active, staffFaculties, teaching, passwordHash, mustChangePassword, orgUnitId, roles, invitedAt, lang, ssoSubject, ssoUnlinked, directoryId, advisorId, advisorRecords, twoFactor, withheld, confirmed` (`signedUp` is never patched). `roles` replaces the whole list. A falsy `facultyEn`, `lang`, `teaching`, `orgUnitId`, `ssoSubject`, `directoryId` or `advisorRecords` removes that value. Throw `ConflictError('email')` on a taken email (case-insensitive), `ConflictError('ssoSubject')` on a taken `ssoSubject` and `ConflictError('directoryId')` on a taken `directoryId`. When the patch has `confirmed` or `roles`, also keep only the confirmations that still match one of the account's role assignments, in the same write (see Accounts) |
 | `listFaculties()` | string[] | Faculty names in use, for the staff faculty picker: one per `facultyKey`, spaces tidied, sorted for Thai (`uniqueFaculties` in `server/db/ordering.js`) |
 
 ### Organisation and roles
@@ -475,6 +478,18 @@ added. Without both methods the check value lives only in the settings of the pr
 
 VaultCheck: `name, check, at`. PostgreSQL: `scx_vault_checks` (`check` in `check_value`).
 
+### Optional: values from before encryption
+
+`server/db/sealed-places.js` lists every place of the database that holds encrypted text (`PLACES`). At start-up the
+server encrypts what is not encrypted there; when none is left it notes that in the settings of the private folder
+(`sealedOnly`) and refuses such values from then on (`server/lib/sealed-only.js`). Without both methods nothing is
+changed or refused: values that are not encrypted are still read.
+
+| Method | Returns | Notes |
+|---|---|---|
+| `listUnsealedValues({ place, after = null, limit = 200 })` | `{ id, item, value }[]` | `place`: a `name` of `PLACES`. Values that are set and not encrypted, in the order of `id` (by bytes) and `item`; `after: { id, item }` goes on behind that one. `item`: the position in a list (`*` in the place), else 0 |
+| `replaceUnsealedValues({ place, changes })` | number changed | `changes`: `{ id, item, from, to }[]`. Replaces only a value that is still `from`, and raises `version` where the place says `versioned` |
+
 ### Site mode
 
 `close()` finishes the writes under way and lets go of the database (json: resolves once the last write is on disk;
@@ -519,6 +534,7 @@ Needed only while the `grades` system is on. Postgres tables `scx_grade_sheets`,
 - `saveGradeEntries(sectionId, { sheetVersion, items: [{ entry, expectedVersion }], editor })`: the sheet at another version or not
   `open` → `ConflictError('sheet')` and nothing is written; each item answers `{ userId, ok: true, version }` or `{ userId, ok: false, error: 'entry_changed', current }`;
   `editor` joins the sheet's `editors` without a new sheet version. Postgres: one transaction, the sheet row `FOR UPDATE`.
+  An adapter with `saveTogether` also takes `audit` (rows for `addGradeAudit`) in an item and writes them in the same step when the item is saved.
 - `publishGrades(sectionId, { sheetVersion, grades, at, by })`: inserts the grades and marks the sheet `published` in one step;
   another version or a sheet not `approved` → `ConflictError('version')`; a second current grade for (user, term, course) → `ConflictError('duplicate')`.
 - `createGrades(list)` → `{ created, duplicates: [index] }` (rows that would be a second current grade are left out).
@@ -559,9 +575,16 @@ Needed only while the `registration` system is on. Postgres tables `scx_registra
 - `holdSeats({ requestId, userId, sectionIds, waiting? })` → `[{ sectionId, ok, full }]`: one transaction with the sections locked; a seat is free while enrolled + audit +
   holds is below `seats`; only free ones are held. Someone already `enrolled` or `audit` there, or with `waiting: true` someone not `waitlisted` there, gets
   `{ ok: false, full: false }` and no hold. `releaseSeats({ requestId, sectionIds? })` → count. `listSeatHolds({ requestId, sectionId, userId, limit, offset })`.
+- `sendRegRequest(r, { expectedVersion, seats: [{ userId, sectionIds, waiting? }], allSeats, replaces, newCase })` → `{ request, case, seats: [{ sectionId, ok, full, userId }] }`
+  and `closeRegRequest(id, { expectedVersion, status, leave: [{ userId, sectionId, history }] })` → the request. Optional, both or none; without them the
+  server calls the methods above one after the other. Each is one transaction. Sending saves the request like `saveRegRequest`, holds the seats like
+  `holdSeats`, sets the person's `returned` requests in `replaces` to `withdrawn` and stores `newCase` like `createCase`; with `allSeats: true` and a seat that
+  is not free nothing is saved and `request` is `null`. Closing sets the status (another stored version → `ConflictError('version')`), removes the `waitlisted`
+  rows in `leave` with one history row for each removed, and releases the request's holds. An adapter that has them also takes `history` (one history row)
+  in the options of `setEnrollment` and `removeEnrollment` and writes it in the same step.
 - `seatCounts(sectionIds)` → `[{ sectionId, seats, enrolled, audit, held, waitlisted }]` in one query.
 - `applyRegistration({ requestId, expectedVersion, items, history: { source, batchId, waitlist, waitlistMax, keepDrops }, at, by })` → `{ request, results }`: one
-  transaction with every enrolment change, the request's holds released, the history rows and the request status (`applied` or `partly_applied`); a section
+  transaction with every enrolment change, the request's holds released, open waiting-list offers (no case yet) of a seat now taken set to `stale`, the history rows and the request status (`applied` or `partly_applied`); a section
   full at that moment makes its item `waitlisted` (when `waitlist`), `refused: waitlist_full` when the section already has `waitlistMax` waitlisted
   rows (an integer; left out = no cap), or `refused: section_full`.
 - `addEnrolmentHistory(rows)` / `listEnrolmentHistory({ userId, termId, sectionId, limit, offset })` (newest first). There is no method to change or delete history rows.
@@ -1141,7 +1164,8 @@ Retention rules and the record of daily clean-up runs (`retention`). Without the
 - Per kind, one count and one change method (three for `issuePhotos`) in the adapter that owns the data. Each change call touches at most `limit` rows in one statement and only rows older than the
   cut-off: `before` is an ISO instant (local midnight), `day` the same local date as `YYYY-MM-DD`; nothing else is ever touched. A method listed below without a signature takes `{ before }` to count and `{ before, limit }` to change; the caller may also pass `day`, so ignore what a method does not need.
   `countSignInsBefore({ before })` / `purgeSignInsBefore({ before, limit })` (sign-ins; `deleteSignInsBefore(iso)` stays for the fixed 180-day prune),
-  `countGradeViewsBefore` / `deleteGradeViewsBefore`, `countRecordViewsBefore` / `deleteRecordViewsBefore`, `countDataAccessBefore` / `deleteDataAccessBefore` (by `at < before`),
+  `countGradeViewsBefore` / `deleteGradeViewsBefore`, `countRecordViewsBefore` / `deleteRecordViewsBefore`, `countDataAccessBefore` / `deleteDataAccessBefore`,
+  `countClassListViewsBefore` / `deleteClassListViewsBefore`, `countAssistViewsBefore` / `deleteAssistViewsBefore`, `countIntegrityViewsBefore` / `deleteIntegrityViewsBefore` (by `at < before`),
   `countAnnouncementPeopleBefore({ before, day })` / `deleteAnnouncementPeopleBefore({ before, day, limit })` (read and acknowledgement rows of announcements withdrawn before `before` or expired before `day`),
   `countMetricSnapshotsBefore({ day })` / `deleteMetricSnapshotsBefore({ day, limit })` (snapshot `day < day`),
   `countRevokedCalendarFeedsBefore` / `deleteRevokedCalendarFeedsBefore` (stopped links with `revokedAt < before`),
@@ -1335,6 +1359,39 @@ atomic statement. PostgreSQL does not wait for the disk to save it, so a crash o
 - `saveMark(group, key, { at, keepMs, maxPerGroup })` and `hasMark(key, { now })`: the addresses a person signed in from.
   `countMarks(group, { now })` → how many are kept; with one mark per running process it counts them (`server/lib/processes.js`).
 - `sweepAttempts({ now })` → how many ended rows were removed.
+
+### Optional: accounts without their secrets
+
+Counting, exports, imports and nightly checks go through every account and need neither password hashes nor two-step secrets
+(`server/lib/account-facts.js`). Without these methods the server takes the rows of `listUsers` and drops the rest at once.
+
+- `listAccountFacts({ role, roleId, active, afterId, limit })` → the next `limit` accounts after `afterId`, by id (compared as bytes):
+  `{ id, studentId, email, name, faculty, role, directoryId, signedUp, advisorId, advisorRecords, orgUnitId, roles, withheld, confirmed,
+  createdAt, active, staffFaculties, mustChangePassword, invited, hasPassword, twoFactor: { enabled } }`. Never `passwordHash`, a two-step
+  secret or a backup code: `hasPassword` and `invited` are booleans.
+- `twoFactorSecrets({ startsWith, limit })` → at most `limit` stored two-step secrets (also those being set up) that start with that text.
+  The server asks for a few sealed ones to see whether its key opens them.
+
+### Optional: several methods in one step
+
+- `saveTogether([[method, ...args], …])` → the answers in the same order. The methods run one after the other in one transaction:
+  when one fails, nothing of any of them is kept, and its error is thrown. When the first answers `{ existing: true }` (it was saved
+  before) the others are not run and the list has one answer. `updateCase` for a case that is not there throws `ConflictError('case')`.
+  The server uses it (`server/lib/workflow/start-with.js`) to save a payment, a bank file, an instalment plan, a grade sheet, a grade
+  change, a scholarship application, a claim of activity hours or a booking together with its approval case, and grades together with
+  their audit rows. json: each method changes the memory at once and the file is written once, at the end; only the first method may
+  refuse (the case steps are checked before anything is changed). Without this method the server calls them one after the other
+  and takes the record back when the case cannot be made.
+
+### Optional: turns for uploads
+
+What one person keeps in all places together has a limit (`server/lib/upload-quota.js`: `SCX_UPLOAD_TOTAL_MB`,
+`SCX_UPLOAD_TOTAL_FILES`). The sum is taken from the upload folder and the rows of requests, then the file is saved.
+
+- `withUploadTurn(userId, fn)` → what `fn` returns. While `fn` runs, no other call with the same `userId` runs in any server
+  process that uses this database. PostgreSQL: `pg_advisory_xact_lock` in a transaction that ends when `fn` ends, also when it fails.
+  `fn` asks the database through other connections, so at most half of the pool is used for turns. Without this method (json, which is
+  one process) the turns are kept in the memory of the process.
 
 ## Passwords
 

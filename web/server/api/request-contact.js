@@ -7,6 +7,7 @@ const shown = (r) => ({ contact: openContact(r && r.contact) });
 
 function register(route, { db, access }) {
   route('GET', '/api/me/request-contact', async ({ user }) => {
+    access.require(user, 'requests.own');
     const mine = (await db.listRequests(user.id, {}))
       .map((r) => ({ at: r.createdAt, contact: openContact(r.contact) }))
       .filter((r) => r.contact)
@@ -15,6 +16,7 @@ function register(route, { db, access }) {
   }, { feature: 'requests' });
 
   route('GET', '/api/requests/:id/contact', async ({ user, params }) => {
+    access.require(user, 'requests.own');
     const r = await db.getRequest(user.id, params.id);
     if (!r) throw new HttpError(404, 'not_found');
     return shown(r);

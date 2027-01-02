@@ -197,6 +197,7 @@ async function feesRereviewChecks({ check, root }) {
       assert.equal(typeof clientErrorHandler, 'function');
       const src = require('node:fs').readFileSync(require('node:path').join(root, 'server', 'index.js'), 'utf8');
       assert.match(src, /server\.on\('clientError', clientErrorHandler\(\)\)/);
+      assert.match(src, /writeHead\(500, \{ \.\.\.BARE_HEADERS,/);
       const server = http.createServer((req, res) => res.end('ok'));
       server.on('clientError', clientErrorHandler());
       await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -209,6 +210,7 @@ async function feesRereviewChecks({ check, root }) {
           s.on('error', (e) => resolve(e.code));
           s.on('end', () => {
             s.end();
+            for (const line of ['X-Content-Type-Options: nosniff', 'Referrer-Policy: no-referrer', "frame-ancestors 'none'", "object-src 'none'", "base-uri 'none'"]) assert.ok(got.includes(line), `${line} is missing`);
             resolve(got.split('\r\n')[0]);
           });
           s.write(head);

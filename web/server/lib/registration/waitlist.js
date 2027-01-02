@@ -1,6 +1,6 @@
 'use strict';
 
-const { record } = require('./history');
+const { record, rowFor } = require('./history');
 const { evaluate, windowOpen } = require('./rules');
 
 const SCAN = 5000;
@@ -11,6 +11,7 @@ const byQueue = (a, b) => String(a.at).localeCompare(String(b.at)) || a.userId.l
 function createWaitlist(svc) {
   const { db } = svc;
   const R = svc.rights;
+  const inOneStep = () => typeof db.closeRegRequest === 'function';
 
   const queueOf = async (sectionId) => (await db.listSectionEnrollments({ sectionId, status: 'waitlisted' })).sort(byQueue);
 
@@ -28,17 +29,36 @@ function createWaitlist(svc) {
     }
   }
 
+  async function placesOf(request, by) {
+    const out = [];
+    for (const x of request.items) {
+      const userId = x.userId || request.userId;
+      const section = await db.getSection(x.sectionId);
+      const history = section ? await rowFor(db, { userId, section, change: 'waitlist_left', fromStatus: 'waitlisted', batchId: request.id, source: 'waitlist', by: by ? by.id : 'system' }) : null;
+      out.push({ userId, sectionId: x.sectionId, history });
+    }
+    return out;
+  }
+
+  async function closeRequest(request, status, by, { leave = false } = {}) {
+    if (inOneStep()) {
+      await db.closeRegRequest(request.id, { expectedVersion: request.version, status, leave: leave ? await placesOf(request, by) : [] });
+      return;
+    }
+    await db.saveRegRequest({ ...request, status }, { expectedVersion: request.version });
+    if (leave) await leaveQueue(request, by);
+    await db.releaseSeats({ requestId: request.id });
+  }
+
   async function closeOffer(request, status, by) {
     const fresh = await db.getRegRequest(request.id);
     if (!fresh || fresh.status !== 'pending' || fresh.caseId) return false;
     try {
-      await db.saveRegRequest({ ...fresh, status }, { expectedVersion: fresh.version });
+      await closeRequest(fresh, status, by, { leave: true });
     } catch (err) {
       if (svc.conflict(err)) return false;
       throw err;
     }
-    await leaveQueue(request, by);
-    await db.releaseSeats({ requestId: request.id });
     return true;
   }
 
@@ -59,8 +79,9 @@ function createWaitlist(svc) {
   }
 
   async function takeOff(section, userId, source, by) {
-    if (await db.removeEnrollment(section.id, userId, { status: 'waitlisted' })) {
-      await record(db, { userId, section, change: 'waitlist_left', fromStatus: 'waitlisted', toStatus: null, source, by: by.id }, svc.log);
+    const past = { userId, section, change: 'waitlist_left', fromStatus: 'waitlisted', toStatus: null, source, by: by.id };
+    if (await db.removeEnrollment(section.id, userId, { status: 'waitlisted', history: inOneStep() ? await rowFor(db, past) : null })) {
+      if (!inOneStep()) await record(db, past, svc.log);
       return true;
     }
     return !(await db.listSectionEnrollments({ sectionId: section.id, userId })).length;
@@ -90,15 +111,18 @@ function createWaitlist(svc) {
       }
       const queue = await queueOf(section.id);
       if (queue.length >= cfg.waitlist.max) throw svc.fail(409, 'waitlist_full');
+      const past = { userId: user.id, section, change: 'waitlist', fromStatus: current ? current.status : null, toStatus: 'waitlisted', source: 'student', by: user.id };
       try {
-        await db.setEnrollment({ sectionId: section.id, userId: user.id, status: 'waitlisted', source: 'registration', at: svc.nowIso(), by: user.id }, { from: [null, 'withdrawn'], waitlistMax: cfg.waitlist.max });
+        await db.setEnrollment({ sectionId: section.id, userId: user.id, status: 'waitlisted', source: 'registration', at: svc.nowIso(), by: user.id }, {
+          from: [null, 'withdrawn'], waitlistMax: cfg.waitlist.max, history: inOneStep() ? await rowFor(db, past) : null,
+        });
       } catch (err) {
         if (!svc.conflict(err) || !['status', 'waitlist_full'].includes(err.field)) throw err;
         if (err.field === 'waitlist_full') throw svc.fail(409, 'waitlist_full');
         const now = (await db.listSectionEnrollments({ sectionId: section.id, userId: user.id }))[0];
         throw svc.fail(409, now && now.status === 'waitlisted' ? 'already_waitlisted' : 'already_enrolled');
       }
-      await record(db, { userId: user.id, section, change: 'waitlist', fromStatus: current ? current.status : null, toStatus: 'waitlisted', source: 'student', by: user.id }, svc.log);
+      if (!inOneStep()) await record(db, past, svc.log);
       return { position: (await queueOf(section.id)).findIndex((e) => e.userId === user.id) + 1 };
     });
   }
@@ -159,13 +183,18 @@ function createWaitlist(svc) {
       items: [{ itemId: svc.newId('ri_'), action: ADD, sectionId: section.id, courseCode: section.courseCode, credits: course ? Number(course.credits) || 0 : 0, baseStatus: 'waitlisted', result: 'pending', code: null }],
     };
     request.digest = svc.digestOf(request);
-    const [held] = await db.holdSeats({ requestId: request.id, userId: student.id, sectionIds: [section.id], waiting: true });
-    if (!held || !held.ok) return false;
-    try {
-      await db.saveRegRequest(request, { expectedVersion: 0 });
-    } catch (err) {
-      await db.releaseSeats({ requestId: request.id });
-      throw err;
+    if (typeof db.sendRegRequest === 'function') {
+      const sent = await db.sendRegRequest(request, { seats: [{ userId: student.id, sectionIds: [section.id], waiting: true }], allSeats: true });
+      if (!sent.request) return false;
+    } else {
+      const [held] = await db.holdSeats({ requestId: request.id, userId: student.id, sectionIds: [section.id], waiting: true });
+      if (!held || !held.ok) return false;
+      try {
+        await db.saveRegRequest(request, { expectedVersion: 0 });
+      } catch (err) {
+        await db.releaseSeats({ requestId: request.id });
+        throw err;
+      }
     }
     svc.mails.seatOffered(student, { courseCode: section.courseCode, termId: section.termId, hours: cfg.waitlist.offerHours });
     return true;
@@ -233,7 +262,7 @@ function createWaitlist(svc) {
     return { released };
   }
 
-  return { join, queueView, move, closeOffer, dropOffer, leaveQueue, waitlistJob, holdsJob, lapseOffers };
+  return { join, queueView, move, closeRequest, closeOffer, dropOffer, leaveQueue, waitlistJob, holdsJob, lapseOffers };
 }
 
 module.exports = { createWaitlist };

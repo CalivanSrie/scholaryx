@@ -81,6 +81,7 @@ The settings most installations need, in `.env`. Every setting, with notes, is i
 | `PORT` | `3000` | Port the server listens on |
 | `HOST` | `127.0.0.1` | Address it listens on; `0.0.0.0` to reach it from other computers |
 | `SCX_PUBLIC_URL` | empty | The https address people open; turns on the https-only protections |
+| `SCX_WEBSITE_URL`, `SCX_APPLY_URL` | empty | Host names of their own for the public website and for applicants ([SECURITY.md](../SECURITY.md), section 4) |
 | `SCX_TRUST_PROXY` | empty | `true` behind your own proxy, `cloudflare` behind Cloudflare Tunnel (any other route through Cloudflare also needs `server.trustedProxies` in `app.json`); leave empty without a proxy |
 | `SCX_DB_ADAPTER` | `json` | `postgres` for real use |
 | `SCX_DB_URL` | empty | Address of the PostgreSQL database |

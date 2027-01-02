@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -400,6 +400,18 @@ async function appFilesChecks({ check, root }) {
   await check('app: Android keeps no copy of the app data in a cloud backup, and iOS says why it uses the camera and photos', async () => {
     const manifest = fs.readFileSync(path.join(appDir, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
     assert.match(manifest, /android:allowBackup="false"/);
+    assert.match(manifest, /android:dataExtractionRules="@xml\/data_extraction_rules"/);
+    const xml = path.join(appDir, 'android', 'app', 'src', 'main', 'res', 'xml');
+    const rules = fs.readFileSync(path.join(xml, 'data_extraction_rules.xml'), 'utf8');
+    for (const part of ['cloud-backup', 'device-transfer']) {
+      const inside = new RegExp(`<${part}>([\\s\\S]*)</${part}>`).exec(rules)[1];
+      assert.doesNotMatch(inside, /<include/);
+      const left = ['root', 'file', 'database', 'sharedpref', 'external', 'device_root', 'device_file', 'device_database', 'device_sharedpref'].filter((d) => !inside.includes(`<exclude domain="${d}" path="." />`));
+      assert.deepEqual(left, [], `${part} still copies ${left.join(', ')}`);
+    }
+    const shared = [...fs.readFileSync(path.join(xml, 'file_paths.xml'), 'utf8').matchAll(/<([\w-]+-path) name="[^"]*" path="([^"]*)"/g)].map((m) => [m[1], m[2]]);
+    assert.deepEqual(shared, [['external-files-path', 'Pictures/'], ['cache-path', 'calendar/']], 'other apps can be handed only photos of the camera and the calendar file');
+    assert.match(fs.readFileSync(path.join(appDir, 'android', 'app', 'src', 'release', 'AndroidManifest.xml'), 'utf8'), /android:usesCleartextTraffic="false"/);
     const asked = [...manifest.matchAll(/uses-permission android:name="([^"]+)"([^>]*)>/g)].map((m) => [m[1], /tools:node="remove"/.test(m[2])]);
     assert.deepEqual(asked.filter(([, taken]) => !taken).map(([name]) => name), ['android.permission.INTERNET', 'android.permission.CAMERA', 'android.permission.POST_NOTIFICATIONS']);
     assert.deepEqual(asked.filter(([, taken]) => taken).map(([name]) => name), ['android.permission.FOREGROUND_SERVICE']);

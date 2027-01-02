@@ -81,7 +81,7 @@ async function main() {
     if (password.length < 12) throw new Error(PROBLEMS.too_short);
     // Checked before the general rules (which also count it as too common), so the reason given is the real one.
     if (isPublicPassword(password)) throw new Error('That is a demo password printed in the README. Choose another.');
-    const problem = passwordProblem(password, { studentId, email });
+    const problem = passwordProblem(password, { studentId, email }, { branding: config.branding, publicUrl: ((config.app || {}).site || {}).publicUrl });
     if (problem) throw new Error(PROBLEMS[problem] || 'Choose another password.');
     if (password !== again) throw new Error('The two passwords are different.');
 

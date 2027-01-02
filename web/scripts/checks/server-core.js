@@ -76,7 +76,7 @@ async function serverCoreChecks({ check, call, base, signIn, currentCookie }) {
   await check('server: an upload refused before it is read (unknown request, too large, signed out) still gets its answer', async () => {
     const { POLICIES } = require('../../server/lib/uploads');
     await signIn('64000001', 'scholaryx-demo');
-    const upload = { 'Content-Type': 'application/octet-stream', 'X-Scholaryx-Upload': '1', 'X-File-Name': 'scan.pdf' };
+    const upload = { 'User-Agent': 'node', 'Content-Type': 'application/octet-stream', 'X-Scholaryx-Upload': '1', 'X-File-Name': 'scan.pdf' };
     const signedIn = { ...upload, Cookie: currentCookie() };
     const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
     try {

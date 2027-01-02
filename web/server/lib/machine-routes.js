@@ -49,7 +49,10 @@ function createMachineRoutes(ctx, { take = () => {}, ipOf = () => '' } = {}) {
       state.reading = true;
       if (method !== 'GET') body = await readJsonBody(req);
       const result = await r.handler({ req, res, url, params, query: url.searchParams, body, user: null, machine });
-      if (result !== undefined && !res.headersSent) sendJson(res, res.statusCode || 200, result);
+      if (result !== undefined && !res.headersSent) {
+        if (typeof found.sign === 'function') res.setHeader('X-Scholaryx-Signature', found.sign(`${method} ${url.pathname}${url.search}\n${JSON.stringify(result)}`));
+        sendJson(res, res.statusCode || 200, result);
+      }
       return;
     }
     throw new HttpError(404, 'not_found');

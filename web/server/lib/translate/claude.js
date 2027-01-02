@@ -27,7 +27,7 @@ class TranslateError extends Error {
 
 function keptParts(text) {
   const out = [];
-  for (const re of KEEP) for (const m of String(text).matchAll(re)) out.push(m[0].replace(/[.,;:!?]+$/, ''));
+  for (const re of KEEP) for (const m of String(text).matchAll(re)) out.push(m[0].replace(/(?<![.,;:!?])[.,;:!?]+$/, ''));
   return out.sort();
 }
 
@@ -76,6 +76,7 @@ function createTranslator({ secret = (name) => process.env[name] || '', url = pr
     try {
       res = await fetchImpl(url, {
         method: 'POST',
+        redirect: 'error',
         headers: {
           'content-type': 'application/json',
           'x-api-key': apiKey,
@@ -106,7 +107,7 @@ function createTranslator({ secret = (name) => process.env[name] || '', url = pr
     const out = (Array.isArray(data.content) ? data.content : [])
       .filter((b) => b && b.type === 'text' && typeof b.text === 'string')
       .map((b) => b.text).join('')
-      .replace(/^\s*<text>\s*/, '').replace(/\s*<\/text>\s*$/, '')
+      .replace(/^\s*<text>\s*/, '').replace(/(?<!\s)\s*<\/text>\s*$/, '')
       .trim();
     if (!out) throw new TranslateError('translate_failed', 502);
     if (lostParts(text, out).length) throw new TranslateError('translate_lost_markup', 422);

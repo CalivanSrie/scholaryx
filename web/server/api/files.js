@@ -14,7 +14,7 @@ const { HttpError } = require('../lib/http');
 const { cleanName, sha256, READABLE_MIME, downloadHeaders } = require('../lib/uploads');
 const { checkUpload } = require('../lib/file-checks/pool');
 const { clientIp } = require('../lib/security');
-const { createKeyedLock } = require('../lib/keyed-lock');
+const { createUploadQuota } = require('../lib/upload-quota');
 const approvals = require('../lib/approvals');
 
 const MAX_FILES_PER_KIND = 5;
@@ -32,8 +32,8 @@ function publicFile(f) {
  * Checks the bytes for one purpose, saves them in the owner's folder, returns what to record.
  * owner: the account number whose folder it goes in; area: the request reference.
  */
-async function storeUpload({ body, req, uploads, purpose, owner, area }) {
-  const type = await checkUpload(body, purpose);
+async function storeUpload({ body, req, uploads, purpose, owner, area, checked = null }) {
+  const type = checked || await checkUpload(body, purpose);
   const name = cleanName(req.headers['x-file-name'], type.ext);
   const storeId = await uploads.save(body, { owner, area, ext: type.ext });
   return { name, mime: type.mime, size: body.length, storeId, ext: type.ext, sha256: sha256(body) };
@@ -43,11 +43,16 @@ async function storeUpload({ body, req, uploads, purpose, owner, area }) {
  * Attaches a file to a request. It is stored in the folder of the student who owns the request.
  * statuses: the request statuses that still take files; `closed` is the error when it moved on meanwhile.
  */
-async function attachFile({ db, uploads, req, body, request, user, kind, purpose, owner, statuses, closed }) {
+async function attachFile({ db, uploads, req, body, request, user, kind, purpose, owner, statuses, closed, turn = (write) => write() }) {
   // Early answer before the bytes are stored; the database checks both again as it adds the record.
   const existing = (await db.listFiles([request.id])).filter((f) => f.kind === kind);
   if (existing.length >= MAX_FILES_PER_KIND) throw new HttpError(409, 'too_many_files');
-  const saved = await storeUpload({ body, req, uploads, purpose, owner, area: request.reference });
+  const checked = await checkUpload(body, purpose);
+  return turn(() => keepFile({ db, uploads, req, body, request, user, kind, purpose, owner, statuses, closed, checked }));
+}
+
+async function keepFile({ db, uploads, req, body, request, user, kind, purpose, owner, statuses, closed, checked }) {
+  const saved = await storeUpload({ body, req, uploads, purpose, owner, area: request.reference, checked });
   const file = {
     id: crypto.randomUUID(),
     requestId: request.id,
@@ -94,20 +99,23 @@ function register(route, ctx) {
   const trustProxy = Boolean(config.app.server.trustProxy);
   const quota = positive(process.env.SCX_UPLOAD_QUOTA_MB, 200) * MB;
   const quotaWindow = positive(process.env.SCX_UPLOAD_QUOTA_HOURS, 24) * 3600 * 1000;
-  const onePerStudent = createKeyedLock();
+  const total = uploads.quota || createUploadQuota({ db, uploads });
   const assertQuota = async (user, size) => {
     if (await bytesSent(db, user.id, Date.now() - quotaWindow) + size > quota) throw new HttpError(413, 'upload_quota_full');
   };
 
   route('POST', '/api/requests/:id/files', async ({ req, res, user, params, body, purpose }) => {
+    access.require(user, 'requests.own');
     const request = await db.getRequest(user.id, params.id);
     if (!request) throw new HttpError(404, 'not_found');
     if (!STUDENT_CAN_ATTACH.includes(request.status)) throw new HttpError(409, 'request_locked');
-    const file = await onePerStudent(user.id, async () => {
-      await assertQuota(user, Buffer.isBuffer(body) ? body.length : 0);
-      return attachFile({
-        db, uploads, req, body, request, user, kind: 'student', purpose, owner: user.studentId, statuses: STUDENT_CAN_ATTACH, closed: 'request_locked',
-      });
+    const size = Buffer.isBuffer(body) ? body.length : 0;
+    const file = await attachFile({
+      db, uploads, req, body, request, user, kind: 'student', purpose, owner: user.studentId, statuses: STUDENT_CAN_ATTACH, closed: 'request_locked',
+      turn: (write) => total.take(user, size, async () => {
+        await assertQuota(user, size);
+        return write();
+      }),
     });
     if (request.status === 'submitted' || request.status === 'processing') await flow.quietly(request.id, user);
     res.statusCode = 201;
@@ -115,7 +123,10 @@ function register(route, ctx) {
   }, {
     feature: 'requests',
     upload: 'student',
-    early: ({ user, size }) => assertQuota(user, size),
+    early: async ({ user, size }) => {
+      await assertQuota(user, size);
+      await total.assertRoom(user, size);
+    },
   });
 
   route('GET', '/api/files/:id', async ({ req, res, user, params }) => {

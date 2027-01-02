@@ -50,6 +50,25 @@ final class AppCache {
         }
     }
 
+    static File calendarFolder(Context context) {
+        return new File(context.getCacheDir(), "calendar");
+    }
+
+    static void dropInside(File place) {
+        File[] inside = place == null ? null : place.listFiles(File::isFile);
+        if (inside == null) {
+            return;
+        }
+        for (File one : inside) {
+            one.delete();
+        }
+    }
+
+    static void dropFiles(Context context) {
+        dropInside(calendarFolder(context));
+        dropPhotos(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), Long.MAX_VALUE);
+    }
+
     private static SharedPreferences store(Context context) {
         return context.getSharedPreferences(STORE, Context.MODE_PRIVATE);
     }

@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -7,8 +7,8 @@ const path = require('node:path');
 const vault = require('./vault');
 const { HttpError } = require('./http');
 const { TYPES, sha256 } = require('./uploads');
+const { TMP_SUFFIX, sealFileInPlace, dropLeftBehind } = require('./seal-in-place');
 
-const TMP_SUFFIX = '.scx-sealing-tmp';
 const HEX = /^[a-f0-9]{32}$/;
 const SECTION = /^[A-Za-z0-9_-]{1,140}$/;
 const PERSON = /^[A-Za-z0-9_-]{3,80}$/;
@@ -34,29 +34,7 @@ async function readJson(file) {
   return raw ? JSON.parse(raw.toString('utf8')) : null;
 }
 
-async function sealInPlace(file, looksRight = () => true) {
-  const raw = await fsp.readFile(file);
-  if (vault.isSealed(raw)) return 'already';
-  if (!looksRight(raw)) return 'refused';
-  const data = sealData(raw);
-  const tmp = `${file}${TMP_SUFFIX}`;
-  try {
-    const handle = await fsp.open(tmp, 'w', 0o600);
-    try {
-      await handle.writeFile(data);
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    const back = await fsp.readFile(tmp);
-    if (!vault.isSealed(back) || !vault.open('records', back).equals(raw)) throw new Error('the encrypted copy could not be read back');
-    await fsp.rename(tmp, file);
-  } catch (err) {
-    await fsp.rm(tmp, { force: true }).catch(() => {});
-    throw err;
-  }
-  return 'sealed';
-}
+const sealInPlace = (file, looksRight = () => true, { live = false, dry = false } = {}) => sealFileInPlace(file, { kind: 'records', seal: sealData, looksRight, live, dry });
 
 async function entries(dir) {
   try {
@@ -89,25 +67,28 @@ function isSidecar(raw) {
   }
 }
 
-async function sealOlderFiles(uploadsDir) {
+async function sealOlderFiles(uploadsDir, { live = false, dry = false, stopped = () => false } = {}) {
   const root = path.resolve(uploadsDir);
   const out = { sealed: 0, already: 0, problems: [] };
   const problem = (file, reason) => out.problems.push({ file: path.relative(root, file).split(path.sep).join('/'), reason });
   const one = async (file, looksRight, reason) => {
+    if (stopped()) return;
     try {
-      const done = await sealInPlace(file, looksRight);
+      const done = await sealInPlace(file, looksRight, { live, dry });
       if (done === 'refused') problem(file, reason);
-      else out[done] += 1;
+      else if (done === 'plain') problem(file, 'not encrypted');
+      else if (done === 'sealed' || done === 'already') out[done] += 1;
     } catch (err) {
       problem(file, err.code || err.message);
     }
   };
   for (const area of await areasOf(root)) {
+    if (stopped()) return out;
     const names = (await entries(area.dir)).filter((e) => e.isFile()).map((e) => e.name).sort();
     for (const name of names) {
       const full = path.join(area.dir, name);
       if (name.endsWith(TMP_SUFFIX)) {
-        await fsp.rm(full, { force: true }).catch((err) => problem(full, err.code || err.message));
+        await dropLeftBehind(full, { live, dry }).catch((err) => problem(full, err.code || err.message));
         continue;
       }
       const dot = name.indexOf('.');

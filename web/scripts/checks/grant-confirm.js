@@ -397,7 +397,12 @@ async function grantConfirmHttpChecks({ check, root }) {
     });
 
     await check('grant confirm http: an advisor cannot make themselves a teacher again to see their advisees\' records', async () => {
-      need(await give(MAIN.id, 'gc-adv', u.eng, [['admin', u.top], ['gc_plain', u.eng]]));
+      const roles = [['admin', u.top], ['gc_plain', u.eng]];
+      assert.equal((await give(MAIN.id, 'gc-adv', u.eng, roles)).data.error, 'second_admin_needed');
+      await signIn('gc-admin2');
+      const [asked] = need(await request('gc-admin2', 'GET', '/api/admin/confirmations')).items;
+      need(await request('gc-admin2', 'POST', `/api/admin/confirmations/${asked.id}`, proved('gc-admin2', { decision: 'confirm' })));
+      need(await give(MAIN.id, 'gc-adv', u.eng, roles));
       await signIn('gc-adv');
       const res = await request('gc-adv', 'POST', '/api/admin/roles/gc_plain', proved('gc-adv', { permissions: ['requests.own', 'sign.requests'] }));
       assert.equal(res.data.error, 'records_no_self_grant', JSON.stringify(res.data));

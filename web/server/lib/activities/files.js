@@ -8,6 +8,7 @@ const vault = require('../vault');
 const { sha256 } = require('../uploads');
 const { checkUpload } = require('../file-checks/pool');
 const { createKeyedLock } = require('../keyed-lock');
+const { readFirst } = require('../open-once');
 
 const onePerOwner = createKeyedLock();
 const OWNER = /^[A-Za-z0-9_-]{3,80}$/;
@@ -55,7 +56,7 @@ function createFileArea(dir) {
 
   const hold = (owner, fn) => onePerOwner(folderOf(owner), fn);
 
-  async function save(owner, buffer, { isUsed = async () => false } = {}) {
+  async function save(owner, buffer, { isUsed = async () => false, turn = (write) => write() } = {}) {
     const type = await checkUpload(buffer, 'student');
     if (!hasKey()) {
       const err = new Error('records_key_missing');
@@ -71,8 +72,10 @@ function createFileArea(dir) {
         throw err;
       }
       const id = `af_${crypto.randomBytes(16).toString('hex')}`;
-      await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
-      await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
+      await turn(async () => {
+        await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
+        await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
+      });
       return { id, ext: type.ext, size: buffer.length, sha256: sha256(buffer) };
     });
   }
@@ -91,23 +94,22 @@ function createFileArea(dir) {
   }
 
   async function read(owner, id) {
-    const ref = find(owner, id);
-    const full = ref ? fileOf(owner, ref.id, ref.ext) : null;
-    const raw = full ? await fsp.readFile(full).catch(() => null) : null;
-    if (!raw || !vault.isSealed(raw)) return null;
+    if (!OWNER.test(String(owner))) return null;
+    const got = await readFirst(EXTS.map((ext) => [ext, fileOf(owner, id, ext)]));
+    if (!got || !vault.isSealed(got.raw)) return null;
     try {
-      return { buffer: vault.open('records', raw), mime: MIME[ref.ext], name: `evidence.${ref.ext}` };
+      return { buffer: vault.open('records', got.raw), mime: MIME[got.ext], name: `evidence.${got.ext}` };
     } catch {
       return null;
     }
   }
 
   async function remove(owner, id, isUsed = async () => false) {
-    const ref = find(owner, id);
-    if (!ref) return false;
+    if (!OWNER.test(String(owner))) return false;
     const folder = folderOf(owner);
     return hold(owner, async () => {
-      if (await isUsed()) return false;
+      const ref = find(owner, id);
+      if (!ref || (await isUsed())) return false;
       await fsp.rm(fileOf(owner, ref.id, ref.ext), { force: true }).catch(() => {});
       if (!(await fsp.readdir(folder).catch(() => [])).length) await fsp.rmdir(folder).catch(() => {});
       return true;

@@ -7,6 +7,8 @@ const store = require('../records/store');
 const AR = require('../academics/rules');
 const { createFileStore } = require('../integrity/files');
 const { createKeyedLock } = require('../keyed-lock');
+const { turnFor } = require('../upload-quota');
+const { eachRow } = require('../unused-files');
 
 const TYPES = { topic: 'thesis.topic', result: 'thesis.result', submission: 'thesis.submission' };
 const DB_METHODS = ['getThesis', 'listTheses', 'countTheses', 'saveThesis', 'getThesisEvent', 'listThesisEvents', 'saveThesisEvent', 'createThesisSubmission', 'getThesisSubmission', 'listThesisSubmissions', 'updateThesisSubmission'];
@@ -22,6 +24,7 @@ const USER_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const PAGE_MAX = 200;
+const SENT_MAX = 500;
 
 const isPlain = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const text = (v, max) => (typeof v === 'string' ? Array.from(v.normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, ' ').trim()).slice(0, max).join('') : '');
@@ -399,16 +402,29 @@ function createThesis({ db, settings, access, features = null, engine = () => nu
 
   svc.saveFile = async (user, buffer) => {
     if (!isStudent(user) || !files) throw fail(404, 'not_found');
-    const saved = await files.save(user.studentId, buffer);
+    const saved = await files.save(user.studentId, buffer, { turn: turnFor(uploads, user, buffer) });
     return { id: saved.id, size: saved.size };
   };
+
+  svc.kept = files ? {
+    db, files,
+    named: async () => {
+      const ids = new Set();
+      await eachRow((page) => db.listTheses(page), async (t) => {
+        const sent = await db.listThesisSubmissions({ thesisId: t.id });
+        if (sent.length >= SENT_MAX) throw Object.assign(new Error('a thesis has too many submissions to read'), { code: 'too_many_rows' });
+        for (const s of sent) ids.add(s.fileId);
+      });
+      return ids;
+    },
+  } : null;
 
   svc.submit = async (user, id, body) => {
     const { t, level } = await thesisOr404(user, id);
     if (level !== 'own') throw fail(403, 'forbidden');
     if (t.status !== 'defended') throw fail(409, 'thesis_not_defended');
     const fileId = isPlain(body) && typeof body.fileId === 'string' ? body.fileId : '';
-    if (!files || !files.find(user.studentId, fileId)) throw invalid({ fileId: 'invalid' });
+    if (!files || !files.find(user.studentId, fileId) || !(await files.keep(user.studentId, fileId))) throw invalid({ fileId: 'invalid' });
     flow();
     const round = (await db.listThesisSubmissions({ thesisId: t.id })).length + 1;
     const sub = { id: newId('ts'), thesisId: t.id, fileId, round, status: 'pending', caseId: `wf_${crypto.randomBytes(12).toString('base64url')}` };

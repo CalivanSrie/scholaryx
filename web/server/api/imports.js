@@ -24,7 +24,7 @@ function register(route, ctx) {
   };
   const proof = createProof({ db, auth, mail, audit: (user, req, entry) => settings.audit({ ...entry, by: user.id, byName: user.name }) });
   const on = (key) => !key || !ctx.features || typeof ctx.features.on !== 'function' || ctx.features.on(key);
-  const context = (user, req) => ({ db, settings, access, auth, mail, facultySites: ctx.facultySites, user, req, state: {} });
+  const context = (user, req) => ({ db, settings, access, auth, mail, facultySites: ctx.facultySites, secondAdmin: ctx.secondAdmin || null, user, req, state: {} });
   const formatOf = (query) => (FORMATS.has(query.get('format')) ? query.get('format') : 'csv');
   const langOf = (query) => (languages.isEnabled(query.get('lang'), settings) ? query.get('lang') : languages.defaultLang(settings));
   const opt = { feature: 'imports' };

@@ -67,7 +67,7 @@ function createFileArea(dir) {
 
   const hold = (owner, fn) => onePerOwner(folderOf(owner), fn);
 
-  async function save(owner, buffer, rawName, { room = async () => {} } = {}) {
+  async function save(owner, buffer, rawName, { room = async () => {}, turn = (write) => write() } = {}) {
     const type = await checkUpload(buffer, 'issuePhoto');
     return hold(owner, async () => {
       await room();
@@ -75,15 +75,17 @@ function createFileArea(dir) {
       const p = pathsOf(owner, id);
       const info = { name: cleanName(rawName, type.ext), size: buffer.length, sha256: sha256(buffer), at: new Date().toISOString() };
       const sealed = { file: sealData(buffer), meta: sealJson(info) };
-      await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
-      try {
-        await fsp.writeFile(p.file, sealed.file, { mode: 0o600, flag: 'wx' });
-        await fsp.writeFile(p.meta, sealed.meta, { mode: 0o600, flag: 'wx' });
-      } catch (err) {
-        await fsp.rm(p.file, { force: true }).catch(() => {});
-        await fsp.rm(p.meta, { force: true }).catch(() => {});
-        throw err;
-      }
+      await turn(async () => {
+        await fsp.mkdir(p.folder, { recursive: true, mode: 0o700 });
+        try {
+          await fsp.writeFile(p.file, sealed.file, { mode: 0o600, flag: 'wx' });
+          await fsp.writeFile(p.meta, sealed.meta, { mode: 0o600, flag: 'wx' });
+        } catch (err) {
+          await fsp.rm(p.file, { force: true }).catch(() => {});
+          await fsp.rm(p.meta, { force: true }).catch(() => {});
+          throw err;
+        }
+      });
       return { id, name: info.name, size: info.size, type: 'webp' };
     });
   }

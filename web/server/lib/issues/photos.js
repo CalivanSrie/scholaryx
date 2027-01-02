@@ -1,6 +1,7 @@
 'use strict';
 
 const R = require('./rules');
+const { turnFor } = require('../upload-quota');
 
 module.exports = function photos(svc) {
   const { db } = svc;
@@ -19,7 +20,7 @@ module.exports = function photos(svc) {
       if (await svc.unusedCount(user) >= R.LIMITS.unused) throw svc.fail(409, 'too_many_files');
     };
     await room();
-    return { file: await svc.files.save(user.id, buffer, name, { room }) };
+    return { file: await svc.files.save(user.id, buffer, name, { room, turn: turnFor(svc.uploads, user, buffer) }) };
   };
 
   svc.ownPhotos = async (user, given, max) => {

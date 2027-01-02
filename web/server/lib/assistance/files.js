@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const vault = require('../vault');
 const { sha256 } = require('../uploads');
 const { checkUpload } = require('../file-checks/pool');
+const { readFirst } = require('../open-once');
 
 const OWNER = /^[A-Za-z0-9_-]{3,80}$/;
 const ID = /^ef_([a-f0-9]{32})$/;
@@ -36,22 +37,24 @@ function createFileArea(dir, area) {
     return out;
   }
 
-  async function save(owner, buffer) {
+  async function save(owner, buffer, { turn = (write) => write() } = {}) {
     const type = await checkUpload(buffer, 'student');
     if (!vault.hasKey('records')) {
       const err = new Error('records_key_missing');
       err.code = 'records_key_missing';
       throw err;
     }
-    if ((await list(owner)).length >= MAX_UNUSED * 5) {
-      const err = new Error('too_many_files');
-      err.code = 'too_many_files';
-      throw err;
-    }
-    const id = `ef_${crypto.randomBytes(16).toString('hex')}`;
-    await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
-    await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
-    return { id, ext: type.ext, size: buffer.length, sha256: sha256(buffer) };
+    return turn(async () => {
+      if ((await list(owner)).length >= MAX_UNUSED * 5) {
+        const err = new Error('too_many_files');
+        err.code = 'too_many_files';
+        throw err;
+      }
+      const id = `ef_${crypto.randomBytes(16).toString('hex')}`;
+      await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
+      await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
+      return { id, ext: type.ext, size: buffer.length, sha256: sha256(buffer) };
+    });
   }
 
   function find(owner, id) {
@@ -63,12 +66,10 @@ function createFileArea(dir, area) {
   }
 
   async function read(owner, id) {
-    const ref = find(owner, id);
-    const full = ref ? fileOf(owner, ref.id, ref.ext) : null;
-    const raw = full ? await fsp.readFile(full).catch(() => null) : null;
-    if (!raw || !vault.isSealed(raw)) return null;
+    const got = await readFirst(EXTS.map((ext) => [ext, fileOf(owner, id, ext)]));
+    if (!got || !vault.isSealed(got.raw)) return null;
     try {
-      return { buffer: vault.open('records', raw), mime: MIME[ref.ext], name: `evidence.${ref.ext}` };
+      return { buffer: vault.open('records', got.raw), mime: MIME[got.ext], name: `evidence.${got.ext}` };
     } catch {
       return null;
     }

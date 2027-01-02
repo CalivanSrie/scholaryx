@@ -6,9 +6,9 @@ const { facultyKey, createTree, virtualTree, legacyAssignments } = require('./or
 
 const ROLES = P.LEGACY_ROLES;
 
-function createAccess(appConfig = {}, { features = null, lockedPermissions = [], twoFactorExempt = null } = {}) {
+function createAccess(appConfig = {}, { features = null, lockedPermissions = [], twoFactorExempt = null, twoFactorEveryone = null } = {}) {
   const adminCanHandleRequests = (appConfig.roles || {}).adminCanHandleRequests === true;
-  const twoFactorRoles = new Set(((appConfig.security || {}).twoFactor || {}).requiredRoles || ['admin', 'staff']);
+  const twoFactorRoles = P.twoFactorRolesOf(appConfig);
   const idleByRole = ((appConfig.session || {}).idleMinutes) || {};
   let tree = virtualTree();
   let roles = new Map(P.defaultRoles(appConfig).map((r) => [r.id, r]));
@@ -155,7 +155,7 @@ function createAccess(appConfig = {}, { features = null, lockedPermissions = [],
   const potentialRoutes = (user, permission) => grants(user, permission, { anyFeature: true, potential: true, routes: true });
 
   function whatIf({ units = null, roles: list = null } = {}) {
-    const next = createAccess(appConfig, { features, lockedPermissions, twoFactorExempt });
+    const next = createAccess(appConfig, { features, lockedPermissions, twoFactorExempt, twoFactorEveryone });
     next.useOrg({ units: units || tree.list, roles: list || [...roles.values()] });
     next.useHolds(heldUntil);
     return next;
@@ -226,6 +226,7 @@ function createAccess(appConfig = {}, { features = null, lockedPermissions = [],
   function twoFactorRequired(user) {
     if (!user) return false;
     if (typeof twoFactorExempt === 'function' && twoFactorExempt(user)) return false;
+    if (typeof twoFactorEveryone === 'function' && twoFactorEveryone()) return true;
     return roleIdsOf(user).some(roleTwoFactor);
   }
   const needsTwoFactorSetup = (user) => twoFactorRequired(user) && !(user.twoFactor && user.twoFactor.enabled);

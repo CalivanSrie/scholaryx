@@ -49,10 +49,21 @@ export function uploadFile(path, chosen, purpose) {
   return counted(() => prepareAndSend(path, chosen, purpose));
 }
 
+async function keepsDetails() {
+  const [{ confirmBox }, { t }] = await Promise.all([import('../components/confirm.js'), import('./i18n.js')]);
+  if (!(await confirmBox(t('upload.details'), { confirmLabel: t('upload.detailsKeep') }))) throw new ApiError(0, 'cancelled');
+}
+
 async function prepareAndSend(path, chosen, purpose) {
   try {
     const file = await prepareUpload(chosen, purpose).catch((err) => { throw new ApiError(0, err.code || 'image_unreadable'); });
-    return await sendBytes(path, file, file.name, {});
+    try {
+      return await sendBytes(path, file, file.name, {});
+    } catch (err) {
+      if (err.code !== 'file_details') throw err;
+      await keepsDetails();
+      return await sendBytes(path, file, file.name, { 'X-Scholaryx-Keep-Details': '1' });
+    }
   } catch (err) {
     err.purpose = purpose;
     throw err;
@@ -154,7 +165,9 @@ async function call(path, options = {}) {
   }
 }
 
-async function send(path, { method = 'GET', body, redirectOn401 = true, background = false } = {}) {
+const RENEWED_MS = 300;
+
+async function send(path, { method = 'GET', body, redirectOn401 = true, background = false, again = false } = {}) {
   let res;
   try {
     res = await fetch(`/api${path}`, {
@@ -180,6 +193,10 @@ async function send(path, { method = 'GET', body, redirectOn401 = true, backgrou
   }
 
   if (!res.ok) {
+    if (res.status === 401 && redirectOn401 && method === 'GET' && !again && data && data.error === 'unauthorized') {
+      await new Promise((resolve) => { setTimeout(resolve, RENEWED_MS); });
+      return send(path, { method, redirectOn401, background, again: true });
+    }
     if (res.status === 401 && redirectOn401) sessionEnded(data);
     // Two-step sign-in must be turned on first (admins, staff).
     if (res.status === 403 && data && data.error === 'two_factor_setup_required' && location.pathname !== '/profile') {

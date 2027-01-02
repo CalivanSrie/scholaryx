@@ -325,7 +325,7 @@ async function admissionsRoundsHttpChecks({ check, root }) {
         code: 'invalid', kind: 'invalid', closesAt: 'order', 'programmes.0.level': 'invalid', 'programmes.0.seats': 'invalid', 'documents.0.key': 'invalid', 'documents.0.name': 'required',
       });
       const elsewhere = await c.call('s2', 'POST', '/api/admissions/rounds', { body: roundBody(units.eng, { programmes: [{ curriculumId: 'cur_bus1', seats: 1 }, { curriculumId: 'cur_nope', seats: 1 }] }) });
-      assert.deepEqual(elsewhere.data.fields, { 'programmes.0.curriculumId': 'out_of_scope', 'programmes.1.curriculumId': 'unknown' });
+      assert.deepEqual(elsewhere.data.fields, { 'programmes.0.curriculumId': 'out_of_scope', 'programmes.1.curriculumId': 'out_of_scope' }, 'a curriculum of another faculty and one that does not exist get the same answer');
       assert.equal((await c.call('s2', 'POST', '/api/admissions/rounds', { body: roundBody(units.eng, { committeeIds: ['u-demo-student'] }) })).data.error, 'committee_not_allowed');
       assert.equal((await c.call('s2', 'POST', '/api/admissions/rounds', { body: roundBody(units.eng, { committeeIds: ['u-demo-teacher-bus'] }) })).data.error, 'committee_not_allowed', 'a reviewer of another unit');
       assert.equal((await c.call('s2', 'POST', '/api/admissions/rounds', { body: roundBody(units.eng, { idemKey: 'short' }) })).data.fields.idemKey, 'invalid');
@@ -429,11 +429,12 @@ async function admissionsRoundsHttpChecks({ check, root }) {
         ['IMP-1', 'Again', 'อีกครั้ง', 'quota', eng, '', '', '', '', '', '', ''],
         [draft.round.code, 'Taken', 'ซ้ำ', 'quota', eng, '', '', '', '', '', '', ''],
         ['IMP-5', 'Imported 5', 'นำเข้า 5', 'quota', eng, '', '', '', '', 'BUS-2569', '', ''],
+        ['IMP-6', 'Imported 6', 'นำเข้า 6', 'quota', eng, '', '', '', '', 'NOPE-2569', '', ''],
       ]);
       const pre = await c.call('s2', 'POST', '/api/imports/admission-rounds/preview', { file });
       assert.equal(pre.status, 200, JSON.stringify(pre.data));
       const errs = Object.fromEntries(pre.data.errors.map((e) => [e.line, `${e.column}:${e.code}`]));
-      assert.deepEqual(errs, { 3: 'closes_on:invalid', 4: 'unit:out_of_scope', 5: 'unit:unknown_reference', 6: 'code:duplicate_in_file', 7: 'code:code_taken', 8: 'curriculum:out_of_scope' }, JSON.stringify(pre.data.errors));
+      assert.deepEqual(errs, { 3: 'closes_on:invalid', 4: 'unit:out_of_scope', 5: 'unit:unknown_reference', 6: 'code:duplicate_in_file', 7: 'code:code_taken', 8: 'curriculum:out_of_scope', 9: 'curriculum:out_of_scope' }, JSON.stringify(pre.data.errors));
       assert.equal((await c.call('s2', 'POST', '/api/imports/admission-rounds/commit', { body: { token: pre.data.token, skipInvalid: true } })).data.error, 'proof_needed');
       const done = await c.call('s2', 'POST', '/api/imports/admission-rounds/commit', { body: { token: pre.data.token, skipInvalid: true, password: PEOPLE.s2[1] } });
       assert.equal(done.status, 200, JSON.stringify(done.data));

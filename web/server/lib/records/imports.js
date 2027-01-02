@@ -3,6 +3,7 @@
 const geo = require('../geo');
 const { registerType } = require('../imports');
 const { createProof } = require('../proof');
+const { allAccounts } = require('../account-facts');
 const { customLists } = require('./lists');
 const { lacking } = require('./consent');
 const F = require('./fields');
@@ -92,7 +93,7 @@ function readCellValue(f, text, row, custom) {
 }
 
 async function prepare(ctx) {
-  const users = await ctx.db.listUsers({ limit: 1000000 });
+  const users = await allAccounts(ctx.db);
   ctx.state.byId = new Map(users.map((u) => [String(u.studentId || '').toLowerCase(), u]));
 }
 
@@ -239,8 +240,7 @@ async function exportRows(ctx) {
   await createProof({ db: ctx.db, auth: ctx.auth, audit: () => {} }).proveWithToken(ctx.req, ctx.user, EXPORT_PURPOSE);
   const records = recordsOf(ctx);
   const era = academics.settingsOf(ctx.settings).yearEra;
-  const users = (await ctx.db.listUsers({ limit: 1000000 })).filter((u) => R.hasRecord(ctx.access, u) && u.id !== ctx.user.id
-    && ctx.access.can(ctx.user, 'records.manage', R.targetOf(u)));
+  const users = await allAccounts(ctx.db, { active: true }, (u) => R.hasRecord(ctx.access, u) && u.id !== ctx.user.id && ctx.access.can(ctx.user, 'records.manage', R.targetOf(u)));
   const terms = typeof ctx.db.listTerms === 'function' ? await ctx.db.listTerms() : null;
   const out = [];
   for (const u of users) {
@@ -260,6 +260,7 @@ registerType('student-records', {
   name: { en: 'Student records', th: 'ระเบียนประวัตินักศึกษา' },
   maxRows: 5000,
   columns,
+  hiddenIds: ['student_id'],
   prepare,
   parseRow,
   checkAll,

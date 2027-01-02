@@ -1,11 +1,13 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
 const http = require('node:http');
+const https = require('node:https');
 const path = require('node:path');
+if (require.main === module) require('./lib/server-log').useServerLog();
 const { ROOT } = require('./lib/config');
-const { loadSecretsEnv } = require('./lib/settings');
+const { loadSecretsEnv, copyHistory } = require('./lib/settings');
 
 // Secrets first, so everything below sees them in process.env.
 const envState = loadSecretsEnv(ROOT);
@@ -21,15 +23,18 @@ const { noticeProcess, supportsProcesses } = require('./lib/processes');
 const { createSharedState, supportsSharedState } = require('./lib/shared-state');
 const { createAuth } = require('./lib/auth');
 const { createApiRouter } = require('./router');
-const { HttpError, sendJson, redirect, readFormBody, dropBody, clientErrorHandler } = require('./lib/http');
+const { HttpError, sendJson, redirect, readFormBody, dropBody, countEach, clientErrorHandler, bareHeaders, BARE_HEADERS } = require('./lib/http');
 const { applySecurityHeaders, permissionsPolicy, clientIp, cspWith, assertSameSiteForm, writeRulesFrom, secureCookiesFrom, plainHttpTarget } = require('./lib/security');
-const { createDenialLog } = require('./lib/denial-log');
+const { createDenialLog, isDenial, isHeldBack, codeShown } = require('./lib/denial-log');
+const { pageOf } = require('./lib/urls');
+const { isPoolBusy } = require('./db/pool');
 const { createTurnstile } = require('./lib/turnstile');
 const { safeJoin, sendFile, sendText } = require('./lib/static');
 const { withAssetVersions, IMMUTABLE } = require('./lib/asset-version');
 const { createAppFiles } = require('./lib/app-files');
 const { buildBrandCss } = require('./lib/branding');
 const { createFileStore, dropCancelledFiles } = require('./lib/uploads');
+const { createUploadQuota } = require('./lib/upload-quota');
 const { createAccess } = require('./lib/access');
 const { migrateAtStart } = require('./lib/org-migrate');
 const { migrateSiteTextAtStart } = require('./lib/site-migrate');
@@ -53,7 +58,7 @@ const privacyFor = require('./lib/privacy').forCtx;
 const legal = require('./lib/legal');
 const { legalHtml } = require('./lib/legal/page');
 const admissionsApply = require('./lib/admissions/apply');
-const { parseCookies, serializeCookie } = require('./lib/http');
+const { parseCookies } = require('./lib/http');
 const { publicBranding } = require('./lib/branding');
 const { createSitePages, normalizeSettings: normalizeSiteSettings, categoryList } = require('./lib/site-pages');
 const { createFacultySites } = require('./lib/faculty-sites');
@@ -65,8 +70,15 @@ const { renderErrorPage, wantsHtml } = require('./lib/error-page');
 const { withCreditYears } = require('./lib/credit');
 const { DEMO_LOGINS, isLive, positionOf } = require('./lib/demo-accounts');
 const { logText } = require('./lib/log-text');
+const { errorText, copyServerLog } = require('./lib/server-log');
+const { createLogForward, targetOf: logTarget } = require('./lib/log-forward');
+const { listenTls, renewListener } = require('./lib/tls-peer');
+const { serve, requestIdOf } = require('./lib/request-context');
+const { createCspReports, PLACE: CSP_REPORTS } = require('./lib/csp-reports');
+const { withLeavingNotice } = require('./lib/leaving-notice');
 const { refusePlainDb } = require('./lib/db-transport');
 const { refuseUnsafeLive } = require('./lib/live-guard');
+const { createOwnHosts, SYSTEM, SHARED } = require('./lib/own-hosts');
 const { createMailer } = require('./lib/mailer');
 const { createMailNotices } = require('./lib/mail-notices');
 const { createNetwork, actsAsAdmin } = require('./lib/network');
@@ -84,11 +96,15 @@ const siteMode = require('./lib/site-mode');
 const { useProofSet, useProofAccess } = require('./lib/proof');
 const { createSiteHost } = require('./lib/site-host');
 const { closeSiteParts } = require('./lib/site-close');
+const { startSealUpgrade } = require('./lib/seal-upgrade');
+const { sealOlderText } = require('./lib/sealed-only');
 const { createDemoGuard } = require('./lib/demo-guard');
 const { withDemoBanner } = require('./lib/demo-banner');
 const { withAppLook, withHomeScreen } = require('./lib/app-look');
 const { SIGN, SIGN_PATH } = require('./lib/app-client');
 const { createProtectedHolds } = require('./lib/protected-holds');
+const { createSecondAdmin } = require('./lib/second-admin');
+const { isStrict } = require('./lib/strict-mode');
 const firstPaint = require('./lib/first-paint');
 const rolePages = require('./lib/role-pages');
 const { createPageText } = require('./lib/page-text');
@@ -99,7 +115,13 @@ const CONTACT_PAGES = { '/contact': 'contact', '/qa': 'qa', '/feedback': 'feedba
 const GATED_PAGES = ['/news', '/programs', '/units', ...Object.keys(CONTACT_PAGES), '/sitemap'];
 // App pages whose forms carry the bot check (server/lib/turnstile.js) when it is set up.
 const BOT_VIEWS = new Set(['forgot', 'intern-evaluate', 'apply']);
+const PAGE_PART = /\.(?:css|js|mjs|json|map|webmanifest|woff2|svg|png|jpe?g|webp|webm|ico)$/i;
+const isForPrograms = (pathname) => pathname.startsWith('/api/') || pathname.startsWith('/i18n/') || pathname.startsWith('/.well-known/') || PAGE_PART.test(pathname);
+const hiddenFrom = (viewer) => Object.assign(new HttpError(404, 'not_found'), { refused: Boolean(viewer) });
+const NEXT_MAX = 2000;
 const DEMO_MAX_SESSIONS = 5000;
+const VISITOR_LEFT = new Set(['ERR_STREAM_PREMATURE_CLOSE', 'ERR_STREAM_DESTROYED', 'ECONNRESET', 'EPIPE']);
+const CRASH = { requestsMs: 5000, closeMs: 10000, allMs: 20000, most: 10 };
 const MESSAGE_FIELDS = ['name', 'firstName', 'lastName', 'email', 'phone', 'subject', 'body', 'category'];
 
 /** Start-up warnings for an installation that still has try-out settings. */
@@ -207,8 +229,6 @@ const PAGES = {
   '/apply/form/:id': { view: 'apply', auth: false, open: true, title: 'apply.formTitle', feature: 'admissions', noReferrer: true },
   '/apply/result/:id': { view: 'apply', auth: false, open: true, title: 'apply.resultTitle', feature: 'admissions', noReferrer: true },
 };
-// Refusals worth writing to the change history (someone reaching for what they may not use).
-const DENIALS_TO_LOG = new Set(['admin_only', 'staff_only', 'all_faculties_only', 'own_request', 'cannot_change_self', 'last_admin', 'admin_address_not_allowed', 'admin_roles_only', 'cannot_manage_unheld', 'settings_need_all_rights', 'cannot_change_role_unheld']);
 
 async function openSite(mode = 'real', siteHost = null) {
   const opened = [];
@@ -285,16 +305,28 @@ async function buildSite(mode, siteHost, opened) {
   const secureCookies = () => secureCookiesFrom(settings, config.app.server);
   const access = demo
     ? createAccess(config.app, { features, lockedPermissions: siteMode.DEMO_LOCKED_PERMISSIONS, twoFactorExempt: (u) => protectedIds.has(u.id) })
-    : createAccess(config.app, { features });
+    : createAccess(config.app, { features, twoFactorEveryone: () => ((settings.get().auth || {}).twoFactor || {}).everyone === true });
   useProofAccess(db, access);
   const quickTry = [];
   const demoGuard = demo ? createDemoGuard({ access, protectedIds: [...protectedIds], quickTry, ...siteMode.demoLimits(), dirs: [dataSet.uploads, dataSet.site, dataSet.forms] }) : null;
   let freshState = async () => {};
   const fresh = () => freshState();
-  const auth = createAuth({ db, sessions, secureCookies, idleMinutes: (user) => access.idleMinutes(user), fresh });
-  const denials = createDenialLog({ audit: (entry) => settings.audit(entry) });
+  const auth = createAuth({
+    db, sessions, secureCookies, idleMinutes: (user) => access.idleMinutes(user), fresh, sameDevice: (config.app.session || {}).sameDevice !== false,
+    onOtherDevice: (req, user, { from, seen }) => settings.audit({
+      action: 'session_other_device', name: `${user.studentId}: ${from} → ${seen}`, by: user.id, byName: user.name, ip: clientIp(req, Boolean(config.app.server.trustProxy)),
+    }),
+  });
+  const denials = createDenialLog({ audit: (entry) => settings.audit(entry), maxSignedOut: 20 });
+  const countHeldBack = countEach('of people who are not signed in that were held back');
+  const cspReports = createCspReports();
+  const ownHosts = createOwnHosts({ app: config.app, settings });
+  for (const problem of ownHosts.problems()) console.warn(`[config] ${problem.text} Until then that part stays at the address of the system.`);
+  const hostNames = (req) => [req.headers.host, ...[(settings.get().site || {}).publicUrl, ...ownHosts.origins()].map((address) => (URL.parse(String(address || '')) || {}).host)].filter(Boolean);
+  const originAt = (req, area) => (ownHosts.split() ? ownHosts.originAt(area) : landingPage.originFor(req, (settings.get().site || {}).publicUrl, (settings.get().server || {}).allowedOrigins));
   // Attached files live outside public/ (default data/uploads; move with SCX_UPLOAD_DIR).
   const uploads = createFileStore(dataSet.uploads);
+  uploads.quota = createUploadQuota({ db, uploads });
   const jsonFile = jsonFileOf(siteMode.dbConfig(mode, config.database), config.root);
   keepDataPrivate([jsonFile && path.dirname(jsonFile), uploads.dir], { root: config.root });
   uploads.legacyFiles().then((list) => {
@@ -306,6 +338,7 @@ async function buildSite(mode, siteHost, opened) {
   await startKeys({ settings, db, uploadsDir: uploads.dir });
   initVault(settings); // keys for encrypting uploads and two-step secrets
   await startRecordsKey({ settings, db });
+  await sealOlderText({ db, settings });
   initSigning(settings);
   // University pages (/edu, faculty sites, front page banners): public files in data/site (move with SCX_SITE_DIR).
   // With PostgreSQL the database holds them and the folder is a copy made at start-up (see lib/site-sync.js).
@@ -359,6 +392,7 @@ async function buildSite(mode, siteHost, opened) {
   const protectedHolds = createProtectedHolds({ db, settings, access, mail, demoGuard, supportEmail: config.branding.supportEmail || '' });
   await protectedHolds.load();
   access.useHolds(protectedHolds.heldUntil);
+  const secondAdmin = createSecondAdmin({ db, settings, access, mail, enabled: !demo, strict: isStrict(), heldUntil: protectedHolds.heldUntil });
   if (severalProcesses && supportsSharedState(db)) freshState = createSharedState({ db, settings, access, holds: protectedHolds });
   features.ready('passkey', () => isPasskeyReady(db, settings));
   features.ready('sso', () => isSsoReady(settings));
@@ -366,10 +400,10 @@ async function buildSite(mode, siteHost, opened) {
   // Messages from the contact pages: the API (with JavaScript) and the plain forms below share one set of limits.
   const network = createNetwork({ settings });
   // Bot check on public forms (optional, SCX_TURNSTILE_*): off, and nothing of it shown, without both keys.
-  const turnstile = createTurnstile(siteEnv, { siteUrls: () => writeRulesFrom(settings).allowedOrigins });
+  const turnstile = createTurnstile(siteEnv, { siteUrls: () => [...writeRulesFrom(settings).allowedOrigins, ...ownHosts.origins()] });
   if (turnstile.enabled) console.log('[turnstile] bot check is on');
   const messages = createMessages({ db, settings, mail, network, siteSettings, security: config.app.security, turnstile });
-  const apiCtx = { db, auth, config, settings, features, uploads, access, siteFiles, sitePages, facultySites, mail, network, messages, turnstile, secureCookies, siteMedia, formsDir: dataSet.forms, siteHost, siteMode: mode, demoGuard, protectedHolds, admissionsDb, fresh };
+  const apiCtx = { db, auth, config, settings, features, uploads, access, siteFiles, sitePages, facultySites, mail, network, messages, turnstile, secureCookies, siteMedia, formsDir: dataSet.forms, siteHost, siteMode: mode, demoGuard, protectedHolds, secondAdmin, admissionsDb, fresh, ownHosts };
   features.ready('admissions', () => admissionsGate.forCtx(apiCtx).ready());
   const api = createApiRouter(apiCtx);
   await approvals.startUp(apiCtx);
@@ -387,7 +421,10 @@ async function buildSite(mode, siteHost, opened) {
     kind: f.kind, name: f.faculty, url: `/${site.folder}/${f.code}/`, cover: f.cover ? `/media/${f.code}/${f.cover}` : '', aiPictures: Boolean(f.cover) && f.aiPictures === true,
   }));
   if (!demo) warnAboutTryOutSetup(db, settings).catch(() => {});
-  const banner = (html, lang, user = null) => (demo ? withDemoBanner(html, dictionaries(lang), { viewOnly: demoGuard.adminReadOnly(user) }) : html);
+  const banner = (given, lang, user = null) => {
+    const html = isStrict() ? withLeavingNotice(given, dictionaries(lang)) : given;
+    return demo ? withDemoBanner(html, dictionaries(lang), { viewOnly: demoGuard.adminReadOnly(user) }) : html;
+  };
 
   /**
    * The public pages that exist right now. Each depends on the front page (and its news switch) or the
@@ -457,7 +494,7 @@ async function buildSite(mode, siteHost, opened) {
   /** Whether a link on a public page leads to a page: another site, an app page, or a public page that is on. */
   function linkLive(url) {
     if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')) return true;
-    const pathname = url.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
+    const pathname = pageOf(url);
     const site = siteSettings();
     if (pathname === `/${site.folder}` || pathname.startsWith(`/${site.folder}/`)) return site.enabled && sitePathLive(site, pathname.slice(site.folder.length + 2));
     return !GATED_PAGES.includes(pathname) || publicPages().has(pathname);
@@ -487,6 +524,7 @@ async function buildSite(mode, siteHost, opened) {
   const phoneLanguage = (req) => (isAppClient(req) ? req.headers['accept-language'] : '');
 
   async function sendView(req, res, url, page, user = null) {
+    if (user) res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     const file = path.join(viewsDir, `${page.view}.html`);
     let html = await require('node:fs/promises').readFile(file, 'utf8');
     if (page.view === 'login') html = rolePages.withLegalLinks(rolePages.withNoticeLink(html, await privacyNoticeLive()), (await legalPages()).map((p) => p.slice(1)));
@@ -519,6 +557,7 @@ async function buildSite(mode, siteHost, opened) {
     }
     if (dict['langpolish.loginDescription']) html = html.replace(/<meta name="description" content="[^"]*">/, () => `<meta name="description" content="${esc(dict['langpolish.loginDescription'])}">`);
     html = firstPaint.withModules(firstPaint.withFonts(firstPaint.withText(html, dict), lang), publicDir);
+    if (!inApp && !page.auth) html = firstPaint.withOldBrowserNote(html, dict);
     html = firstPaint.withHold(firstPaint.withLoadingSheet(firstPaint.withInstitution(html, publicBranding(config.branding), lang)), page.view);
     if (page.view === 'login') {
       html = firstPaint.loginParts(html, {
@@ -573,7 +612,7 @@ async function buildSite(mode, siteHost, opened) {
       branding: publicBranding(config.branding),
       lang,
       dict: dictionaries(lang),
-      origin: landingPage.originFor(req, (s.site || {}).publicUrl, (s.server || {}).allowedOrigins),
+      origin: originAt(req, 'website'),
       defaultLang,
       langs: languages.enabled(settings),
       year: new Date().getFullYear(),
@@ -590,7 +629,7 @@ async function buildSite(mode, siteHost, opened) {
       Vary: 'Cookie, User-Agent',
     };
     // The app pages read the same choice, so this cookie is not HttpOnly (it only holds "th" or "en").
-    if (fromQuery) headers['Set-Cookie'] = serializeCookie('scx_lang', lang, { maxAge: 365 * 24 * 3600, secure: secureCookies() }).replace('; HttpOnly', '');
+    if (fromQuery) languages.rememberChoice(res, lang, secureCookies());
     return await sendText(req, res, status, headers, html);
   }
 
@@ -618,6 +657,26 @@ async function buildSite(mode, siteHost, opened) {
     return await sendPublic(req, res, url, (options) => contactPages.renderFeedback({ ...options, site, form: state }), { status, bot: true });
   }
 
+  const noted = new WeakSet();
+  async function noteRefusal(req, err) {
+    const heldBack = isHeldBack(err);
+    if (noted.has(err) || !(heldBack || isDenial(err))) return;
+    noted.add(err);
+    const who = await auth.currentUser(req).catch(() => null);
+    if (heldBack && !who) {
+      countHeldBack(`${err.status} ${codeShown(err)}`);
+      return;
+    }
+    denials.record({
+      ip: clientIp(req, Boolean(config.app.server.trustProxy)),
+      method: req.method,
+      path: req.url.split('?')[0],
+      code: codeShown(err),
+      by: who && who.id,
+      byName: who && who.name,
+    });
+  }
+
   /**
    * A contact form sent without JavaScript: checked like the API's writes (this site only, see
    * assertSameSiteForm), then either "thank you" (303 to the page with ?sent=1) or the page again with what
@@ -625,7 +684,7 @@ async function buildSite(mode, siteHost, opened) {
    */
   async function receiveContactForm(req, res, url, kind) {
     try {
-      assertSameSiteForm(req, writeRulesFrom(settings, config.app.server));
+      assertSameSiteForm(req, ownHosts.writeRules(req));
       if (demoGuard) {
         demoGuard.before({ method: req.method, pathname: url.pathname, user: await auth.currentUser(req) });
         demoGuard.takeWrite(req.method, url.pathname, clientIp(req, Boolean(config.app.server.trustProxy)));
@@ -638,6 +697,7 @@ async function buildSite(mode, siteHost, opened) {
     try {
       await messages.submit(kind, demoGuard ? demoGuard.sample(url.pathname, input).body : input, { ip: clientIp(req, Boolean(config.app.server.trustProxy)), typed: demoGuard ? input : null });
     } catch (err) {
+      if (err instanceof HttpError) await noteRefusal(req, err);
       const values = Object.fromEntries(MESSAGE_FIELDS.filter((k) => typeof input[k] === 'string').map((k) => [k, input[k].slice(0, 4000)]));
       if (err.status === 400 && err.fields) return sendContactPage(req, res, url, kind, { values, errors: err.fields }, 400);
       if (err.status === 429) {
@@ -650,6 +710,39 @@ async function buildSite(mode, siteHost, opened) {
     return redirect(res, `${url.pathname}?${lang}sent=1#ct-${kind}-done`, 303);
   }
 
+  const placeOptions = () => {
+    const site = siteSettings();
+    return { folder: site.enabled ? site.folder : '', isPage: (pathname) => Boolean(PAGES[pathname]) };
+  };
+
+  function addressAt(req, area, url) {
+    const chosen = url.searchParams.has('lang') ? '' : languages.cookieOf(req.headers.cookie);
+    const lang = chosen && languages.isEnabled(chosen, settings) ? `${url.search ? '&' : '?'}lang=${chosen}` : '';
+    return `${ownHosts.originAt(area)}${url.pathname}${url.search}${lang}`;
+  }
+
+  async function elsewhere(req, url) {
+    if (!ownHosts.split()) return null;
+    const { pathname } = url;
+    const reads = req.method === 'GET' || req.method === 'HEAD';
+    const here = ownHosts.areaOf(req);
+    if (pathname === '/' && reads) {
+      const front = publicView(settings.get().landing).enabled;
+      const site = siteSettings();
+      if (here === 'apply' && !admissionsGate.gone(apiCtx)) return { to: '/apply' };
+      if (here === 'website' && !front && site.enabled) return { to: `/${site.folder}/` };
+      if (!front) return here === SYSTEM ? null : { to: addressAt(req, SYSTEM, url) };
+    }
+    const home = ownHosts.homeOf(req.method, pathname, placeOptions());
+    if (home === SHARED || home === here) return null;
+    if (pathname.startsWith('/api/') || !reads) return { refused: true };
+    if (here === SYSTEM && home === 'website') {
+      if (isAppClient(req)) return null;
+      if (!linkLive(pathname) && (await auth.currentUser(req))) return null;
+    }
+    return { to: addressAt(req, home, url) };
+  }
+
   async function editorOf(req) {
     const viewer = await auth.currentUser(req);
     if (!viewer || viewer.mustChangePassword || access.needsTwoFactorSetup(viewer)) return null;
@@ -657,7 +750,9 @@ async function buildSite(mode, siteHost, opened) {
     return viewer;
   }
 
-  const handle = async (req, res) => {
+  const handle = (req, res) => serve(req, demo ? '' : clientIp(req, Boolean(config.app.server.trustProxy)), () => respond(req, res));
+
+  const respond = async (req, res) => {
     settings.refresh();
     applySecurityHeaders(res, { secureCookies: secureCookies() });
     try {
@@ -668,17 +763,31 @@ async function buildSite(mode, siteHost, opened) {
         throw err;
       }
       const { pathname } = url;
+      if (!url.searchParams.has('lang') && wantsHtml(req, pathname)) languages.carryChoice(req, res, secureCookies());
 
-      const httpsTarget = plainHttpTarget(req, url, (settings.get().site || {}).publicUrl, config.app.server.trustProxy);
+      const httpsTarget = plainHttpTarget(req, url, ownHosts.split() ? ownHosts.originAt(ownHosts.areaOf(req)) : (settings.get().site || {}).publicUrl, config.app.server.trustProxy);
       if (httpsTarget) {
         if (dropBody(req)) res.setHeader('Connection', 'close');
-        if (!pathname.startsWith('/api/') && (req.method === 'GET' || req.method === 'HEAD')) return redirect(res, httpsTarget, 308);
+        if (!isForPrograms(pathname) && (req.method === 'GET' || req.method === 'HEAD')) return redirect(res, httpsTarget, 308);
         throw new HttpError(403, 'use_https');
+      }
+
+      const other = await elsewhere(req, url);
+      if (other) {
+        if (dropBody(req)) res.setHeader('Connection', 'close');
+        if (other.refused) throw new HttpError(404, 'not_found');
+        return redirect(res, other.to);
       }
 
       if (pathname.startsWith('/api/')) {
         res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
         return await api.handle(req, res, url);
+      }
+
+      if (pathname === CSP_REPORTS && req.method === 'POST') {
+        await cspReports.take(req, { ip: clientIp(req, Boolean(config.app.server.trustProxy)), hosts: hostNames(req) });
+        res.writeHead(204, { 'Cache-Control': 'no-store' });
+        return res.end();
       }
 
       if (isAppClient(req) && !features.on('app') && !/\.[a-z0-9]{1,8}$/i.test(pathname)) {
@@ -687,7 +796,9 @@ async function buildSite(mode, siteHost, opened) {
         throw new HttpError(403, 'app_disabled');
       }
 
-      if (isAppClient(req) && isPublicPage(pathname, siteSettings().folder)) {
+      const contactForm = req.method === 'POST' && CONTACT_PAGES[pathname] && publicPages().has(pathname);
+
+      if (isAppClient(req) && isPublicPage(pathname, siteSettings().folder) && (req.method === 'GET' || req.method === 'HEAD' || contactForm)) {
         if (dropBody(req)) res.setHeader('Connection', 'close');
         const viewer = await auth.currentUser(req);
         res.setHeader('Vary', 'User-Agent, X-Scholaryx-App');
@@ -695,7 +806,7 @@ async function buildSite(mode, siteHost, opened) {
       }
 
       // The contact pages' forms post to the page itself (they work without JavaScript).
-      if (req.method === 'POST' && CONTACT_PAGES[pathname] && publicPages().has(pathname)) return await receiveContactForm(req, res, url, CONTACT_PAGES[pathname]);
+      if (contactForm) return await receiveContactForm(req, res, url, CONTACT_PAGES[pathname]);
 
       // No other page reads a body: one sent anyway is dropped (only up to a limit, see dropBody), and one
       // declared past that limit closes the connection after the answer.
@@ -723,7 +834,7 @@ async function buildSite(mode, siteHost, opened) {
       }
 
       const pinned = appFiles.script(pathname);
-      if (pinned && (await sendFile(req, res, pinned.file, { headers: pinned.headers }))) return undefined;
+      if (pinned && (await sendFile(req, res, pinned.file, { headers: pinned.headers, seen: pinned.seen }))) return undefined;
 
       // Pictures and clips of the university pages: public, named by content.
       // /media/<file> is the university's; /media/<faculty code>/<file> is that faculty's own folder.
@@ -739,7 +850,8 @@ async function buildSite(mode, siteHost, opened) {
           const editor = Boolean(viewer) && (owner
             ? access.canEditSite(viewer, owner)
             : second === undefined && access.can(viewer, 'site.edit'));
-          if (!editor) throw new HttpError(404, 'not_found');
+          if (!editor) throw hiddenFrom(viewer);
+          res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
         }
         if (!(await sendMedia(req, res, file, { cache: inUse ? undefined : 'private, no-store' }))) throw new HttpError(404, 'not_found');
         return undefined;
@@ -801,7 +913,7 @@ async function buildSite(mode, siteHost, opened) {
           const homeDraft = Boolean(home) && !home.published;
           if (homeDraft) {
             const viewer = await editorOf(req);
-            if (!viewer || !access.can(viewer, 'site.edit')) throw new HttpError(404, 'not_found');
+            if (!viewer || !access.can(viewer, 'site.edit')) throw hiddenFrom(viewer);
           }
           const homeMap = Boolean(home) && home.blocks.some((b) => b.type === 'map' && b.map);
           return await sendPublic(req, res, url, (options) => landingPage.renderSiteHome({
@@ -829,7 +941,7 @@ async function buildSite(mode, siteHost, opened) {
           const preview = !faculty.published || (page && !page.published);
           if (preview) {
             const viewer = await editorOf(req);
-            if (!viewer || !access.canEditSite(viewer, faculty)) throw new HttpError(404, 'not_found');
+            if (!viewer || !access.canEditSite(viewer, faculty)) throw hiddenFrom(viewer);
           }
           const hasMap = (page ? page.blocks : faculty.blocks).some((x) => x.type === 'map' && x.map);
           return await sendPublic(req, res, url, (options) => landingPage.renderFacultySite({ ...options, site, faculty, page, preview }), { frames: hasMap ? ['https://www.google.com'] : [], preview });
@@ -849,19 +961,23 @@ async function buildSite(mode, siteHost, opened) {
       }
 
       if (pathname === '/robots.txt' || pathname === '/sitemap.xml') {
-        const origin = landingPage.originFor(req, (settings.get().site || {}).publicUrl, (settings.get().server || {}).allowedOrigins);
+        const here = ownHosts.areaOf(req);
+        const origin = originAt(req, here);
         const defaultLang = languages.defaultLang(settings);
         const view = publicView(settings.get().landing);
         const live = publicPages();
-        const pages = [...GATED_PAGES.filter((p) => live.has(p)), ...(await openPages())];
-        const paths = [...(view.enabled ? ['/'] : []), ...pages.filter((p) => !(PAGES[p] && (PAGES[p].noReferrer || PAGES[p].siteMode)))];
+        const where = placeOptions();
+        const isHere = (p) => !ownHosts.split() || ownHosts.homeOf('GET', p, where) === here;
+        const pages = [...GATED_PAGES.filter((p) => live.has(p)), ...(await openPages())].filter(isHere);
+        const paths = [...(view.enabled ? ['/'] : []), ...pages.filter((p) => !(PAGES[p] && (PAGES[p].noReferrer || PAGES[p].siteMode)))].filter(isHere);
         const siteNow = siteSettings();
-        if (siteNow.enabled) {
+        const siteHere = siteNow.enabled && isHere(`/${siteNow.folder}/`);
+        if (siteHere) {
           const siteHome = sitePages.get('index');
           paths.push(...(siteHome && !siteHome.published ? [] : [`/${siteNow.folder}/`]), ...facultySites.list().filter((f) => f.published && features.on('facultySites')).flatMap((f) => [`/${siteNow.folder}/${f.code}/`, ...f.pages.filter((p) => p.published).map((p) => `/${siteNow.folder}/${f.code}/${p.id}`)]),
             ...sitePages.list({ publishedOnly: true }).map((p) => `/${siteNow.folder}/${p.slug}`));
         }
-        const body = pathname === '/robots.txt' ? landingPage.robotsTxt(origin, { folder: siteNow.enabled ? siteNow.folder : '', pages }) : landingPage.sitemapXml(origin, defaultLang, paths, languages.enabled(settings));
+        const body = pathname === '/robots.txt' ? landingPage.robotsTxt(origin, { folder: siteHere ? siteNow.folder : '', pages }) : landingPage.sitemapXml(origin, defaultLang, paths, languages.enabled(settings), { signIn: here === SYSTEM });
         res.writeHead(200, { 'Content-Type': pathname === '/robots.txt' ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
         return res.end(req.method === 'HEAD' ? undefined : body);
       }
@@ -880,7 +996,10 @@ async function buildSite(mode, siteHost, opened) {
         if (await applyAccess.pageRefused(apiCtx, req, pathname, user)) throw new HttpError(404, 'not_found');
         if (page.auth && !user) {
           const query = new URLSearchParams(auth.wasIdle(req) ? { reason: 'idle' } : {});
-          if (pathname !== '/home') query.set('next', `${pathname}${url.search}`);
+          if (pathname !== '/home') {
+            const whole = `${pathname}${url.search}`;
+            query.set('next', encodeURIComponent(whole).length <= NEXT_MAX ? whole : pathname);
+          }
           return redirect(res, query.size ? `/login?${query}` : '/login');
         }
         if (!page.auth && !page.open && user) return redirect(res, access.homePath(user));
@@ -899,24 +1018,16 @@ async function buildSite(mode, siteHost, opened) {
       const file = safeJoin(publicDir, pathname);
       if (file && (await sendFile(req, res, file))) return;
       throw new HttpError(404, 'not_found');
-    } catch (err) {
+    } catch (caught) {
+      const err = isPoolBusy(caught) ? dbBusy(caught) : caught;
       if (res.headersSent) {
+        if (!(res.destroyed && err && VISITOR_LEFT.has(err.code))) console.error(`[server] error after the answer had begun, so it was cut off: ${errorText(err)}`);
         res.destroy();
         return;
       }
       if (err && err.close) res.setHeader('Connection', 'close'); // the rest of a too-large body is not read
       if (err instanceof HttpError) {
-        if (err.status === 403 && DENIALS_TO_LOG.has(err.code)) {
-          const who = await auth.currentUser(req).catch(() => null);
-          denials.record({
-            ip: clientIp(req, Boolean(config.app.server.trustProxy)),
-            method: req.method,
-            path: req.url.split('?')[0],
-            code: err.code,
-            by: who && who.id,
-            byName: who && who.name,
-          });
-        }
+        await noteRefusal(req, err);
         if (err.retryAfter) res.setHeader('Retry-After', String(err.retryAfter));
         if (err.status === 405 && err.allow) res.setHeader('Allow', err.allow);
         if (wantsHtml(req, pathOf(req))) return await sendErrorPage(req, res, err.status, { code: err.code, retryAfter: err.retryAfter });
@@ -927,12 +1038,21 @@ async function buildSite(mode, siteHost, opened) {
         });
       }
       // A reference ties what the visitor sees to this line in the server log, without showing any detail.
-      const ref = require('node:crypto').randomBytes(4).toString('hex');
+      const ref = requestIdOf(req);
       console.error(`[server] unexpected error (ref ${ref}): ${logText(err)}`);
       if (wantsHtml(req, pathOf(req))) return await sendErrorPage(req, res, 500, { ref });
       return sendJson(res, 500, { error: 'server_error', ref });
     }
   };
+
+  let busySaidAt = -Infinity;
+  function dbBusy(err) {
+    if (Date.now() - busySaidAt >= 60000) {
+      busySaidAt = Date.now();
+      console.error(`[db] no connection to the database came free in time, so requests are answered 503 (said once a minute): ${err.message}`);
+    }
+    return Object.assign(new HttpError(503, 'try_again'), { retryAfter: 5, cause: err });
+  }
 
   const pathOf = (req) => (URL.parse(req.url, 'http://localhost') || { pathname: '/' }).pathname;
 
@@ -958,7 +1078,7 @@ async function buildSite(mode, siteHost, opened) {
       site: site.enabled ? site : null,
       posts: site.enabled && status < 500 ? sitePages.list({ publishedOnly: true }).slice(0, 5) : [],
       pageOptions: {
-        view: publicView(s.landing), origin: landingPage.originFor(req, (s.site || {}).publicUrl, (s.server || {}).allowedOrigins), defaultLang, langs, year: new Date().getFullYear(),
+        view: publicView(s.landing), origin: originAt(req, 'website'), defaultLang, langs, year: new Date().getFullYear(),
         legal: status < 500 ? await legalPages().catch(() => []) : [],
       },
     }), lang, viewer);
@@ -977,6 +1097,7 @@ async function buildSite(mode, siteHost, opened) {
     denials.flush();
     api.flush();
   };
+  const upgrade = startSealUpgrade({ db, settings, uploads });
   return {
     mode,
     db,
@@ -985,12 +1106,22 @@ async function buildSite(mode, siteHost, opened) {
     handle,
     flush,
     close() {
-      return closeSiteParts({ jobs: apiCtx.jobs, flush, sessions, siteSync, privateDir: settings.privateDir, db, admissionsDb, unnotice, unmark: () => unmarkRunning(jsonFile) });
+      return closeSiteParts({ jobs: apiCtx.jobs, flush, sessions, siteSync, privateDir: settings.privateDir, db, admissionsDb, unnotice, upgrade, unmark: () => unmarkRunning(jsonFile) });
     },
   };
 }
 
+function startLogCopy() {
+  const to = logTarget();
+  if (!to) return null;
+  const copy = createLogForward(to);
+  copyServerLog((level, line) => copy.send('server', level, line));
+  copyHistory((line) => copy.send('history', 'info', line));
+  return copy;
+}
+
 async function main() {
+  const logCopy = startLogCopy();
   const config = loadConfig();
   const host = createSiteHost({ open: openSite, config, envState });
   host.markNote(config.app.server.port);
@@ -999,18 +1130,20 @@ async function main() {
   // ended at once: an upload half saved, and the last views lost. A second Ctrl+C stops at once.
   let server = null;
   let stopping = false;
-  const stop = (signal) => {
+  const stop = (reason, { code = 0, requestsMs = 10000, closeMs = 60000 } = {}) => {
     if (stopping) process.exit(1);
     stopping = true;
-    console.log(`[server] ${signal}: finishing the requests under way, then stopping`);
+    process.exitCode = code;
+    console.log(`[server] ${reason}: finishing the requests under way, then stopping`);
     let ending = null;
     const done = () => {
       if (!ending) {
-        ending = Promise.race([host.close(), new Promise((r) => setTimeout(r, 60000).unref())])
+        ending = Promise.race([host.close(), new Promise((r) => setTimeout(r, closeMs).unref())])
           .catch((err) => console.error(`[server] closing the data set: ${err.message}`))
-          .finally(() => {
+          .finally(async () => {
             host.flush();
-            process.exit(0);
+            if (logCopy) await logCopy.close();
+            process.exit(code);
           });
       }
       return ending;
@@ -1024,19 +1157,35 @@ async function main() {
     setTimeout(() => {
       server.closeAllConnections();
       done();
-    }, 10000).unref();
+    }, requestsMs).unref();
   };
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
+  process.on('SIGINT', () => stop('SIGINT'));
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  let crashes = 0;
+  process.on('uncaughtException', (err) => {
+    crashes += 1;
+    console.error(`[crash] an error nobody caught: ${errorText(err)}`);
+    if (!server || crashes >= CRASH.most) process.exit(1);
+    if (crashes > 1) return;
+    setTimeout(() => process.exit(1), CRASH.allMs).unref();
+    stop('the state of the program is no longer certain, so it ends with code 1 for the service manager to start it again', { code: 1, ...CRASH });
+  });
+  const secure = listenTls();
   await host.start();
   if (stopping) return;
-  server = http.createServer((req, res) => {
+  const answer = (req, res) => {
     host.handle(req, res).catch((err) => {
       console.error(`[server] ${logText(err)}`);
-      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.writeHead(500, { ...BARE_HEADERS, ...bareHeaders(), 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'server_error' }));
     });
-  });
+  };
+  server = secure ? https.createServer(secure, answer) : http.createServer(answer);
+  if (secure) renewListener(server);
   server.on('clientError', clientErrorHandler());
   const { host: address, port } = config.app.server;
   server.once('error', (err) => {
@@ -1046,7 +1195,7 @@ async function main() {
   server.listen(port, address, () => {
     const shown = address === '0.0.0.0' || address === '127.0.0.1' ? 'localhost' : address;
     const site = host.current();
-    console.log(`Scholaryx is running on http://${shown}:${port}  (database: ${site ? site.db.name : '-'}, data set: ${host.mode()})`);
+    console.log(`Scholaryx is running on ${secure ? 'https' : 'http'}://${shown}:${port}  (database: ${site ? site.db.name : '-'}, data set: ${host.mode()})`);
     console.log(`Private settings and secrets: ${siteMode.privateRoot()}`);
   });
 

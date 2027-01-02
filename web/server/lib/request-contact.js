@@ -7,7 +7,7 @@ const PHONE_MAX = 20;
 const EMAIL_MAX = 254;
 const INPUT_MAX = 60;
 const PHONE_SHAPES = [/^\+[1-9]\d{7,14}$/, /^0\d{8,9}$/];
-const EMAIL = /^[^\s@<>"',;:()[\]\\]{1,64}@[^\s@<>"',;:()[\]\\]+\.[^\s@<>"',;:()[\]\\]{2,}$/;
+const EMAIL = /^[^\s@<>"',;:()[\]\\\p{Cc}]{1,64}@[^\s@<>"',;:()[\]\\\p{Cc}]+\.[^\s@<>"',;:()[\]\\\p{Cc}]{2,}$/u;
 
 function normalizePhone(value) {
   if (typeof value !== 'string') return '';

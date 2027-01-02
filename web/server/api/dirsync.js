@@ -96,7 +96,9 @@ function register(route, ctx) {
     const name = value.provider === 'microsoft' ? MS_SECRET : GOOGLE_KEY;
     const nextEmail = value.provider === 'google' ? (secret ? secret.clientEmail : body.forgetSecret === true ? '' : value.googleClientEmail) : value.googleClientEmail;
     const nextSecrets = secret ? { [secret.name]: secret.value } : body.forgetSecret === true ? { [name]: '' } : {};
-    await holdChangedSources(ctx.protectedHolds, stateOf(settings, features), stateOf(settings, features, { settingsValue: { ...settings.get(), dirSync: { ...value, googleClientEmail: nextEmail } }, secrets: nextSecrets }), user, ['directory']);
+    const after = stateOf(settings, features, { settingsValue: { ...settings.get(), dirSync: { ...value, googleClientEmail: nextEmail } }, secrets: nextSecrets });
+    if (ctx.secondAdmin) await ctx.secondAdmin.forSources(user, stateOf(settings, features), after, ['directory']);
+    await holdChangedSources(ctx.protectedHolds, stateOf(settings, features), after, user, ['directory']);
     try {
       if (secret) settings.setSecret(secret.name, secret.value);
       else if (body.forgetSecret === true && settings.secret(name)) settings.deleteSecret(name);

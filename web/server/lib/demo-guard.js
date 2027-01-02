@@ -94,7 +94,7 @@ const OWN_ACCOUNT_ROUTES = [
 ];
 const PASSKEY_ROUTES = OWN_ACCOUNT_ROUTES.filter(([, re]) => re.source.includes('passkeys'));
 const TARGET_ROUTES = [
-  ['POST', /^\/api\/admin\/users\/([^/]+)(\/(password|2fa\/reset|roles|invite|sessions\/end))?$/],
+  ['POST', /^\/api\/admin\/users\/([^/]+)(\/(password|2fa\/reset|roles|invite|sessions\/end|sso\/unlink))?$/],
 ];
 const ROLE_FIELD_ROUTES = [
   ['POST', /^\/api\/admin\/users(\/[^/]+)?$/],

@@ -249,7 +249,11 @@ async function healthChecks({ check, root }) {
       assert.equal(by.security.status, 'fail');
       assert.deepEqual(by.security.detail, ['audit_chain_broken', 'two_factor_key_missing', 'site_not_https']);
       assert.deepEqual(by.security.value.keys, { files: true, twoFactor: false, records: true });
-      assert.equal(by.runtime.value.node, process.version);
+      assert.equal(by.runtime.value.node, process.versions.node.split('.')[0], 'the main number of Node.js only');
+      assert.ok(process.version.startsWith(`v${by.runtime.value.node}.`));
+      const onDemo = (await make({ siteMode: 'demo' }).check()).probes;
+      assert.equal(onDemo.find((p) => p.key === 'runtime').value.node, null, 'a demo site does not say it');
+      for (const probes of [Object.values(by), onDemo]) assert.ok(!JSON.stringify(probes).includes(process.versions.node), 'the full version is sent');
       assert.equal(typeof by.runtime.value.rssMb, 'number');
       const offMail = (await make({ mail: { enabled: () => false } }).check()).probes.find((p) => p.key === 'mail');
       assert.deepEqual([offMail.status, offMail.detail], ['unknown', ['mail_off']]);

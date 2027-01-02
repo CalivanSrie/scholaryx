@@ -26,6 +26,7 @@ function register(route, ctx) {
   ctx.academics = academics;
   const proof = createProof({ db, auth, mail, audit: (user, req, entry) => settings.audit({ ...entry, by: user.id, byName: user.name }) });
   const log = (user, entry) => settings.audit({ ...entry, by: user.id, byName: user.name });
+  const historyInOneStep = () => typeof db.closeRegRequest === 'function';
   const need = () => {
     if (!supportedBy(db)) throw new HttpError(404, 'not_found');
   };
@@ -481,14 +482,16 @@ function register(route, ctx) {
     if (student.id === user.id) throw new HttpError(403, 'own_request');
     await refuseClosed(s.termId);
     const existing = (await db.listSectionEnrollments({ sectionId: s.id })).find((e) => e.userId === student.id) || null;
+    const past = { userId: student.id, section: s, change: 'staff_set', fromStatus: existing ? existing.status : null, toStatus: status, source: 'staff', by: user.id };
+    const history = historyInOneStep() ? await enrolmentHistory.rowFor(db, past) : null;
     let saved;
     try {
-      saved = await db.setEnrollment({ sectionId: s.id, userId: student.id, status, source: existing ? existing.source : 'staff', by: user.id }, { seats: true });
+      saved = await db.setEnrollment({ sectionId: s.id, userId: student.id, status, source: existing ? existing.source : 'staff', by: user.id }, { seats: true, history });
     } catch (err) {
       if (err && err.code === 'SCX_CONFLICT' && err.field === 'seats') throw conflict('section_full');
       throw err;
     }
-    await enrolmentHistory.record(db, { userId: student.id, section: s, change: 'staff_set', fromStatus: existing ? existing.status : null, toStatus: status, source: 'staff', by: user.id });
+    if (!history) await enrolmentHistory.record(db, past);
     log(user, { action: 'enrollment_changed', name: `${s.id}: ${student.studentId} ${existing ? `${existing.status} → ` : ''}${status}` });
     return { enrollment: saved };
   }, opt);
@@ -501,8 +504,10 @@ function register(route, ctx) {
     await refuseClosed(s.termId);
     const student = await db.findUserById(params.userId);
     const before = (await db.listSectionEnrollments({ sectionId: s.id, userId: params.userId }))[0] || null;
-    if (!(await db.removeEnrollment(s.id, params.userId))) throw new HttpError(404, 'not_found');
-    await enrolmentHistory.record(db, { userId: params.userId, section: s, change: 'staff_removed', fromStatus: before ? before.status : null, toStatus: null, source: 'staff', by: user.id });
+    const past = { userId: params.userId, section: s, change: 'staff_removed', fromStatus: before ? before.status : null, toStatus: null, source: 'staff', by: user.id };
+    const history = historyInOneStep() ? await enrolmentHistory.rowFor(db, past) : null;
+    if (!(await db.removeEnrollment(s.id, params.userId, { history }))) throw new HttpError(404, 'not_found');
+    if (!history) await enrolmentHistory.record(db, past);
     log(user, { action: 'enrollment_removed', name: `${s.id}: ${student ? student.studentId : params.userId}` });
     return { ok: true };
   }, opt);
@@ -523,12 +528,13 @@ function register(route, ctx) {
       const s = await db.getSection(e.sectionId);
       if (s) sections.push({ s, status: e.status });
     }
-    const rows = await sectionRows(sections.map((x) => x.s));
+    const namesOnly = (list) => list.map((r) => ({ ...r, teachers: r.teachers.map(({ id, name }) => ({ id, name })) }));
+    const rows = namesOnly(await sectionRows(sections.map((x) => x.s)));
     return {
       terms: own,
       termId,
       currentTermId: current,
-      teaching: termId ? await sectionRows(teaching.filter((s) => s.termId === termId)) : [],
+      teaching: termId ? namesOnly(await sectionRows(teaching.filter((s) => s.termId === termId))) : [],
       enrolled: rows.map((r, i) => ({ ...r, status: sections[i].status, enrolled: undefined })),
       outside: teaching.filter((s) => termId && s.termId === termId).map((s) => ({ sectionId: s.id, unit: unitNameOf(access, s), duties: dutiesOutside({ access, features: ctx.features }, user, s) })).filter((x) => x.duties.length),
       staff: isStaff(user),

@@ -195,7 +195,7 @@ async function calendarChecks({ check, root }) {
       const got = await fetchFeed(feedUrl);
       assert.equal(got.status, 200, got.code);
       assert.equal(got.headers['content-type'], 'text/calendar; charset=utf-8');
-      assert.equal(got.headers['cache-control'], 'private, max-age=900');
+      assert.equal(got.headers['cache-control'], 'private, no-store', 'a personal timetable is not kept by anything on the way');
       assert.equal(got.headers['x-robots-tag'], 'noindex');
       assert.equal(got.headers['referrer-policy'], 'no-referrer');
       const text = got.text;

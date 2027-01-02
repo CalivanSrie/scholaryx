@@ -41,7 +41,7 @@ async function matrixWorld(root) {
     return { status: res.status, data: res.data || {}, text: res.text || '' };
   }
   const need = (res, status = 200) => {
-    assert.equal(res.status, status, JSON.stringify(res.data).slice(0, 500));
+    assert.equal(res.status, status, `${res.status} ${JSON.stringify(res.data).slice(0, 500)} ${server.log ? String(server.log()).slice(-600) : ''}`);
     return res.data;
   };
   async function signIn(who) {
@@ -121,7 +121,7 @@ const REFUSED = new Set([401, 403, 404, 405]);
 const ok = (s) => s >= 200 && s < 300;
 const systemOf = (p) => p.split('/')[2];
 const ON_ITS_OWN = new Set(['GET /api/health/live']);
-const CORE = /^\/api\/(me|auth|admin\/(users|roles|org-units|grants|permissions|audit|workflow|docgen|secrets|settings|network|features|overview|site-mode|languages)|workflow|docgen|imports|proof|branding|home|site-mode|geo)(\/|\.|$)/;
+const CORE = /^\/api\/(me|auth|admin\/(users|confirmations|roles|org-units|grants|permissions|audit|workflow|docgen|secrets|settings|network|features|overview|site-mode|languages)|workflow|docgen|imports|proof|branding|home|site-mode|geo)(\/|\.|$)/;
 
 function harvest(data, into, source) {
   const walk = (v, k) => {

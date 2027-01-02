@@ -1,8 +1,9 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
 const { secureCookiesFrom } = require('./security');
+const { areasOf } = require('./own-hosts');
 
 const TWO_FACTOR_FLOOR = ['admin', 'staff'];
 const LOOPBACK = /^(127(\.\d{1,3}){3}|::1|localhost)$/i;
@@ -33,6 +34,8 @@ function liveProblems({ env = process.env, app = {}, settings = null } = {}) {
   if (!secureCookiesFrom(settings, server)) {
     refuse.push('This is a live site (NODE_ENV=production) without an https address, so sign-in cookies would not be marked Secure and browsers would not be told to keep to https. Set SCX_PUBLIC_URL to the https address people open.');
   }
+  const publicUrl = ((settings && settings.get().site) || {}).publicUrl;
+  for (const problem of areasOf(app.ownHosts, publicUrl).problems) refuse.push(problem.text);
   if (server.trustProxy === 'cloudflare' && everywhere && !listsProxies(server)) {
     warn.push(`SCX_TRUST_PROXY=cloudflare while the server listens on ${host || 'every address'}: the visitor's address is believed only from this computer, so requests that reach it any other way skip Cloudflare. Set HOST=127.0.0.1 behind Cloudflare Tunnel.`);
   }

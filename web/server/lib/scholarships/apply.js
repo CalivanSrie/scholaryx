@@ -2,7 +2,9 @@
 
 const crypto = require('node:crypto');
 const R = require('./rules');
+const { startWithRecord } = require('../workflow/start-with');
 const { holdOwnFiles } = require('../keyed-lock');
+const { turnFor } = require('../upload-quota');
 
 const OWN_STATUSES = ['draft', 'submitted', 'returned', 'in_review', 'awarded', 'not_awarded', 'withdrawn', 'cancelled'];
 const APPLY_KEYS = ['callId', 'statement', 'documents', 'shareGpax', 'idemKey'];
@@ -106,7 +108,7 @@ module.exports = function apply(svc) {
   svc.upload = async (user, buffer) => {
     if (!svc.rights.active(user) || !svc.rights.isStudent(user) || !svc.files || !svc.hasKey()) throw svc.fail(404, 'not_found');
     try {
-      return { file: await svc.files.save(user.id, buffer, () => svc.usedFiles(user.id)) };
+      return { file: await svc.files.save(user.id, buffer, () => svc.usedFiles(user.id), { turn: turnFor(svc.uploads, user, buffer) }) };
     } catch (err) {
       if (err.code === 'records_key_missing') throw svc.fail(404, 'not_found');
       if (err.code === 'too_many_files') throw svc.fail(409, 'too_many_files');
@@ -235,27 +237,24 @@ module.exports = function apply(svc) {
     const advisor = call.advisorStep ? await svc.advisorOf(user) : null;
     const reopen = a.status === 'returned' && a.caseId;
     const caseId = reopen ? a.caseId : `wf_${crypto.randomBytes(12).toString('base64url')}`;
+    const sent = { id: a.id, expectedVersion: a.version, maxOpen: svc.config().maxOpen, at: svc.nowIso(), unitId: user.orgUnitId || null, caseId, today: svc.today() };
+    const next = { ...a, status: 'submitted', submittedAt: sent.at, decidedAt: null, unitId: sent.unitId, caseId, version: a.version + 1 };
+    const payload = { applicationId: a.id, callId: call.id, version: next.version, submittedOn: svc.today() };
+    const context = { advisor: advisor ? [advisor.id] : [], committee: [...call.committeeIds] };
     let saved;
     try {
-      saved = await db.submitScholarshipApplication({ id: a.id, expectedVersion: a.version, maxOpen: svc.config().maxOpen, at: svc.nowIso(), unitId: user.orgUnitId || null, caseId, today: svc.today() });
+      saved = await startWithRecord({
+        db, step: ['submitScholarshipApplication', sent], record: next, log: svc.log,
+        start: (save) => (reopen ? e.revise(caseId, { payload, context, unitId: call.unitId }, user.id, { save: save && save.update }) : e.start({
+          id: caseId, type: svc.TYPE, subjectUserId: user.id, createdBy: user.id, unitId: call.unitId,
+          title: { en: `Scholarship application: ${(call.name && call.name.en) || call.code}`, th: `ใบสมัคร ${(call.name && call.name.th) || `ทุน ${call.code}`}` }, payload, context, save: save && save.create,
+        })),
+        undo: (made) => db.saveScholarshipApplication({ ...made, reviews: undefined, status: a.status, caseId: a.caseId, submittedAt: a.submittedAt }, { expectedVersion: made.version }).catch(() => {}),
+      });
     } catch (err) {
       if (svc.conflict(err) && err.field === 'call_closed') throw svc.fail(409, 'call_closed');
       if (svc.conflict(err) && err.field === 'too_many') throw svc.fail(409, 'too_many');
       if (svc.conflict(err)) throw svc.fail(409, 'application_changed');
-      throw err;
-    }
-    const payload = { applicationId: saved.id, callId: call.id, version: saved.version, submittedOn: svc.today() };
-    const context = { advisor: advisor ? [advisor.id] : [], committee: [...call.committeeIds] };
-    try {
-      if (reopen) await e.revise(caseId, { payload, context, unitId: call.unitId }, user.id);
-      else {
-        await e.start({
-          id: caseId, type: svc.TYPE, subjectUserId: user.id, createdBy: user.id, unitId: call.unitId,
-          title: { en: `Scholarship application: ${(call.name && call.name.en) || call.code}`, th: `ใบสมัคร ${(call.name && call.name.th) || `ทุน ${call.code}`}` }, payload, context,
-        });
-      }
-    } catch (err) {
-      await db.saveScholarshipApplication({ ...saved, reviews: undefined, status: a.status, caseId: a.caseId, submittedAt: a.submittedAt }, { expectedVersion: saved.version }).catch(() => {});
       throw err;
     }
     const now = await db.getScholarshipApplication(saved.id);

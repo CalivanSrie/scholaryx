@@ -21,7 +21,7 @@ start(async () => {
     location.replace('/login');
     return;
   }
-  const token = new URLSearchParams(location.search).get('token') || '';
+  const token = new URLSearchParams(location.hash.slice(1)).get('token') || new URLSearchParams(location.search).get('token') || '';
   if (inviting && !token) location.replace('/login');
   else if ((resetting || inviting) && token) setUpReset(token, inviting);
   else await setUpForgot(branding.auth.turnstile);

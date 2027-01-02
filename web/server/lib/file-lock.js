@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -16,6 +16,15 @@ const REFUSED = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const held = new Set();
 const cell = new Int32Array(new SharedArrayBuffer(4));
 const pause = () => Atomics.wait(cell, 0, 0, crypto.randomInt(PAUSE_MS[0], PAUSE_MS[1]));
+
+const sharedFolders = new Set();
+const folderKey = (dir) => (WINDOWS ? path.resolve(dir).toLowerCase() : path.resolve(dir));
+
+function shareFolder(dir) {
+  if (dir) sharedFolders.add(folderKey(dir));
+}
+
+const isShared = (file) => Boolean(file) && sharedFolders.size > 0 && sharedFolders.has(folderKey(path.dirname(file)));
 
 function processSpace() {
   try {
@@ -91,17 +100,21 @@ function release(file, ino = null, log = console) {
   }
 }
 
-function take(file, waitMs, log) {
+class LockBusyError extends Error {
+  constructor(file) {
+    super(`${path.basename(file)} is held by another process`);
+    this.code = 'lock_busy';
+  }
+}
+
+function take(file, waitMs) {
   const until = Date.now() + waitMs;
   for (;;) {
     try {
       return fs.openSync(file, 'wx', 0o600);
     } catch (err) {
       if (err.code !== 'EEXIST' && !REFUSED.has(err.code)) throw err;
-      if (Date.now() >= until) {
-        log.warn(`[store] ${path.basename(file)} is still held by another process; going on without it`);
-        return null;
-      }
+      if (Date.now() >= until) throw new LockBusyError(file);
       removeLeftBehind(file);
       pause();
     }
@@ -109,8 +122,12 @@ function take(file, waitMs, log) {
 }
 
 function withFileLock(file, work, { waitMs = WAIT_MS, log = console } = {}) {
-  const fd = take(file, waitMs, log);
-  if (fd === null) return work();
+  const fd = take(file, waitMs);
+  const { ino } = fs.fstatSync(fd, { bigint: true });
+  const still = () => {
+    const there = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
+    if (!there || there.ino !== ino) throw new LockBusyError(file);
+  };
   held.add(file);
   try {
     try {
@@ -118,9 +135,8 @@ function withFileLock(file, work, { waitMs = WAIT_MS, log = console } = {}) {
     } catch (err) {
       log.warn(`[store] could not write in ${path.basename(file)}: ${err.message}`);
     }
-    return work();
+    return work(still);
   } finally {
-    const { ino } = fs.fstatSync(fd, { bigint: true });
     fs.closeSync(fd);
     release(file, ino, log);
     held.delete(file);
@@ -131,4 +147,4 @@ function renameOver(from, to, { waitMs = 5000 } = {}) {
   retried(() => fs.renameSync(from, to), waitMs);
 }
 
-module.exports = { withFileLock, renameOver };
+module.exports = { withFileLock, renameOver, shareFolder, isShared, LockBusyError, LONGEST_HOLD_MS };

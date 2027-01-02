@@ -23,6 +23,7 @@ const { normalizeBlocks, blockErrors, MAP, legacyOf } = require('./blocks');
 const { detectLang, perLang } = require('./site-text');
 const { nameMissing } = require('./languages');
 const { asText, cut, encode } = require('./text');
+const { touchOrWrite } = require('./open-once');
 
 const CODE = /^[a-z][a-z0-9-]{1,29}$/;
 // Codes that would hide a page of the university folder (posts are numbers, so they never clash).
@@ -252,8 +253,7 @@ function createFacultySites(siteDir) {
     saveMedia(code, buf, ext) {
       const file = `${crypto.createHash('sha256').update(buf).digest('hex').slice(0, 20)}.${ext}`;
       const full = mediaPath(code, file);
-      if (!fs.existsSync(full)) write(full, buf);
-      else fs.utimesSync(full, new Date(), new Date());
+      touchOrWrite(full, () => write(full, buf));
       return { file, url: `/media/${code}/${file}` };
     },
     mediaFiles(code) {

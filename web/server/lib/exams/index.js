@@ -340,8 +340,9 @@ function createExamService({ db, settings, access, features = null, engine = () 
       const slots = [];
       for (const id of ids) {
         const s = await db.getExamSlot(id);
-        if (!s || s.termId !== body.termId) rows.push({ slotId: id, code: 'unknown_reference' });
-        else if (!inside.has(s.unitId) || !manages(user, { unitId: s.unitId })) rows.push({ slotId: id, code: 'out_of_scope' });
+        if (!s && unitId === tree.rootId) rows.push({ slotId: id, code: 'unknown_reference' });
+        else if (!s || !inside.has(s.unitId) || !manages(user, { unitId: s.unitId })) rows.push({ slotId: id, code: 'out_of_scope' });
+        else if (s.termId !== body.termId) rows.push({ slotId: id, code: 'unknown_reference' });
         else if (s.status !== 'draft') rows.push({ slotId: id, code: 'not_draft' });
         else if (await inPendingBatch(s)) rows.push({ slotId: id, code: 'slot_in_batch' });
         else if (!s.cancel && (!s.date || !s.start || !s.end || !(s.rooms || []).length)) rows.push({ slotId: id, code: 'incomplete' });

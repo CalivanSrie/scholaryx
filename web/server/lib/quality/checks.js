@@ -73,14 +73,13 @@ function recordsCheck() {
     const want = o.ignored === 'all' ? null : o.ignored === true;
     const rootId = q.rootId();
     const seen = new Map();
-    const view = Object.create(q.db);
-    view.listUsers = async (args) => (await q.db.listUsers(args)).filter((u) => {
+    const keep = (u) => {
       const unitId = u.orgUnitId || rootId;
-      const keep = (!units || units.has(unitId)) && (!refs || refs.has(u.id)) && (want === null || ignores.has(u.id) === want);
-      if (keep) seen.set(u.id, unitId);
-      return keep;
-    });
-    const report = createQuality({ db: view, access: q.access, settings: q.settings, store: { recordOf } }).report;
+      const kept = (!units || units.has(unitId)) && (!refs || refs.has(u.id)) && (want === null || ignores.has(u.id) === want);
+      if (kept) seen.set(u.id, unitId);
+      return kept;
+    };
+    const report = createQuality({ db: q.db, access: q.access, settings: q.settings, store: { recordOf }, keep }).report;
     const out = await report(viewer, { limit: Math.max(1, Math.min(100, o.limit || 1)), offset: o.offset || 0 });
     const items = (o.limit === 0 ? [] : out.items).map((x) => ({
       ref: x.student.id, label: `${x.student.studentId || ''} ${x.student.name || ''}`.trim(), unitId: seen.get(x.student.id) || rootId, detail: x.missing, ignore: q.ignoreView(ignores.get(x.student.id)),

@@ -1,6 +1,7 @@
 'use strict';
 
 const { HttpError } = require('../lib/http');
+const { askedOrigin } = require('../lib/security');
 const { createProof } = require('../lib/proof');
 const { createRateLimiter } = require('../lib/rate-limit');
 const { RateLimited } = require('../lib/rate-limits');
@@ -37,8 +38,7 @@ function register(route, ctx) {
   function originOf(req) {
     const publicUrl = (((settings.get() || {}).site || {}).publicUrl || '').replace(/\/+$/, '');
     if (publicUrl) return publicUrl;
-    const proto = (server.trustProxy && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim()) || (server.secureCookies ? 'https' : 'http');
-    const host = (server.trustProxy && String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()) || String(req.headers.host || '');
+    const { proto, host } = askedOrigin(req, server);
     return HOST.test(host) && (proto === 'http' || proto === 'https') ? `${proto}://${host}` : '';
   }
 

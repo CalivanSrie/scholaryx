@@ -6,13 +6,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const require = createRequire(import.meta.url);
 const { testPort, waitForServer } = require('./lib/ports');
 const { SAMPLE_SEED, useSampleConfig } = require('./lib/fixtures');
+const { AGENT, assertOpened } = require('./lib/check-agent');
 
 const USAGE = `Screen check for every page: widths 360 px to 8K, zoom 25%-500%, no sideways scrolling, the landing page on one screen. A developer tool, not part of npm run check.
 
@@ -21,6 +22,7 @@ const USAGE = `Screen check for every page: widths 360 px to 8K, zoom 25%-500%, 
   --out <file>     JSON results (default _scratch/viewports/viewports.json at the project root; a .txt summary beside it)
   --roles a,b      only these sign-ins: anon, student, teacher, staff, staff2, admin (default all but staff2, which sees the staff pages for one faculty)
   --pages /a,/b    only these addresses
+  --part k/n       only the k-th of n shares of the pages, to run the shares side by side (all n shares cover every page)
   --lang th|en|both   page language (default th)
   --all-sizes      measure every window size for every sign-in (default: every size only for one sign-in that opens
                    the page, the spot sizes 1024@500%, 360, 390, 768, 1280, 1920 and 7680 at 100% for the others)
@@ -28,6 +30,8 @@ const USAGE = `Screen check for every page: widths 360 px to 8K, zoom 25%-500%, 
   --reload         open the page again for every window size instead of resizing the open page
   --first-only     measure only the state a page opens in (default: also every tab and every dialog a button in the page
                    opens, at the spot sizes, each dialog closed with Escape before the next)
+  A notice to acknowledge is measured once per sign-in and acknowledged before the page behind it is measured. A dialog
+  that still keeps the page from being used is reported as "blocked", because what lies behind it was not measured.
   --serve          only start the sample server, print its address and a session per sign-in, and wait (to look at a page by hand)
 
 Zoom Z% on a W x H screen is emulated by a window of W/(Z/100) x H/(Z/100) CSS px (deviceScaleFactor 1: it only changes
@@ -58,7 +62,11 @@ function args(argv) {
     const a = argv[i];
     if (a === '--roles') out.roles = argv[++i].split(',');
     else if (a === '--pages') out.pages = argv[++i].split(',');
-    else if (a === '--lang') out.lang = argv[++i];
+    else if (a === '--part') {
+      const [k, n] = String(argv[++i]).split('/').map(Number);
+      if (!(Number.isInteger(k) && Number.isInteger(n) && k >= 1 && k <= n)) throw new Error('--part takes k/n, such as 1/4');
+      out.part = { k, n };
+    } else if (a === '--lang') out.lang = argv[++i];
     else if (a === '--out') out.out = path.resolve(argv[++i]);
     else if (a === '--reload') out.reload = true;
     else if (a === '--first-only') out.firstOnly = true;
@@ -98,7 +106,7 @@ async function loadBrowser() {
   const dir = browserDir();
   const req = createRequire(path.join(path.resolve(dir), 'package.json'));
   const { chromium: pw } = req('playwright-core');
-  const sparticuz = (await import(req.resolve('@sparticuz/chromium'))).default;
+  const sparticuz = (await import(pathToFileURL(req.resolve('@sparticuz/chromium')).href)).default;
   return pw.launch({ executablePath: await sparticuz.executablePath(), args: sparticuz.args, headless: true });
 }
 
@@ -173,7 +181,7 @@ async function startServer() {
 async function signIn(base, as) {
   if (as === 'anon') return '';
   const [identifier, password] = ACCOUNTS[as];
-  const res = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ identifier, password }) });
+  const res = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, 'User-Agent': AGENT }, body: JSON.stringify({ identifier, password }) });
   if (res.status !== 200) throw new Error(`${as} could not sign in (${res.status}): ${await res.text()}`);
   const line = res.headers.getSetCookie().find((l) => l.startsWith('scx_sid='));
   return line.split(';')[0].slice('scx_sid='.length);
@@ -196,7 +204,7 @@ function pageList(round) {
 }
 
 async function reachable(base, sid, page) {
-  const res = await fetch(base + page, { redirect: 'manual', headers: { Accept: 'text/html', ...(sid ? { Cookie: `scx_sid=${sid}` } : {}) } });
+  const res = await fetch(base + page, { redirect: 'manual', headers: { Accept: 'text/html', 'User-Agent': AGENT, ...(sid ? { Cookie: `scx_sid=${sid}` } : {}) } });
   await res.arrayBuffer();
   return res.status;
 }
@@ -357,6 +365,41 @@ async function pressTrigger(page, i) {
   return hit;
 }
 
+async function reportBlocked(page, state, report) {
+  const el = await page.evaluate(() => {
+    const dialog = document.querySelector('dialog[open]');
+    return dialog && ['dialog', ...dialog.classList].join('.');
+  }).catch(() => null);
+  if (el) report(state, { width: 1280, height: 800, as: ['1280@100%'] }, [{ kind: 'blocked', detail: 'an open dialog keeps this from being pressed, so what it opens was not measured', els: [el] }]);
+  return Boolean(el);
+}
+
+const MAX_NOTICES = 8;
+
+async function noticeWaits(base, sid) {
+  if (!sid) return false;
+  const res = await fetch(`${base}/api/me`, { headers: { Cookie: `scx_sid=${sid}`, 'User-Agent': AGENT } });
+  if (res.status !== 200) throw new Error(`the session could not be read (${res.status})`);
+  const me = await res.json();
+  return Array.isArray(me.attention) && me.attention.length > 0;
+}
+
+async function readNotices(page, seen, waits, measureNotice) {
+  if (waits && !seen.size) await page.waitForSelector('dialog.sheet--ack[open]', { timeout: 5000 }).then(() => settle(page), () => {});
+  const title = () => page.evaluate(() => document.querySelector('dialog.sheet--ack[open] .ack__title')?.textContent ?? null).catch(() => null);
+  for (let i = 0; i < MAX_NOTICES; i++) {
+    const now = await title();
+    if (now === null) return;
+    if (!seen.has(now)) {
+      seen.add(now);
+      await measureNotice(now);
+    }
+    await page.locator('dialog.sheet--ack[open] .sheet__actions .btn').last().click({ timeout: 2000 }).catch(() => {});
+    await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+    await settle(page);
+  }
+}
+
 async function main() {
   const opt = args(process.argv.slice(2));
   const started = Date.now();
@@ -364,6 +407,7 @@ async function main() {
   const server = await startServer();
   if (opt.serve) {
     console.log(server.base);
+    console.log(`a session works only in a browser with this User-Agent: ${AGENT}`);
     for (const as of Object.keys(ACCOUNTS)) console.log(`${as} scx_sid=${await signIn(server.base, as)}`);
     if (server.round) console.log(`round /apply/round/${server.round}`);
     const quit = () => server.stop().then(() => process.exit(0));
@@ -383,9 +427,11 @@ async function main() {
   const notes = new Map();
   const states = [];
   const jobs = [];
+  const everyPage = [...new Set([...PUBLIC_EXTRA, ...allPages])];
+  const inPart = (p) => !opt.part || everyPage.indexOf(p) % opt.part.n === opt.part.k - 1;
   for (const as of roles) {
     const sid = await signIn(server.base, as);
-    const candidates = as === 'anon' ? [...new Set([...PUBLIC_EXTRA, ...allPages])] : allPages;
+    const candidates = (as === 'anon' ? everyPage : allPages).filter(inPart);
     const todo = [];
     for (const p of candidates) {
       if (opt.pages && !opt.pages.includes(p)) continue;
@@ -422,7 +468,10 @@ async function main() {
     let opened = 0;
     for (let i = 0; i < labels.length && opened < MAX_OPENERS && budget.left > 0; i++) {
       const hit = await pressTrigger(page, i);
-      if (!hit) continue;
+      if (!hit) {
+        if (await reportBlocked(page, `${where}dialog "${labels[i]}"`, report)) return;
+        continue;
+      }
       await settle(page);
       if (new URL(page.url()).pathname !== new URL(server.base + p).pathname) {
         await page.goto(server.base + p, { waitUntil: 'networkidle', timeout: 30000 }).catch(() => {});
@@ -450,7 +499,10 @@ async function main() {
       if (i === first) continue;
       await page.evaluate(markTriggers, 'tab');
       const hit = await page.click(`[data-vp-trigger="${i}"]`, { timeout: 2000 }).then(() => true, () => false);
-      if (!hit) continue;
+      if (!hit) {
+        if (await reportBlocked(page, `tab "${tabs[i]}"`, report)) return;
+        continue;
+      }
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
       budget.left -= 1;
       await measureAt(page, p, `tab "${tabs[i]}"`, report);
@@ -458,21 +510,25 @@ async function main() {
     }
   };
   const runJob = async ({ as, sid, lang, todo }) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, locale: lang === 'th' ? 'th-TH' : 'en-US', serviceWorkers: 'block' });
+    const context = await browser.newContext({ userAgent: AGENT, viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, locale: lang === 'th' ? 'th-TH' : 'en-US', serviceWorkers: 'block' });
     const cookies = [{ name: 'scx_lang', value: lang, domain: host, path: '/' }];
     if (sid) cookies.push({ name: 'scx_sid', value: sid, domain: host, path: '/', httpOnly: true });
     await context.addCookies(cookies);
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    const seen = new Set();
+    const waits = await noticeWaits(server.base, sid);
     for (const p of todo) {
       const open = async () => {
         await page.goto(server.base + p, { waitUntil: 'networkidle', timeout: 30000 }).catch(() => page.waitForLoadState('load'));
+        assertOpened(as, p, page.url());
       };
-      if (!opt.reload) {
-        await page.setViewportSize({ width: 1280, height: 800 });
-        await open();
-      }
+      const report = (state, s, problems) => results.push({ as, lang, page: p, state, size: `${s.width}x${s.height}`, seenAs: s.as, problems });
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await open();
+      await settle(page);
+      await readNotices(page, seen, waits, (title) => measureAt(page, p, `notice "${title}"`, report));
       const sizesHere = opt.allSizes || owner.get(p) === as ? list : spot;
       for (const s of sizesHere) {
         await page.setViewportSize({ width: s.width, height: s.height });
@@ -493,7 +549,8 @@ async function main() {
         const problems = problemsOf(p, m);
         if (problems.length) results.push({ as, lang, page: p, size: `${s.width}x${s.height}`, seenAs: s.as, problems });
       }
-      if (!opt.firstOnly) await measureStates(page, p, (state, s, problems) => results.push({ as, lang, page: p, state, size: `${s.width}x${s.height}`, seenAs: s.as, problems }));
+      if (await reportBlocked(page, 'page', report)) continue;
+      if (!opt.firstOnly) await measureStates(page, p, report);
     }
     if (errors.length) results.push({ as, lang, page: '(script errors)', size: '', seenAs: [], problems: [{ kind: 'page-error', detail: [...new Set(errors)].slice(0, 5).join(' | '), els: [] }] });
     await context.close();

@@ -87,6 +87,8 @@ function renderDocs() {
     docTable(t('integrations.docs.routesTitle'), [t('integrations.docs.col.route'), t('integrations.docs.col.scope'), t('integrations.docs.col.what')],
       ROUTES.map(([route, scope, what]) => [code(`GET ${route}`), code(scope), t(`integrations.docs.route.${what}`)])),
     h('p', { class: 'ig-hint' }, t('integrations.docs.paging')),
+    h('p', { class: 'ig-hint' }, t('integrations.docs.answerSigned')),
+    h('pre', { class: 'ig-pre' }, 'X-Scholaryx-Signature: t=1765432100,v1=5f2c...\nexpected = HMAC_SHA256(hex(SHA256(key)), t + "." + "GET " + pathAndQuery + "\\n" + rawBody)  (hex)'),
     h('h3', { class: 'ig-subtitle' }, t('integrations.docs.scopesTitle')),
     docTable(t('integrations.docs.scopesTitle'), [t('integrations.docs.col.scope'), t('integrations.docs.col.what')],
       SCOPES.map((s) => [code(s), t(`integrations.scope.${s}`)])),

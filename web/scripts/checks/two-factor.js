@@ -299,7 +299,16 @@ async function twoFactorChecks({ check, root, files }) {
       const me = (await call('GET', '/api/me')).data.user;
       assert.equal((await call('POST', `/api/admin/users/${me.id}/2fa/reset`, { body: {} })).data.error, 'cannot_change_self');
       assert.equal((await call('POST', `/api/admin/users/${staff.id}/2fa/reset`, { body: {} })).data.error, 'proof_needed', 'a reset needs the admin password');
-      assert.equal((await call('POST', `/api/admin/users/${staff.id}/2fa/reset`, { body: { password: 'scholaryx-admin' } })).status, 200);
+      const half = await call('POST', `/api/admin/users/${staff.id}/2fa/reset`, { body: { password: 'scholaryx-admin' } });
+      assert.deepEqual([half.data.error, half.data.detail], ['proof_needed', 'code'], 'and a code, because the admin has two-step on');
+      for (const identityCheck of [undefined, 'a hunch']) {
+        const unseen = await call('POST', `/api/admin/users/${staff.id}/2fa/reset`, { body: { password: 'scholaryx-admin', code: ctx.adminCodes.shift(), identityCheck } });
+        assert.deepEqual([unseen.status, unseen.data.error, unseen.data.fields], [400, 'invalid_fields', { identityCheck: identityCheck ? 'invalid' : 'required' }], 'how the person was recognised has to be chosen');
+      }
+      assert.equal((await call('GET', '/api/admin/users?q=staff-001')).data.users[0].twoFactor, true, 'nothing was reset yet');
+      assert.equal((await call('POST', `/api/admin/users/${staff.id}/2fa/reset`, { body: { password: 'scholaryx-admin', code: ctx.adminCodes.shift(), identityCheck: 'video_call' } })).status, 200);
+      const line = (await call('GET', '/api/admin/audit/search?action=two_factor_reset')).data.entries[0];
+      assert.match(line.name, /^staff-001; identity checked: video_call/, 'and is kept in the change history');
       const again = await login('staff-001', 'scholaryx-staff');
       assert.equal(again.data.twoFactor, undefined, 'after the reset: sign in, then set it up again');
       assert.equal((await call('GET', '/api/me')).data.needsTwoFactorSetup, true);

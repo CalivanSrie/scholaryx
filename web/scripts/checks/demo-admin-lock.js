@@ -320,6 +320,24 @@ async function serverChecks({ check, root }) {
       assert.equal((await call('POST', '/api/auth/demo/nobody', { body: {}, cookie: '' })).status, 404);
     });
 
+    await check('time between steps: visitors who share one demo account at the same moment do not wait for each other and none is refused', async () => {
+      const visitors = [];
+      for (let i = 0; i < 8; i += 1) visitors.push(await tryAs('student'));
+      assert.equal(new Set(visitors).size, 8, 'a session each');
+      const send = async (mine) => {
+        const from = Date.now();
+        const r = await call('POST', '/api/workflow/cases/wf_not_there_at_all/decide', { body: { action: 'approve', version: 'x' }, cookie: mine });
+        return { status: r.status, ms: Date.now() - from };
+      };
+      await send(visitors[0]);
+      await sleep(700);
+      const all = await Promise.all(visitors.map(send));
+      assert.deepEqual(all.map((r) => r.status), visitors.map(() => 404));
+      assert.ok(all.filter((r) => r.ms < 1400).length === all.length, `nobody waits for another: ${all.map((r) => r.ms).join(' ')}`);
+      const twice = await Promise.all([send(visitors[1]), send(visitors[1])]);
+      assert.deepEqual(twice.map((r) => r.status), [404, 404], 'pressed twice by accident');
+    });
+
     await check('demo admin lock: the demo admin opens the back office (read only)', async () => {
       await tryAs('admin');
       for (const p of ['/api/admin/users', '/api/admin/audit', '/api/home']) {

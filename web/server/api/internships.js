@@ -5,7 +5,7 @@ const accessLog = require('../lib/access-log');
 const { createProof } = require('../lib/proof');
 const { createRateLimiter } = require('../lib/rate-limit');
 const { RateLimited } = require('../lib/rate-limits');
-const { clientIp } = require('../lib/security');
+const { askedOrigin, clientIp } = require('../lib/security');
 const { answerOf } = require('../lib/turnstile');
 const { forCtx } = require('../lib/internships');
 const { registerJobs } = require('../lib/internships/jobs');
@@ -47,8 +47,7 @@ function register(route, ctx) {
   const originOf = (req) => {
     const publicUrl = (((settings.get() || {}).site || {}).publicUrl || '').replace(/\/+$/, '');
     if (publicUrl) return publicUrl;
-    const proto = (trustProxy && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim()) || (server.secureCookies ? 'https' : 'http');
-    const host = (trustProxy && String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()) || String(req.headers.host || '');
+    const { proto, host } = askedOrigin(req, server);
     return HOST.test(host) && (proto === 'http' || proto === 'https') ? `${proto}://${host}` : '';
   };
   try {

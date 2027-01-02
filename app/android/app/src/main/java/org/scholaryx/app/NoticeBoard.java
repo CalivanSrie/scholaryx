@@ -79,6 +79,13 @@ final class NoticeBoard {
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
+    void takeBack(List<Notice> notices) {
+        for (Notice notice : notices) {
+            manager.cancel(notice.id, ONE);
+        }
+        manager.cancel(ALL);
+    }
+
     void show(List<Notice> notices) {
         if (notices.isEmpty()) {
             return;

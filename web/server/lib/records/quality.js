@@ -1,12 +1,12 @@
 'use strict';
 
 const languages = require('../languages');
+const { allAccounts } = require('../account-facts');
 const F = require('./fields');
 const R = require('./rights');
 
 const CHUNK = 500;
 const MAX_PAGE = 100;
-const MAX_ACCOUNTS = 500000;
 
 function requiredKeys(settings) {
   return F.REQUIRED.filter((key) => {
@@ -15,14 +15,13 @@ function requiredKeys(settings) {
   });
 }
 
-function createQuality({ db, access, settings, store }) {
+function createQuality({ db, access, settings, store, keep = () => true }) {
   async function report(viewer, { limit, offset } = {}) {
     const size = Math.min(MAX_PAGE, Math.max(1, Math.floor(Number(limit)) || 50));
     const from = Math.max(0, Math.floor(Number(offset)) || 0);
     const required = requiredKeys(settings);
     const counts = Object.fromEntries(required.map((key) => [key, 0]));
-    const students = (await db.listUsers({ limit: MAX_ACCOUNTS }))
-      .filter((u) => u.id !== viewer.id && R.hasRecord(access, u) && access.can(viewer, 'records.manage', R.targetOf(u)))
+    const students = (await allAccounts(db, { active: true }, (u) => u.id !== viewer.id && R.hasRecord(access, u) && access.can(viewer, 'records.manage', R.targetOf(u)) && keep(u)))
       .sort((a, b) => String(a.studentId).localeCompare(String(b.studentId)));
     const items = [];
     let readable = 0;

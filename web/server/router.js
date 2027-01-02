@@ -1,10 +1,13 @@
 'use strict';
 
-const { HttpError, sendJson, readJsonBody, readRawBody, dropBody } = require('./lib/http');
-const { assertSafeWrite, assertSafeUpload, writeRulesFrom, secureCookiesFrom, clientIp, useProxySettings, proxyHeadersIgnored } = require('./lib/security');
+const { HttpError, sendJson, readJsonBody, readRawBody, dropBody, rememberReply } = require('./lib/http');
+const { createOwnHosts } = require('./lib/own-hosts');
+const { assertSafeWrite, assertSafeUpload, secureCookiesFrom, clientIp, useProxySettings, proxyHeadersIgnored } = require('./lib/security');
 const { POLICIES, isUnsafeName, UploadRejected } = require('./lib/uploads');
+const { duringUpload } = require('./lib/file-checks/details');
 const { createRateLimits, RateLimited } = require('./lib/rate-limits');
 const { createRateLimiter } = require('./lib/rate-limit');
+const { createStepPace, FINAL_STEPS } = require('./lib/step-pace');
 const { createSecondStep } = require('./lib/second-step');
 const { rememberAddress } = require('./lib/attempts');
 const { createNetwork, actsAsAdmin, limitKeyOf } = require('./lib/network');
@@ -14,7 +17,7 @@ const { createSignIns } = require('./lib/sign-ins');
 const { createMachineRoutes, isMachinePath } = require('./lib/machine-routes');
 const admissionsGate = require('./lib/admissions');
 const applyAccess = require('./lib/admissions/applicants');
-const { rememberPerson } = require('./lib/request-person');
+const { rememberPerson, personOf } = require('./lib/request-person');
 
 // What an admin account can still do from an address outside the allowed networks: see who it is (so the page
 // can explain) and sign out.
@@ -55,6 +58,7 @@ const MODULES = [
   require('./api/reset'),
   require('./api/admin-overview'),
   require('./api/org'),
+  require('./api/second-admin'),
   require('./api/features'),
   require('./api/workflow'),
   require('./api/record-photos'),
@@ -142,7 +146,7 @@ function createApiRouter(ctx) {
       machineRoutes.add({ method, pattern, re: new RegExp(`^${source}$`), keys, handler, feature, machine, upload, isPublic, download });
       return;
     }
-    routes.push({ method, re: new RegExp(`^${source}$`), keys, handler, isPublic, upload, download, early, feature, maxJson });
+    routes.push({ method, re: new RegExp(`^${source}$`), keys, handler, isPublic, upload, download, early, feature, maxJson, finalStep: FINAL_STEPS.has(`${method} ${pattern}`) });
   }
 
   // Allowed addresses and live limits (server/lib/network.js), then rate limits (server/lib/rate-limits.js).
@@ -151,6 +155,7 @@ function createApiRouter(ctx) {
   ctx.network = ctx.network || createNetwork({ settings: ctx.settings });
   const rateLimits = createRateLimits(ctx.config.app.security, ctx.network);
   ctx.rateLimits = rateLimits;
+  const pace = createStepPace({ minMs: (ctx.config.app.security || {}).minStepMs });
   ctx.secureCookies = ctx.secureCookies || (() => secureCookiesFrom(ctx.settings, ctx.config.app.server || {}));
   ctx.secondStep = createSecondStep({
     secure: ctx.secureCookies,
@@ -158,7 +163,7 @@ function createApiRouter(ctx) {
     remember: (userId, req) => rememberAddress(ctx.db, userId, limitKeyOf(clientIp(req, (ctx.config.app.server || {}).trustProxy)))
       .catch((err) => console.warn(`[auth] a sign-in address could not be saved: ${(err && err.code) || 'failed'}`)),
   });
-  ctx.signIns = createSignIns({ db: ctx.db, features: ctx.features, config: ctx.config, demo: ctx.siteMode === 'demo' });
+  ctx.signIns = createSignIns({ db: ctx.db, features: ctx.features, config: ctx.config, demo: ctx.siteMode === 'demo', mail: ctx.mail });
   const endAllSessions = ctx.auth.endAllSessions;
   ctx.auth.endAllSessions = async (userId) => {
     await ctx.secondStep.dropUser(userId);
@@ -192,9 +197,12 @@ function createApiRouter(ctx) {
     if (made && typeof made.flush === 'function') closers.push(made.flush);
   }
 
-  const serverConfig = ctx.config.app.server || {};
   // Read on every request so changes made in the back office apply at once.
-  const writeRules = () => writeRulesFrom(ctx.settings, serverConfig);
+  const ownHosts = ctx.ownHosts || createOwnHosts({ app: ctx.config.app, settings: ctx.settings });
+  const fromElsewhere = (req) => {
+    const from = req.headers['sec-fetch-site'];
+    return from === 'cross-site' || (from === 'same-site' && ownHosts.split());
+  };
 
   const unknownApplicants = createRateLimiter({ max: ctx.network.limits.apiPerAddress, windowMinutes: 1 });
   async function applicantOf(req, pathname) {
@@ -249,9 +257,11 @@ function createApiRouter(ctx) {
       }
 
       if (method !== 'GET') {
-        if (r.upload) assertSafeUpload(req, writeRules());
-        else assertSafeWrite(req, writeRules());
+        if (r.upload) assertSafeUpload(req, ownHosts.writeRules(req));
+        else assertSafeWrite(req, ownHosts.writeRules(req));
       }
+
+      if (method === 'GET' && !r.isPublic && fromElsewhere(req)) throw new HttpError(403, 'bad_origin');
 
       // Check sign-in before reading any body, so strangers cannot make us read 10 MB.
       if (!proxyWarned && proxyHeadersIgnored(req, trustProxy)) {
@@ -262,6 +272,7 @@ function createApiRouter(ctx) {
       if (user && applyAccess.isApplyApi(url.pathname)) throw new HttpError(404, 'not_found');
       const applicant = applied ? applied.applicant : null;
       const actorId = user ? user.id : applicant ? `apply:${applicant.id}` : null;
+      const pacedAs = user && ctx.demoGuard && ctx.demoGuard.isProtected(user) ? `${user.id}:${(personOf(req) || {}).session || ''}` : actorId;
       if (applicant && !user) rememberPerson(req, { id: actorId, role: 'applicant' });
       // Signed-in calls count per account (many students share one campus address);
       // signed-out calls count per address.
@@ -322,11 +333,15 @@ function createApiRouter(ctx) {
           if (name || changed) res.setHeader('X-Demo-Sample', '1');
         }
 
-        const result = await r.handler({ req, res, url, params, query: url.searchParams, body, user, applicant, purpose: r.upload });
+        state.asked = Boolean(user) && !url.pathname.startsWith('/api/me/');
+        if (r.finalStep) await pace.finalStep(pacedAs, url.pathname);
+        const handle = () => r.handler({ req, res, url, params, query: url.searchParams, body, user, applicant, purpose: r.upload });
+        const result = await (r.upload ? duringUpload(req, handle) : handle());
         if (r.upload) stored = body.length;
         if (result !== undefined && !res.headersSent) await sendJson(res, res.statusCode || 200, result, req);
         return;
       } finally {
+        pace.stepDone(pacedAs, url.pathname);
         if (settleDemo) settleDemo(stored);
         if (slot) {
           const left = (uploadsInFlight.get(slot) || 1) - 1;
@@ -344,12 +359,14 @@ function createApiRouter(ctx) {
 
   async function handle(req, res, url) {
     const state = { reading: false, limit: undefined };
+    rememberReply(req, res);
     try {
       return await dispatch(req, res, url, state);
     } catch (err) {
       // Answered before the body was read (not found, not allowed…): the body is dropped first, so the sender
       // gets the answer.
       if (!state.reading && dropBody(req, state.limit)) err.close = true;
+      if (state.asked && err.status === 404 && err.code === 'not_found') err.refused = true;
       throw err;
     }
   }

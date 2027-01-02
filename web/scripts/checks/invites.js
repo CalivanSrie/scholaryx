@@ -156,7 +156,7 @@ async function inviteChecks({ check, root, call: mainCall, signIn: mainSignIn })
     for (let i = 0; i < 50 && smtp.mails.length < n; i++) await sleep(100);
     return smtp.mails[n - 1];
   };
-  const tokenOf = (mail) => ((mail && mail.text.match(/\/invite\?token=([\w-]+)/)) || [])[1];
+  const tokenOf = (mail) => ((mail && mail.text.match(/\/invite#token=([\w-]+)/)) || [])[1];
   const nextInvitation = async (from) => {
     for (let i = 0; i < 50 && !smtp.mails.slice(from).some(tokenOf); i++) await sleep(100);
     return smtp.mails.slice(from).find(tokenOf);
@@ -204,10 +204,10 @@ async function inviteChecks({ check, root, call: mainCall, signIn: mainSignIn })
       assert.equal(mail.to, person.email);
       assert.match(subjectOf(mail), /^\[.+\] (เชิญเข้าใช้งาน .+|Your .+ account is ready)$/);
       assert.ok(token, mail.text);
-      assert.ok(mail.text.includes(`${base}/invite?token=`), 'the link uses the site address');
+      assert.ok(mail.text.includes(`${base}/invite#token=`), 'the link uses the site address');
       assert.ok(mail.text.includes('เรียน Invited Person') || mail.text.includes('Dear Invited Person'), 'a greeting in the language of the person');
       assert.ok(mail.text.includes(person.studentId) && /7 days|7 วัน/.test(mail.text));
-      assert.ok(mail.html.includes(`href="${base}/invite?token=${token}"`));
+      assert.ok(mail.html.includes(`href="${base}/invite#token=${token}"`));
       assert.match(mail.html, /Scholaryx · Powered by <strong>ArkadianHaus<\/strong>/);
       const entries = await audit();
       assert.ok(entries.some((e) => e.action === 'user_invited' && e.name.includes(person.studentId)));
@@ -269,7 +269,8 @@ async function inviteChecks({ check, root, call: mainCall, signIn: mainSignIn })
       assert.equal(refused.status, 409);
       assert.equal(refused.data.error, 'account_off');
       await asAdmin();
-      assert.equal((await call('POST', `/api/admin/users/${off.user.id}`, { active: true })).status, 200);
+      assert.equal((await call('POST', `/api/admin/users/${off.user.id}`, { active: true })).data.error, 'proof_needed', 'turning an account on asks who you are, like turning it off');
+      assert.equal((await call('POST', `/api/admin/users/${off.user.id}`, { active: true, password: 'scholaryx-admin' })).status, 200);
       signOut();
       assert.equal((await setPassword(off.token, 'my own new password 2569')).data.error, 'reset_link_expired', 'after turning off and on again');
     });

@@ -92,7 +92,8 @@ function register(route, ctx) {
     return host.withOwnerCode(user.id, async ({ db: realDb, access: freshAccess }) => {
       const now = realDb ? await realDb.findUserById(user.id) : null;
       if (!now || !freshAccess || !mayOwn(freshAccess, now) || now.passwordHash !== user.passwordHash) return null;
-      const check = createCodeCheck(realDb, { openSecret: (sealed) => openTextWithKey([process.env[KEY_NAMES.twoFactor] || '', process.env[PREVIOUS_NAMES.twoFactor] || ''], sealed) });
+      const refuse = typeof host.realSealedOnly === 'function' && host.realSealedOnly('twoFactor') ? 'twoFactor' : '';
+      const check = createCodeCheck(realDb, { openSecret: (sealed) => openTextWithKey([process.env[KEY_NAMES.twoFactor] || '', process.env[PREVIOUS_NAMES.twoFactor] || ''], sealed, { refuse }) });
       const r = await check.use(now, code);
       return r.used ? now : null;
     });
@@ -122,8 +123,8 @@ function register(route, ctx) {
     const action = body.task === 'real' || body.task === 'reset' ? body.task : '';
     if (!action) throw Object.assign(new HttpError(400, 'invalid_fields'), { fields: { task: 'invalid' } });
     const identifier = str(body.identifier, 254);
-    const password = typeof body.password === 'string' ? body.password.slice(0, 256) : '';
-    const code = str(body.code, 20);
+    const password = typeof body.password === 'string' ? body.password : '';
+    const code = str(body.code, 64);
     if (!identifier || !password || !code) throw new HttpError(400, 'missing_fields');
     if (body.confirm !== CONFIRM[action]) throw Object.assign(new HttpError(400, 'confirm_needed'), { fields: { confirm: 'confirm_needed' } });
     const ip = ipOf(req);

@@ -133,9 +133,10 @@ function createSessionStore({ ttlHours, maxPerUser = 10, file = '', sharedAccoun
       byUser.clear();
     },
     /** @param {string} [device]  a short label such as "Chrome · Windows" (server/lib/device.js) */
-    create(userId, device = '') {
+    create(userId, device = '', { since = null } = {}) {
       const token = crypto.randomBytes(32).toString('base64url');
-      remember(hashOf(token), { userId, expires: Date.now() + ttlMs, lastSeen: Date.now(), device: String(device).slice(0, 80), createdAt: Date.now() });
+      const now = Date.now();
+      remember(hashOf(token), { userId, expires: since ? since.expires : now + ttlMs, lastSeen: now, device: String(device).slice(0, 80), createdAt: since ? since.createdAt : now });
       // One person signing in again and again cannot grow memory without limit.
       const list = byUser.get(userId);
       if (isShared(userId)) keepShared(userId);

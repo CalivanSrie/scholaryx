@@ -1,5 +1,6 @@
 'use strict';
 
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const Module = require('node:module');
 
@@ -67,8 +68,9 @@ function client(target) {
   };
 }
 
-class Pool {
+class Pool extends EventEmitter {
   constructor({ connectionString }) {
+    super();
     this.target = targetOf(connectionString);
   }
 

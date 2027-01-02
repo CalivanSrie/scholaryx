@@ -3,7 +3,9 @@
 const crypto = require('node:crypto');
 const R = require('./rules');
 const { createLive } = require('../exams/live');
+const { startWithRecord, recordAtStart } = require('../workflow/start-with');
 const { holdOwnFiles } = require('../keyed-lock');
+const { turnFor } = require('../upload-quota');
 
 const TYPE = 'activities.claim';
 const CLAIM_FIELDS = ['category', 'title', 'organiser', 'on', 'minutes', 'fileIds', 'idemKey'];
@@ -28,7 +30,7 @@ module.exports = function claims(svc) {
   svc.saveClaimFile = async (user, buffer) => {
     if (!offered(user)) throw svc.fail(404, 'not_found');
     try {
-      const ref = await svc.files.save(user.id, buffer, { isUsed: (fileId) => db.claimFileUse({ fileId }) });
+      const ref = await svc.files.save(user.id, buffer, { isUsed: (fileId) => db.claimFileUse({ fileId }), turn: turnFor(svc.uploads, user, buffer) });
       return { file: { id: ref.id, name: `evidence.${ref.ext}`, size: ref.size, type: ref.ext } };
     } catch (err) {
       if (err.code === 'records_key_missing') throw svc.fail(404, 'not_found');
@@ -93,7 +95,15 @@ module.exports = function claims(svc) {
     const row = { id: `acl_${crypto.randomUUID()}`, userId: user.id, unitId: unitOf(user), ...fields, status: 'pending', caseId, idemKey: idem.key, idemHash: idem.hash, decidedAt: null, createdAt: svc.nowIso() };
     let saved;
     try {
-      saved = await db.saveActivityClaim(row, { expectedVersion: 0 });
+      saved = await startWithRecord({
+        db, step: ['saveActivityClaim', row, { expectedVersion: 0 }], record: { ...row, version: 1 }, log: svc.log,
+        start: (save) => e.start({
+          id: caseId, type: TYPE, subjectUserId: user.id, createdBy: user.id, unitId: row.unitId,
+          title: { en: 'Activity hours claim', th: 'คำขอชั่วโมงกิจกรรมจากภายนอก' },
+          payload: { claimId: row.id, version: 1, category: row.category, on: row.on, minutes: row.minutes }, save: save && save.create,
+        }),
+        undo: (made) => db.saveActivityClaim({ ...made, status: 'withdrawn', caseId: null, idemKey: null, idemHash: null }, { expectedVersion: made.version }).catch(() => {}),
+      });
     } catch (err) {
       if (svc.conflict(err) && err.field === 'file_used') throw svc.invalid({ fileIds: 'invalid' });
       if (svc.conflict(err) && err.field === 'idem') {
@@ -101,16 +111,6 @@ module.exports = function claims(svc) {
         if (won && won.idemHash === idem.hash && won.userId === user.id) return { claim: svc.pubClaim(won), caseId: won.caseId, existing: true };
         throw svc.fail(409, 'idempotency_mismatch');
       }
-      throw err;
-    }
-    try {
-      await e.start({
-        id: caseId, type: TYPE, subjectUserId: user.id, createdBy: user.id, unitId: saved.unitId,
-        title: { en: 'Activity hours claim', th: 'คำขอชั่วโมงกิจกรรมจากภายนอก' },
-        payload: { claimId: saved.id, version: saved.version, category: saved.category, on: saved.on, minutes: saved.minutes },
-      });
-    } catch (err) {
-      await db.saveActivityClaim({ ...saved, status: 'withdrawn', caseId: null, idemKey: null, idemHash: null }, { expectedVersion: saved.version }).catch(() => {});
       throw err;
     }
     return { claim: svc.pubClaim(saved), caseId, existing: false };
@@ -194,6 +194,8 @@ module.exports = function claims(svc) {
   };
 
   const caseClaim = async (c) => {
+    const first = c ? recordAtStart(db, c.id) : null;
+    if (first) return first;
     const p = (c && c.payload) || {};
     const claim = await svc.claimOf(p.claimId);
     return claim && claim.caseId === c.id ? claim : null;

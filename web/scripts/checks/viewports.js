@@ -177,6 +177,68 @@ async function viewportCssChecks({ check, root }) {
     assert.equal(src.slice(src.indexOf('async function main()')).includes('page.evaluate(measure)'), false);
   });
 
+  await check('viewports: the scripts that sign in for a browser use the name of that browser, and stop when a page behind the sign-in shows the sign-in page', () => {
+    const { AGENT, assertOpened } = require('../lib/check-agent');
+    assert.match(AGENT, /^Mozilla\/5\.0 .* Chrome\/\d+/);
+    for (const name of ['check-viewports.mjs', 'check-web-vitals.mjs']) {
+      const src = fs.readFileSync(path.join(root, 'scripts', name), 'utf8');
+      const asked = src.split('\n').filter((l) => /\bfetch\(/.test(l));
+      assert.ok(asked.length >= 2, name);
+      for (const l of asked) assert.ok(l.includes("'User-Agent': AGENT"), `${name}: ${l.trim()}`);
+      assert.match(src, /newContext\(\{ userAgent: AGENT,/, name);
+      assert.match(src, /assertOpened\(/, name);
+    }
+    assert.throws(() => assertOpened('student', '/home', 'http://127.0.0.1:1/login?next=%2Fhome'), /sign-in page/);
+    assert.doesNotThrow(() => assertOpened('student', '/home', 'http://127.0.0.1:1/home'));
+    assert.doesNotThrow(() => assertOpened('anon', '/apply/me', 'http://127.0.0.1:1/login'));
+    assert.doesNotThrow(() => assertOpened(undefined, '/login', 'http://127.0.0.1:1/login'));
+  });
+
+  await check('viewports: the screen check measures and acknowledges a notice before the page behind it, and reports a dialog that keeps the page from being used', async () => {
+    const src = fs.readFileSync(path.join(root, 'scripts', 'check-viewports.mjs'), 'utf8');
+    const from = src.indexOf('async function settle(page)');
+    const part = src.slice(from, src.indexOf('async function main()', from));
+    assert.match(part, /async function readNotices\(/, 'notices are read');
+    assert.match(part, /async function reportBlocked\(/, 'a dialog in the way is reported');
+    const { readNotices, reportBlocked } = new Function('measure', `${part}\nreturn { readNotices, reportBlocked };`)(() => {});
+    const site = (titles, works, late = false) => {
+      const left = late ? [] : [...titles];
+      const appear = async () => { if (late) left.push(...titles); };
+      const document = {
+        querySelector: (s) => {
+          if (!left.length) return null;
+          return s.includes('.ack__title') ? { textContent: left[0] } : { classList: ['sheet', 'sheet--ack'], getAnimations: () => [] };
+        },
+      };
+      const run = (fn) => new Function('document', 'requestAnimationFrame', `return (${fn})();`)(document, (go) => go());
+      const button = { last: () => button, click: async () => { if (works) left.shift(); } };
+      return { left, page: { evaluate: async (fn) => run(fn), locator: () => button, waitForSelector: appear, waitForLoadState: async () => {}, waitForTimeout: async () => {} } };
+    };
+    const measured = [];
+    const seen = new Set();
+    const note = async (title) => { measured.push(title); };
+    const good = site(['Privacy', 'Terms'], true);
+    await readNotices(good.page, seen, true, note);
+    assert.deepEqual(measured, ['Privacy', 'Terms']);
+    assert.deepEqual(good.left, []);
+    const lateSeen = [];
+    const late = site(['Privacy'], true, true);
+    await readNotices(late.page, new Set(), true, async (title) => { lateSeen.push(title); });
+    assert.deepEqual([lateSeen, late.left], [['Privacy'], []], 'a notice that opens after the page has settled is waited for');
+    const reports = [];
+    const report = (state, size, problems) => reports.push([state, problems[0].kind, problems[0].els[0]]);
+    assert.equal(await reportBlocked(good.page, 'page', report), false);
+    const stuck = site(['Privacy'], false);
+    await readNotices(stuck.page, seen, true, note);
+    assert.deepEqual(measured, ['Privacy', 'Terms'], 'a notice is measured once per sign-in');
+    assert.equal(await reportBlocked(stuck.page, 'page', report), true);
+    assert.deepEqual(reports, [['page', 'blocked', 'dialog.sheet.sheet--ack']]);
+    const main = src.slice(src.indexOf('async function main()'));
+    const job = main.slice(main.indexOf('const runJob'));
+    assert.ok(job.indexOf('readNotices(') > 0 && job.indexOf('readNotices(') < job.indexOf('measureSteady('), 'notices are read before the page is measured');
+    assert.equal(main.match(/if \(!hit\) \{\n\s+if \(await reportBlocked\(/g).length, 2, 'a tab or button that cannot be pressed is not passed over in silence');
+  });
+
   await check('viewports: on a phone the sign-in page is packed closer so that it fits, and lies in two columns when the phone is on its side', () => {
     const blocks = (file) => [...fs.readFileSync(file, 'utf8').matchAll(/^@media ([^{]+) \{\n([\s\S]*?)\n\}/gm)].map(([, query, body]) => ({ query, body }));
     const css = (...parts) => path.join(root, 'public', 'css', ...parts);

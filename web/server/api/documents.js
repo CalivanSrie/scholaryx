@@ -1,9 +1,9 @@
 'use strict';
 
 const path = require('node:path');
-const fsp = require('node:fs/promises');
 const { HttpError, str } = require('../lib/http');
-const { formsDirFor, downloadHeaders, POLICIES, TYPES } = require('../lib/uploads');
+const { formsDirFor, downloadHeaders, sha256, POLICIES, TYPES } = require('../lib/uploads');
+const { readUpTo } = require('../lib/open-once');
 const { checkUpload } = require('../lib/file-checks/pool');
 
 const KINDS = new Set(['issued', 'form']);
@@ -74,15 +74,13 @@ function register(route, { db, config, features, access, formsDir = '' }) {
   }, { feature: ['documents', 'requests'] });
 
   // Each form file is checked like an upload before it is first sent, and again whenever it changes on disk.
-  const checked = new Map(); // file name → "size:modified time" that passed
+  const checked = new Map();
   async function readForm(fileName) {
     const m = /^[A-Za-z0-9._-]+\.(pdf|docx)$/.exec(fileName);
     if (!m) return null;
-    const full = path.join(filesDir, fileName);
-    const stat = await fsp.stat(full).catch(() => null);
-    if (!stat || !stat.isFile() || stat.size > POLICIES.form.maxBytes) return null;
-    const bytes = await fsp.readFile(full);
-    const stamp = `${bytes.length}:${stat.mtimeMs}`;
+    const bytes = await readUpTo(path.join(filesDir, fileName), POLICIES.form.maxBytes);
+    if (!bytes) return null;
+    const stamp = sha256(bytes);
     if (checked.get(fileName) !== stamp) {
       try {
         if ((await checkUpload(bytes, 'form')).ext !== m[1]) return null;

@@ -42,8 +42,9 @@ async function botCheckChecks({ check, root, call: offCall }) {
   await check('bot check: an answer passes only when Cloudflare says so; none, too long or no reply is refused', async () => {
     const sent = [];
     let reply = { success: true };
-    const fetchImpl = async (url, { body }) => {
+    const fetchImpl = async (url, { body, redirect }) => {
       sent.push({ url, body: new URLSearchParams(body) });
+      assert.equal(redirect, 'error', 'the secret is never sent on to another address');
       if (reply instanceof Error) throw reply;
       return { json: async () => reply };
     };
@@ -182,6 +183,21 @@ async function botCheckChecks({ check, root, call: offCall }) {
       const sent = await call('POST', '/api/messages/contact', { _t: token, name: 'สมชาย ใจดี', email: 'somchai@example.org', subject: 'ขอข้อมูล', body: 'สวัสดีครับ' });
       assert.equal(sent.status, 400);
       assert.equal(sent.data.fields.form, 'bot_check');
+    });
+
+    await check('bot check asvs3 16.3.3: a contact form of a signed-in person that fails it is written to the change history, once', async () => {
+      const agent = { 'User-Agent': 'bot check' };
+      const entered = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { ...agent, 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier: '64000001', password: 'scholaryx-demo' }) });
+      const Cookie = entered.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+      assert.equal(entered.status, 200);
+      const token = (await (await fetch(`${base}/contact`, { headers: agent })).text()).match(/name="_t" value="([^"]+)"/)[1];
+      await sleep(3200);
+      const words = { _t: token, name: 'สมชาย ใจดี', email: 'somchai@example.org', subject: 'ขอข้อมูล', body: 'สวัสดีครับ' };
+      const page = await fetch(`${base}/contact`, { method: 'POST', headers: { ...agent, Cookie, Origin: base, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(words) });
+      assert.equal(page.status, 400);
+      const noted = () => fs.readFileSync(path.join(tmp, 'private', 'admin-audit.log'), 'utf8').split('\n').filter((l) => l.includes('(bot_check)')).map((l) => JSON.parse(l));
+      assert.deepEqual(noted().map((e) => [e.action, e.name]), [['access_denied', 'POST /contact (bot_check)']]);
+      assert.ok(noted()[0].by, 'who it was');
     });
   } finally {
     server.kill();

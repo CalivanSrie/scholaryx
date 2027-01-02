@@ -3,6 +3,7 @@
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const http = require('node:http');
+const net = require('node:net');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -178,6 +179,74 @@ async function httpSafetyChecks({ check, root, files }) {
     assert.ok(many && many.count === 35, JSON.stringify(written.slice(-2)));
   });
 
+  await check('history: refusals of people who are not signed in cannot use up the lines of those who are', () => {
+    const written = [];
+    const d = createDenialLog({ audit: (e) => written.push(e), timer: false, maxPerWindow: 6, maxSignedOut: 2 });
+    for (let i = 0; i < 20; i++) d.record({ ip: `198.51.100.${i}`, method: 'POST', path: '/contact', code: 'bad_origin' });
+    d.record({ ip: '192.0.2.4', method: 'GET', path: '/api/x', code: 'forbidden', by: 'u1' });
+    assert.deepEqual(written.map((e) => e.by || ''), ['', '', 'u1']);
+  });
+
+  await check('links: the page of a link is found at once, also for an address with very many slashes', () => {
+    const { pageOf } = require('../../server/lib/urls');
+    for (const [address, page] of Object.entries({ '/news': '/news', '/news//': '/news', '/news/?a=/b/': '/news', '/edu/#x': '/edu', '/': '/', '//': '/', '/a//b': '/a//b' })) assert.equal(pageOf(address), page, address);
+    const from = performance.now();
+    pageOf(`${'/'.repeat(200000)}x`);
+    assert.ok(performance.now() - from < 1000, 'the time grows with the square of the length');
+  });
+
+  await check('secrets: seals, hashes and the one-time value of a sign-in are compared in constant time, and values of another kind are never the same', () => {
+    const { sameSecret } = require('../../server/lib/same-secret');
+    assert.deepEqual([sameSecret('abc', 'abc'), sameSecret(Buffer.from('abc'), Buffer.from('abc')), sameSecret('ลับ', 'ลับ')], [true, true, true]);
+    for (const [a, b] of [['abc', 'abd'], ['abc', 'ab'], ['', 'a'], [undefined, undefined], [null, null], [['a'], 'a'], [1, 1]]) assert.equal(sameSecret(a, b), false, `${JSON.stringify(a)} ${JSON.stringify(b)}`);
+    const lib = path.join(root, 'server', 'lib');
+    const quick = /(?:baseHash|rpIdHash|\bnonce|sealOf\([^)]*\)|(?:digest|emailHash)With\([^)]*\)|hashOf\([^;]*?\))\s*(?:[!=]==|\.equals\()|[!=]==\s*(?:nonce\b|\w+\.baseHash|(?:digest|emailHash)With\()/;
+    for (const file of ['oidc.js', 'webauthn.js', 'traffic-log.js', 'key-rotation.js', 'records/index.js']) {
+      const found = fs.readFileSync(path.join(lib, file), 'utf8').split('\n').filter((line) => quick.test(line));
+      assert.deepEqual(found, [], file);
+    }
+  });
+
+  await check('access log: settings that cannot be read are said in the server log once an hour, and the built-in ones apply', () => {
+    const { createAccessLog } = require('../../server/lib/access-log');
+    const said = [];
+    let t = 1e12;
+    const made = (accessLog) => createAccessLog({ db: null, settings: { get: () => ({ accessLog }) }, access: {}, log: { warn: (line) => said.push(line) }, now: () => t });
+    assert.deepEqual(made({ heavyMinSubjects: 20 }).config(), { heavyMinSubjects: 20 });
+    assert.equal(said.length, 0);
+    const broken = made({ heavyMinSubjects: 'many' });
+    for (let i = 0; i < 5; i += 1) assert.deepEqual(broken.config(), { heavyMinSubjects: 50 });
+    assert.equal(said.length, 1);
+    assert.match(said[0], /access-log.*heavyMinSubjects/);
+    t += 61 * 60 * 1000;
+    broken.config();
+    assert.equal(said.length, 2);
+  });
+
+  await check('sign-in: a wrong SCX_IDLE_MINUTES never turns signing out after a while off', () => {
+    const { loadConfig } = require('../../server/lib/config');
+    const before = process.env.SCX_IDLE_MINUTES;
+    const { warn } = console;
+    const warned = [];
+    const read = (value) => {
+      if (value === undefined) delete process.env.SCX_IDLE_MINUTES;
+      else process.env.SCX_IDLE_MINUTES = value;
+      return loadConfig().app.session.idleMinutes;
+    };
+    console.warn = (line) => warned.push(line);
+    try {
+      const saved = read(undefined);
+      assert.ok(saved.admin > 0 && saved.staff > 0);
+      for (const wrong of ['', '30', 'admin:30', 'admin=0', 'admin=-5', 'admin=x', 'admin=30,staff', 'admin=99999999']) assert.deepEqual(read(wrong), saved, JSON.stringify(wrong));
+      assert.equal(warned.length, 8);
+      assert.match(warned[0], /SCX_IDLE_MINUTES/);
+      assert.deepEqual(read('staff=5, teacher=0.05'), { ...saved, staff: 5, teacher: 0.05 }, 'the other roles keep their time');
+    } finally {
+      console.warn = warn;
+      read(before);
+    }
+  });
+
   await check('https: cookies and HSTS follow an https address from the environment or the back office', async () => {
     const at = (publicUrl, server = {}) => secureCookiesFrom({ get: () => ({ site: { publicUrl } }) }, server);
     assert.equal(at(''), false);
@@ -208,6 +277,77 @@ async function httpSafetyChecks({ check, root, files }) {
       plainHttpTarget(req('evil.example', { 'x-forwarded-host': 'evil.example' }), at('//evil.example/x'), pub, true),
       plainHttpTarget(req('evil.example'), at('/.//evil.example/x'), pub, false),
     ]) assert.ok(target.startsWith(`${pub}/`) && new URL(target).host === 'docs.example.edu', target);
+  });
+
+  await check('proxy: only the part of X-Forwarded-Host and X-Forwarded-Proto that your own proxy added counts, and only from your proxy', () => {
+    const { forwardedOf, assertSafeWrite, useProxySettings, proxySettingsOf } = require('../../server/lib/security');
+    const req = (value, ip = '127.0.0.1') => ({ headers: { host: 'inside:3000', 'x-forwarded-host': value }, socket: { remoteAddress: ip } });
+    const one = proxySettingsOf({ trustProxy: true, trustedProxies: ['192.0.2.10'] });
+    const two = proxySettingsOf({ trustProxy: true, trustProxyHops: 2 });
+    assert.equal(forwardedOf(req('evil.example, docs.example.edu'), 'host', one), 'docs.example.edu');
+    assert.equal(forwardedOf(req('docs.example.edu', '192.0.2.10'), 'host', one), 'docs.example.edu');
+    assert.equal(forwardedOf(req('docs.example.edu', '198.51.100.9'), 'host', one), '', 'somebody who reaches the server directly');
+    assert.equal(forwardedOf(req('evil.example, docs.example.edu, inner'), 'host', two), 'docs.example.edu');
+    assert.equal(forwardedOf(req('docs.example.edu'), 'host', two), 'docs.example.edu');
+    assert.equal(forwardedOf(req('docs.example.edu'), 'host', false), '');
+    const cloudflare = proxySettingsOf({ trustProxy: 'cloudflare' });
+    const through = (host, headers) => ({ headers: { host, 'cf-connecting-ip': '198.51.100.9', ...headers }, socket: { remoteAddress: '127.0.0.1' } });
+    assert.equal(forwardedOf(through('docs.example.edu', { 'x-forwarded-host': 'localhost' }), 'host', cloudflare), '', 'Cloudflare passes on what the visitor wrote there');
+    assert.equal(forwardedOf(through('localhost:3000', { 'x-forwarded-host': 'docs.example.edu' }), 'host', cloudflare), 'docs.example.edu', 'the tunnel changed Host and says what it was');
+    assert.equal(forwardedOf(through('docs.example.edu', { 'x-forwarded-proto': 'http' }), 'proto', cloudflare), 'http');
+    const plain = through('docs.example.edu', { 'x-forwarded-host': 'localhost', 'x-forwarded-proto': 'http' });
+    assert.equal(plainHttpTarget(plain, new URL('/login', 'http://localhost'), 'https://docs.example.edu', cloudflare), 'https://docs.example.edu/login', 'the move to https cannot be switched off with a header');
+    useProxySettings({ trustProxy: true });
+    const write = (origin, value) => {
+      const r = req(value);
+      Object.assign(r.headers, { origin, 'content-type': 'application/json' });
+      try {
+        assertSafeWrite(r, { trustProxy: true });
+        return 'ok';
+      } catch (err) {
+        return err.code;
+      }
+    };
+    assert.equal(write('https://evil.example', 'evil.example, docs.example.edu'), 'bad_origin');
+    assert.equal(write('https://docs.example.edu', 'evil.example, docs.example.edu'), 'ok');
+  });
+
+  await check('input: a JSON list is not taken for an object, a form name sent twice is refused, and a cookie cannot take the name of a built-in property', async () => {
+    const { Readable } = require('node:stream');
+    const { readJsonBody, readFormBody, parseCookies } = require('../../server/lib/http');
+    const body = (text) => Object.assign(Readable.from([Buffer.from(text)]), { headers: {} });
+    assert.deepEqual(await readJsonBody(body('["a","b"]')), {});
+    assert.deepEqual(await readJsonBody(body('{"a":["b"]}')), { a: ['b'] });
+    await assert.rejects(readFormBody(body('email=a%40b.co&email=c%40d.co')), (err) => err.status === 400);
+    assert.deepEqual({ ...(await readFormBody(body('email=a%40b.co&name=c'))) }, { email: 'a@b.co', name: 'c' });
+    assert.deepEqual(parseCookies('constructor=1; hasOwnProperty=x; __proto__=y; a=b'), { a: 'b' });
+  });
+
+  await check('server log: every line has a time and a level, and text from outside cannot make a line of its own', () => {
+    const { lineOf, useServerLog } = require('../../server/lib/server-log');
+    const now = new Date('2027-01-02T03:04:05.678Z');
+    assert.equal(lineOf('warn', ['[mail] refused: 550 no\r\n2027-01-02T03:04:05.678Z info [auth] signed in\u001b[2J\u2028x'], now),
+      '2027-01-02T03:04:05.678Z warn [mail] refused: 550 no\n    2027-01-02T03:04:05.678Z info [auth] signed in\\u001b[2J\\u2028x');
+    const written = [];
+    const target = Object.fromEntries(['log', 'info', 'warn', 'error'].map((name) => [name, (...args) => written.push(args)]));
+    const undo = useServerLog(target);
+    target.error('[db] %s', 'failed', '100%s');
+    undo();
+    target.log('plain');
+    assert.match(written[0][1], /^\d{4}-\d\d-\d\dT[\d:.]+Z error \[db\] failed 100%s$/);
+    assert.deepEqual([written[0][0], written[1]], ['%s', ['plain']]);
+  });
+
+  await check('server log: requests that cannot be read are counted, one line for a whole minute', async () => {
+    const { clientErrorHandler } = require('../../server/lib/http');
+    const lines = [];
+    const handler = clientErrorHandler({ log: { warn: (line) => lines.push(line) }, windowMs: 1000 });
+    const socket = () => ({ writable: true, on() {}, end() {}, resume() {}, destroy() {} });
+    for (const code of ['HPE_INVALID_METHOD', 'HPE_HEADER_OVERFLOW', 'HPE_INVALID_METHOD']) handler({ code }, socket());
+    handler({ code: 'ECONNRESET' }, socket());
+    assert.deepEqual(lines, []);
+    await new Promise((r) => setTimeout(r, 1300));
+    assert.deepEqual(lines, ['[http] requests that could not be read and were refused in the last 1 seconds: 400 Bad Request ×2, 431 Request Header Fields Too Large ×1']);
   });
 
   await check('history: the overview advises moving the seal key out of the private folder only while it is there', () => withTemp(async (dir) => {
@@ -437,6 +577,111 @@ async function httpSafetyChecks({ check, root, files }) {
       assert.equal((await admin('POST', `/api/site/faculties/${code}`, { body: { ...current, published: true, blocks: [] } })).status, 200);
     });
 
+    await check('app: a public page answers 405 to a method it does not take, in the app as in a browser', async () => {
+      const { headers, status } = await client('198.51.100.24')('GET', '/news', { headers: { 'X-Scholaryx-App': '1' } });
+      assert.deepEqual([status, headers.get('location')], [302, '/login']);
+      for (const method of ['PUT', 'DELETE', 'OPTIONS', 'POST']) {
+        const r = await client('198.51.100.24')(method, '/news', { headers: { 'X-Scholaryx-App': '1' } });
+        assert.equal(r.status, 405, method);
+        assert.equal(r.headers.get('allow'), 'GET, HEAD', method);
+      }
+    });
+
+    await check('history: a person who asks for something without the right is written down, an ordinary step is not', async () => {
+      const student = client('203.0.113.60');
+      const signedIn = await student('POST', '/api/auth/login', { body: { identifier: '64000001', password: 'scholaryx-demo' } });
+      assert.equal(signedIn.status, 200, JSON.stringify(signedIn.data));
+      const refused = await student('GET', '/api/class-lists/export.xlsx');
+      assert.deepEqual([refused.status, refused.data.error], [403, 'forbidden']);
+      const line = auditLines().find((e) => e.action === 'access_denied' && e.ip === '203.0.113.60');
+      assert.ok(line, 'no line in the history');
+      assert.match(line.name, /^GET \/api\/class-lists\/export\.xlsx \(forbidden\)$/);
+      assert.ok(line.by && line.byName, 'it says who');
+      const { isDenial } = require('../../server/lib/denial-log');
+      for (const code of ['proof_needed', 'use_https', 'two_factor_setup_required']) assert.equal(isDenial({ status: 403, code }), false, code);
+      for (const code of ['forbidden', 'bad_origin', 'out_of_scope', 'not_allowed', 'a_code_added_later']) assert.equal(isDenial({ status: 403, code }), true, code);
+      assert.equal(isDenial({ status: 404, code: 'not_found' }), false);
+    });
+
+    await check('history: a refusal that is answered "not found", so as not to tell that something is there, is written down too; the person\'s own empty pages are not', async () => {
+      const student = client('203.0.113.61');
+      assert.equal((await student('POST', '/api/auth/login', { body: { identifier: '64000001', password: 'scholaryx-demo' } })).status, 200);
+      const lines = () => auditLines().filter((e) => e.action === 'access_denied' && e.ip === '203.0.113.61');
+      assert.equal((await student('GET', '/api/me/avatar')).status, 404);
+      assert.equal(lines().length, 0, 'an own picture that is not there');
+      const hidden = await student('GET', '/api/files/of-someone-else');
+      assert.deepEqual([hidden.status, hidden.data.error], [404, 'not_found'], 'the person hears no more than before');
+      const [line] = lines();
+      assert.ok(line, 'no line in the history');
+      assert.match(line.name, /^GET \/api\/files\/of-someone-else \(not_found\)$/);
+      assert.ok(line.by && line.byName, 'it says who');
+      assert.equal((await client('203.0.113.62')('GET', '/api/files/of-someone-else')).status, 401);
+      assert.equal(auditLines().filter((e) => e.ip === '203.0.113.62' && e.action === 'access_denied').length, 0, 'signed out: nothing was refused to a person');
+    });
+
+    await check('api asvs1 3.5.3: another website cannot make a signed-in browser open a function, also one that only reads; what is open to everybody still answers', async () => {
+      const student = client('203.0.113.64');
+      assert.equal((await student('POST', '/api/auth/login', { body: { identifier: '64000001', password: 'scholaryx-demo' } })).status, 200);
+      const from = (site, url) => student('GET', url, { headers: { 'Sec-Fetch-Site': site } });
+      const refused = await from('cross-site', '/api/requests');
+      assert.deepEqual([refused.status, refused.data.error], [403, 'bad_origin']);
+      for (const site of ['same-origin', 'none', 'same-site']) assert.equal((await from(site, '/api/requests')).status, 200, site);
+      assert.equal((await from('cross-site', '/api/branding')).status, 200, 'public');
+    });
+
+    await check('history asvs2 16.3.3: requests that ran into a limit, had the wrong kind of body or failed the bot check are written down, counted together', async () => {
+      const { isHeldBack } = require('../../server/lib/denial-log');
+      for (const err of [{ status: 429, code: 'too_many_requests' }, { status: 415, code: 'json_required' }, { status: 400, code: 'bot_check' }]) assert.equal(isHeldBack(err), true, err.code);
+      assert.equal(isHeldBack({ status: 400, code: 'invalid_fields' }), false);
+      const student = client('203.0.113.65');
+      const wrongKind = (who) => who('POST', '/api/auth/logout', { octet: 'x.bin', body: Buffer.from('x') });
+      const lines = () => auditLines().filter((e) => e.action === 'access_denied' && e.ip === '203.0.113.65').map((e) => [e.name, Boolean(e.by)]);
+      assert.equal((await wrongKind(student)).status, 415);
+      assert.deepEqual(lines(), [], 'a stranger is counted in the server log, not in the history');
+      assert.equal((await student('POST', '/api/auth/login', { body: { identifier: '64000001', password: 'scholaryx-demo' } })).status, 200);
+      for (let i = 0; i < 3; i += 1) assert.equal((await wrongKind(student)).status, 415);
+      assert.deepEqual(lines(), [['POST /api/auth/logout (json_required)', true]]);
+      const said = [];
+      const { countEach } = require('../../server/lib/http');
+      const count = countEach('of people who are not signed in that were held back', { log: { warn: (line) => said.push(line) }, windowMs: 100 });
+      for (const what of ['429 too_many_requests', '415 json_required', '429 too_many_requests']) count(what);
+      await new Promise((r) => { setTimeout(r, 200); });
+      assert.deepEqual(said, ['[http] requests of people who are not signed in that were held back in the last 0 seconds: 429 too_many_requests ×2, 415 json_required ×1']);
+    });
+
+    await check('pages: what is meant for a signed-in person cannot be put into a page of another site, and a file of a kind the site does not use is not handed out', async () => {
+      const student = client('203.0.113.63');
+      assert.equal((await student('POST', '/api/auth/login', { body: { identifier: '64000001', password: 'scholaryx-demo' } })).status, 200);
+      const own = await student('GET', '/home', { raw: true });
+      assert.equal(own.status, 200);
+      assert.equal(own.headers.get('cross-origin-resource-policy'), 'same-origin');
+      const pic = await admin('POST', '/api/site/media/image', { body: await files.makeWebp(43, 33), octet: 'e.webp' });
+      assert.equal(pic.status, 200, JSON.stringify(pic.data));
+      const draft = await admin('GET', pic.data.url, { raw: true });
+      assert.deepEqual([draft.status, draft.headers.get('cross-origin-resource-policy')], [200, 'same-origin'], 'a picture that is not out yet');
+      const { sendFile } = require('../../server/lib/static');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-kinds-'));
+      try {
+        for (const name of ['app.js.bak', 'site.sql', 'notes', 'page.php', 'old.js~']) {
+          fs.writeFileSync(path.join(dir, name), 'left behind');
+          assert.equal(await sendFile({ headers: {}, method: 'HEAD', url: `/${name}` }, { writeHead() {}, end() {} }, path.join(dir, name)), false, name);
+        }
+        fs.writeFileSync(path.join(dir, 'app.js'), 'ok');
+        assert.equal(await sendFile({ headers: {}, method: 'HEAD', url: '/app.js' }, { writeHead() {}, end() {} }, path.join(dir, 'app.js')), true);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    await check('sign-in: a very long address leads to the sign-in page that can be opened, without what was searched for', async () => {
+      const visitor = client('198.51.100.25');
+      const long = await visitor('GET', `/status?q=${encodeURIComponent('ก'.repeat(1100))}`);
+      assert.equal(long.status, 302);
+      assert.equal(long.headers.get('location'), '/login?next=%2Fstatus');
+      assert.equal((await visitor('GET', long.headers.get('location'))).status, 200);
+      assert.equal((await visitor('GET', '/status?q=abc')).headers.get('location'), '/login?next=%2Fstatus%3Fq%3Dabc', 'an address of normal length is kept whole');
+    });
+
     await check('https: an https address set in the back office turns on https-only cookies and HSTS at once', async () => {
       const now = (await admin('GET', '/api/admin/settings')).data.settings;
       assert.equal((await admin('POST', '/api/admin/settings', { body: { settings: { ...now, site: { publicUrl: 'http://localhost:3000' } }, password: 'scholaryx-admin' } })).status, 200);
@@ -444,7 +689,7 @@ async function httpSafetyChecks({ check, root, files }) {
       const saved = await admin('POST', '/api/admin/settings', { body: { settings: { ...now, site: { publicUrl: 'https://docs.example.edu' } }, password: 'scholaryx-admin' } });
       assert.equal(saved.status, 200, JSON.stringify(saved.data));
       assert.equal((await admin('GET', '/api/admin/overview')).status, 401, 'the plain-name session cookie no longer counts');
-      const token = /scx_sid=([^;]+)/.exec(signIn.headers.get('set-cookie'))[1];
+      const token = /scx_sid=([^;]+)/.exec(saved.headers.get('set-cookie'))[1];
       const hostCookie = { Cookie: `__Host-scx_sid=${token}` };
       const next = await admin('GET', '/api/admin/overview', { headers: hostCookie });
       assert.equal(next.status, 200, 'the same session under the __Host- name');
@@ -474,12 +719,20 @@ async function httpSafetyChecks({ check, root, files }) {
         assert.equal(page.headers.location, 'https://docs.example.edu/edu/?lang=en');
         assert.equal(page.headers['cache-control'], 'no-store');
       }
-      assert.equal((await raw('GET', '/css/base/reset.css', lan)).headers.location, 'https://docs.example.edu/css/base/reset.css');
+      for (const part of ['/css/base/reset.css', '/assets/logo.svg', '/js/core/api.js?v=1', '/favicon.ico']) {
+        const refused = await raw('GET', part, lan);
+        assert.deepEqual([refused.status, refused.headers.location], [403, undefined], `${part} is a part of a page, not something a person opens`);
+      }
       assert.equal((await raw('GET', '//evil.example/x', { Host: 'evil.example' })).headers.location, 'https://docs.example.edu/x');
       assert.equal((await raw('GET', '/', { Host: 'evil.example', 'X-Forwarded-Host': 'evil.example' })).headers.location, 'https://docs.example.edu/');
       const api = await raw('GET', '/api/me', lan);
       assert.equal(api.status, 403);
       assert.equal(JSON.parse(api.data).error, 'use_https');
+      for (const url of ['/i18n/en.json', '/.well-known/scholaryx.json', '/.well-known/assetlinks.json']) {
+        const forPrograms = await raw('GET', url, lan);
+        assert.equal(forPrograms.status, 403, `${url} is for programs, so plain http is refused and not sent on`);
+        assert.equal(JSON.parse(forPrograms.data).error, 'use_https', url);
+      }
       const write = await raw('POST', '/api/auth/login', { ...lan, 'Content-Type': 'application/json' });
       assert.equal(JSON.parse(write.data).error, 'use_https', 'sign-in is refused with words, not a cookie the browser drops');
       const form = await raw('POST', '/contact', { ...lan, Accept: 'text/html', 'Content-Type': 'application/x-www-form-urlencoded' });
@@ -489,6 +742,24 @@ async function httpSafetyChecks({ check, root, files }) {
       assert.equal((await raw('GET', '/edu/', { ...lan, 'X-Forwarded-Proto': 'https' })).status, 200, 'https at the proxy');
       assert.equal((await raw('GET', '/edu/', { Host: 'docs.example.edu' })).status, 200, 'the public name itself: no loop');
       assert.equal((await raw('GET', '/edu/', { Host: 'docs.example.edu', 'X-Forwarded-Proto': 'http' })).status, 308, 'the proxy says plain http');
+    });
+
+    await check('https: a request the server cannot read (400, 431) is answered with HSTS too once the site is https', async () => {
+      const unread = (head) => new Promise((resolve, reject) => {
+        const s = net.connect(port, '127.0.0.1', () => s.write(head));
+        let got = '';
+        s.on('data', (d) => { got += d; });
+        s.on('error', reject);
+        s.on('end', () => {
+          s.end();
+          resolve(got);
+        });
+      });
+      for (const [head, status] of [['BREW / HTTP/1.1\r\nHost: x\r\n\r\n', '400'], [`GET /?q=${'a'.repeat(50000)} HTTP/1.1\r\nHost: x\r\n\r\n`, '431']]) {
+        const answer = await unread(head);
+        assert.ok(answer.startsWith(`HTTP/1.1 ${status} `), answer.slice(0, 80));
+        assert.match(answer, /\r\nStrict-Transport-Security: max-age=31536000; includeSubDomains\r\n/, status);
+      }
     });
   } finally {
     server.kill();

@@ -2,14 +2,22 @@
 
 const fsp = require('node:fs/promises');
 const crypto = require('node:crypto');
+const suites = require('../crypto-suites');
 
 const MAGIC = Buffer.from('SCXB', 'latin1');
-const VERSION = 1;
+const VERSION = 2;
 const CHUNK = 1024 * 1024;
-const PREFIX = 7;
-const HEADER = MAGIC.length + 1 + 4 + PREFIX;
+const MOST_CHUNK = 16 * 1024 * 1024;
 const TAG = 16;
 const MAX_CHUNKS = 0xffffffff;
+const SALT = 32;
+const AT_VERSION = MAGIC.length;
+const AT_CIPHER = AT_VERSION + 1;
+const AT_CHUNK = AT_CIPHER + 1;
+const AT_SALT = AT_CHUNK + 4;
+const HEADER = AT_SALT + SALT;
+const V1 = { prefix: 7, chunkAt: AT_VERSION + 1, prefixAt: AT_VERSION + 5, header: AT_VERSION + 12 };
+const NO_PREFIX = Buffer.alloc(V1.prefix);
 
 function keyFrom(text) {
   const raw = typeof text === 'string' ? text.trim() : '';
@@ -22,18 +30,34 @@ function keyFrom(text) {
 function nonceOf(prefix, index, last) {
   const nonce = Buffer.alloc(12);
   prefix.copy(nonce, 0);
-  nonce.writeUInt32BE(index, PREFIX);
-  nonce[PREFIX + 4] = last ? 1 : 0;
+  nonce.writeUInt32BE(index, V1.prefix);
+  nonce[V1.prefix + 4] = last ? 1 : 0;
   return nonce;
 }
 
-function headerOf(prefix) {
+const fileKey = (key, cipher, salt) => suites.hkdf(key, salt, `scholaryx backup v2 ${cipher.name}`);
+
+function headerOf(cipher, salt) {
   const head = Buffer.alloc(HEADER);
   MAGIC.copy(head, 0);
-  head[MAGIC.length] = VERSION;
-  head.writeUInt32BE(CHUNK, MAGIC.length + 1);
-  prefix.copy(head, MAGIC.length + 5);
+  head[AT_VERSION] = VERSION;
+  head[AT_CIPHER] = cipher.id;
+  head.writeUInt32BE(CHUNK, AT_CHUNK);
+  salt.copy(head, AT_SALT);
   return head;
+}
+
+function readHeader(start, key) {
+  if (start.length <= AT_VERSION || !start.subarray(0, MAGIC.length).equals(MAGIC)) return null;
+  if (start[AT_VERSION] === 1 && start.length >= V1.header) {
+    const head = start.subarray(0, V1.header);
+    return { head, cipher: suites.cipherById(1), key, prefix: head.subarray(V1.prefixAt), chunk: head.readUInt32BE(V1.chunkAt) };
+  }
+  if (start[AT_VERSION] !== VERSION || start.length < HEADER) return null;
+  const head = start.subarray(0, HEADER);
+  const cipher = suites.cipherById(head[AT_CIPHER]);
+  if (!cipher) return null;
+  return { head, cipher, key: fileKey(key, cipher, head.subarray(AT_SALT)), prefix: NO_PREFIX, chunk: head.readUInt32BE(AT_CHUNK) };
 }
 
 async function readFully(fh, length, position) {
@@ -57,8 +81,10 @@ async function writeAll(fh, buf) {
 
 async function encryptFile(src, dest, key) {
   if (!Buffer.isBuffer(key) || key.length !== 32) throw new Error('backup key must be 32 bytes');
-  const prefix = crypto.randomBytes(PREFIX);
-  const head = headerOf(prefix);
+  const cipher = suites.chosen('cipher');
+  const salt = crypto.randomBytes(SALT);
+  const head = headerOf(cipher, salt);
+  const own = fileKey(key, cipher, salt);
   const size = (await fsp.stat(src)).size;
   const input = await fsp.open(src, 'r');
   let output = null;
@@ -72,12 +98,10 @@ async function encryptFile(src, dest, key) {
       offset += plain.length;
       const last = offset >= size || plain.length === 0;
       if (index >= MAX_CHUNKS) throw new Error('backup too large');
-      const cipher = crypto.createCipheriv('aes-256-gcm', key, nonceOf(prefix, index, last));
-      cipher.setAAD(head);
-      const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+      const { body, tag } = suites.encrypt(cipher, own, nonceOf(NO_PREFIX, index, last), plain, head);
       const len = Buffer.alloc(4);
       len.writeUInt32BE(body.length);
-      await writeAll(output, Buffer.concat([len, body, cipher.getAuthTag()]));
+      await writeAll(output, Buffer.concat([len, body, tag]));
       index += 1;
       if (last) break;
     }
@@ -107,13 +131,10 @@ async function decryptFile(src, dest, key) {
   const input = await fsp.open(src, 'r');
   let output = null;
   try {
-    const head = await readFully(input, HEADER, 0);
-    if (head.length !== HEADER || !head.subarray(0, MAGIC.length).equals(MAGIC) || head[MAGIC.length] !== VERSION) throw fail('decrypt_failed');
-    const chunk = head.readUInt32BE(MAGIC.length + 1);
-    if (chunk < 1 || chunk > 16 * 1024 * 1024) throw fail('decrypt_failed');
-    const prefix = head.subarray(MAGIC.length + 5, HEADER);
+    const file = readHeader(await readFully(input, HEADER, 0), key);
+    if (!file || file.chunk < 1 || file.chunk > MOST_CHUNK) throw fail('decrypt_failed');
     output = await fsp.open(dest, 'wx', 0o600);
-    let offset = HEADER;
+    let offset = file.head.length;
     let index = 0;
     let ended = false;
     while (offset < size) {
@@ -121,17 +142,14 @@ async function decryptFile(src, dest, key) {
       const lenBuf = await readFully(input, 4, offset);
       if (lenBuf.length !== 4) throw fail('decrypt_failed');
       const len = lenBuf.readUInt32BE(0);
-      if (len > chunk || offset + 4 + len + TAG > size) throw fail('decrypt_failed');
+      if (len > file.chunk || offset + 4 + len + TAG > size) throw fail('decrypt_failed');
       const body = await readFully(input, len, offset + 4);
       const tag = await readFully(input, TAG, offset + 4 + len);
       offset += 4 + len + TAG;
       const last = offset >= size;
-      const decipher = crypto.createDecipheriv('aes-256-gcm', key, nonceOf(prefix, index, last));
-      decipher.setAAD(head);
-      decipher.setAuthTag(tag);
       let plain;
       try {
-        plain = Buffer.concat([decipher.update(body), decipher.final()]);
+        plain = suites.decrypt(file.cipher, file.key, nonceOf(file.prefix, index, last), body, tag, file.head);
       } catch {
         throw fail('decrypt_failed');
       }

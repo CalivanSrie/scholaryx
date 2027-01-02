@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const languages = require('../languages');
 const { renderCalendar } = require('./ics');
+const { isStrict } = require('../strict-mode');
 
 const FEED_ID = /^cf_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FEED_PATH = /^([A-Za-z0-9_-]{43})\.ics$/;
@@ -53,7 +54,7 @@ module.exports = function feeds(svc) {
   svc.list = async (user) => {
     requireActive(user);
     const items = await db.listCalendarFeeds({ userId: user.id, status: 'active', limit: 10, offset: 0 });
-    return { items: items.map(itemOf), sources: svc.sourcesOn(), max: svc.config().maxFeeds, languages: langs() };
+    return { items: items.map(itemOf), links: !isStrict(), sources: svc.sourcesOn(), max: svc.config().maxFeeds, languages: langs() };
   };
 
   function readFeed(body) {
@@ -107,8 +108,13 @@ module.exports = function feeds(svc) {
   };
   const revoked = (f, reason) => ({ ...f, status: 'revoked', revokedReason: reason, revokedAt: svc.nowIso() });
 
+  const requireLinks = () => {
+    if (isStrict()) throw svc.fail(404, 'not_found');
+  };
+
   svc.create = async (user, body, { origin = '' } = {}) => {
     requireActive(user);
+    requireLinks();
     const spec = readFeed(body);
     return svc.serial(`u|${user.id}`, async () => {
       const count = await db.countCalendarFeeds({ userId: user.id, status: 'active' });
@@ -121,6 +127,7 @@ module.exports = function feeds(svc) {
 
   svc.rotate = async (user, id, body, { origin = '' } = {}) => {
     requireActive(user);
+    requireLinks();
     const version = versionOf(body);
     return svc.serial(`u|${user.id}`, async () => {
       const cur = await ownActive(user, id);
@@ -181,6 +188,7 @@ module.exports = function feeds(svc) {
   };
 
   svc.fetch = async (path, { origin = '', host = '' } = {}) => {
+    requireLinks();
     const m = typeof path === 'string' ? FEED_PATH.exec(path) : null;
     if (!m) throw svc.fail(404, 'not_found');
     const hash = hashOf(m[1]);

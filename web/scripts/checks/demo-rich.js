@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -178,6 +178,16 @@ async function demoRichChecks({ check, root }) {
       for (const u of db.users.filter((x) => x.role === 'student')) assert.ok(db.academics.enrollments.filter((e) => e.userId === u.id).length >= 3, `${u.studentId} has classes`);
       for (const u of db.users.filter((x) => x.role === 'teacher')) assert.ok(db.academics.sections.some((x) => (x.teacherIds || []).includes(u.id)), `${u.studentId} teaches a class`);
       for (const n of [1, 2, 3, 4, 5]) assert.ok(db.users.some((u) => u.studentId === `approver-00${n}` && u.roles.length), `approver ${n}`);
+    });
+
+    await check('demo rich data: every teacher of a built demo is one of its shared accounts, so none of them is asked to set up two steps', async () => {
+      const s = await running();
+      const shared = new Set(JSON.parse(fs.readFileSync(path.join(demoPrivate, 'snapshot', 'manifest.json'), 'utf8')).accounts);
+      const teachers = read().users.filter((u) => u.role === 'teacher' || (u.roles || []).some((r) => r.roleId === 'teacher'));
+      assert.ok(teachers.length >= 10, `${teachers.length} teachers`);
+      assert.deepEqual(teachers.filter((u) => !shared.has(u.id)).map((u) => u.studentId), []);
+      const me = await (await s.signIn(TEACHER))('/api/me');
+      assert.deepEqual([me.twoFactorRequired, me.needsTwoFactorSetup], [false, false]);
     });
 
     await check('demo rich data: outside a demo site the made people get no password anyone knows', () => {

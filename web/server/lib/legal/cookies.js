@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -67,8 +67,8 @@ const DEMO = {
       ],
     ),
     paragraph(
-      'On a secure (HTTPS) connection, the names of the sign-in cookies begin with "__Host-", which stops other websites from setting them. Except for scx_lang, these cookies cannot be read by scripts on the page. The Scholaryx software also has the cookies scx_sso (single sign-on), scx_apply (online applications for admission) and scx_notices (notifications on a phone); these features are switched off on the demo site, so these cookies are not set. The cookie scholaryx_owner is set only on the device of the person who switches the site to and from the demonstration, and is kept for 90 days.',
-      'เมื่อเชื่อมต่อผ่าน HTTPS ชื่อคุกกี้สำหรับการเข้าสู่ระบบจะขึ้นต้นด้วย "__Host-" ซึ่งป้องกันไม่ให้เว็บไซต์อื่นตั้งค่าคุกกี้เหล่านั้นได้ คุกกี้เหล่านี้ยกเว้น scx_lang ไม่สามารถอ่านได้ด้วยสคริปต์บนหน้าเว็บ ซอฟต์แวร์ Scholaryx ยังมีคุกกี้ scx_sso (การเข้าสู่ระบบแบบรวมศูนย์) scx_apply (การสมัครเข้าศึกษาออนไลน์) และ scx_notices (การแจ้งเตือนบนโทรศัพท์) แต่ความสามารถเหล่านี้ถูกปิดไว้บนเว็บไซต์สาธิต จึงไม่มีการตั้งค่าคุกกี้ดังกล่าว ส่วนคุกกี้ scholaryx_owner ตั้งค่าเฉพาะบนอุปกรณ์ของผู้ที่สลับเว็บไซต์เข้าและออกจากโหมดสาธิต และเก็บไว้ 90 วัน',
+      'On a secure (HTTPS) connection, the names of all these cookies begin with "__Host-", which stops other websites from setting them. A choice that was saved earlier under the name without "__Host-" is moved to the new name when you next use the site. Except for scx_lang, these cookies cannot be read by scripts on the page. The Scholaryx software also has the cookies scx_sso (single sign-on), scx_apply (online applications for admission) and scx_notices (notifications on a phone); these features are switched off on the demo site, so these cookies are not set. The cookie scholaryx_owner is set only on the device of the person who switches the site to and from the demonstration, and is kept for 90 days.',
+      'เมื่อเชื่อมต่อผ่าน HTTPS ชื่อของคุกกี้ทั้งหมดนี้จะขึ้นต้นด้วย "__Host-" ซึ่งป้องกันไม่ให้เว็บไซต์อื่นตั้งค่าคุกกี้เหล่านี้ได้ ค่าที่เคยเก็บไว้ในชื่อเดิมที่ไม่มี "__Host-" จะย้ายไปชื่อใหม่เมื่อท่านใช้งานครั้งถัดไป คุกกี้เหล่านี้ยกเว้น scx_lang ไม่สามารถอ่านได้ด้วยสคริปต์บนหน้าเว็บ ซอฟต์แวร์ Scholaryx ยังมีคุกกี้ scx_sso (การเข้าสู่ระบบแบบรวมศูนย์) scx_apply (การสมัครเข้าศึกษาออนไลน์) และ scx_notices (การแจ้งเตือนบนโทรศัพท์) แต่ความสามารถเหล่านี้ถูกปิดไว้บนเว็บไซต์สาธิต จึงไม่มีการตั้งค่าคุกกี้ดังกล่าว ส่วนคุกกี้ scholaryx_owner ตั้งค่าเฉพาะบนอุปกรณ์ของผู้ที่สลับเว็บไซต์เข้าและออกจากโหมดสาธิต และเก็บไว้ 90 วัน',
     ),
 
     section(4),
@@ -144,8 +144,8 @@ const REAL = {
       ],
     ),
     paragraph(
-      'On a secure (HTTPS) connection, the names of the sign-in cookies begin with "__Host-", which stops other websites from setting them. Except for scx_lang, these cookies cannot be read by scripts on the page.',
-      'เมื่อเชื่อมต่อผ่าน HTTPS ชื่อคุกกี้สำหรับการเข้าสู่ระบบจะขึ้นต้นด้วย "__Host-" ซึ่งป้องกันไม่ให้เว็บไซต์อื่นตั้งค่าคุกกี้เหล่านั้นได้ คุกกี้เหล่านี้ยกเว้น scx_lang ไม่สามารถอ่านได้ด้วยสคริปต์บนหน้าเว็บ',
+      'On a secure (HTTPS) connection, the names of all these cookies begin with "__Host-", which stops other websites from setting them. A choice that was saved earlier under the name without "__Host-" is moved to the new name when you next use the site. Except for scx_lang, these cookies cannot be read by scripts on the page.',
+      'เมื่อเชื่อมต่อผ่าน HTTPS ชื่อของคุกกี้ทั้งหมดนี้จะขึ้นต้นด้วย "__Host-" ซึ่งป้องกันไม่ให้เว็บไซต์อื่นตั้งค่าคุกกี้เหล่านี้ได้ ค่าที่เคยเก็บไว้ในชื่อเดิมที่ไม่มี "__Host-" จะย้ายไปชื่อใหม่เมื่อท่านใช้งานครั้งถัดไป คุกกี้เหล่านี้ยกเว้น scx_lang ไม่สามารถอ่านได้ด้วยสคริปต์บนหน้าเว็บ',
     ),
 
     section(4),

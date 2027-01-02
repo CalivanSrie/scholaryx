@@ -136,6 +136,11 @@ module.exports = function rules(svc) {
     return { items: items.map(svc.pubRule), total };
   };
 
+  svc.itemFor = (item, unitId) => {
+    const tree = svc.tree();
+    return !item.unitId || tree.ancestors(tree.byId.has(unitId) ? unitId : tree.rootId).includes(item.unitId);
+  };
+
   async function readRule(body, cur) {
     const fields = {};
     const pick = (k, d) => (body[k] !== undefined ? body[k] : cur ? cur[k] : d);
@@ -146,6 +151,7 @@ module.exports = function rules(svc) {
     if (!item) fields.itemId = 'invalid';
     const unitId = pick('unitId', '');
     if (typeof unitId !== 'string' || !svc.tree().byId.has(unitId)) fields.unitId = 'invalid';
+    else if (item && !(cur && cur.itemId === itemId && cur.unitId === unitId) && !svc.itemFor(item, unitId)) fields.itemId = 'invalid';
     const per = pick('per', 'term');
     if (!['term', 'credit'].includes(per)) fields.per = 'invalid';
     const amountSatang = pick('amountSatang', null);

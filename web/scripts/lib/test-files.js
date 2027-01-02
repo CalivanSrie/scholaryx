@@ -99,6 +99,7 @@ function zip(entries) {
     c.writeUInt32LE(data.length, 20);
     c.writeUInt32LE(e.claimedSize ?? data.length, 24);
     c.writeUInt16LE(name.length, 28);
+    c.writeUInt32LE(((e.unixMode ?? 0) << 16) >>> 0, 38);
     c.writeUInt32LE(offset, 42);
     central.push(c, name);
     offset += 30 + name.length + data.length;
@@ -183,4 +184,6 @@ async function makeWebp(width, height) {
   return Buffer.from(await encodeLosslessWebp({ width, height, data }).arrayBuffer());
 }
 
-module.exports = { WEBP, PDF, DOCX, PNG, JPEG, zip, makeWebp };
+const withObjects = (objects, trailer = '/Root 1 0 R') => pdf([CATALOG, PAGES, ...objects], { trailer });
+
+module.exports = { WEBP, PDF, DOCX, PNG, JPEG, zip, makeWebp, docx, stream, withObjects };

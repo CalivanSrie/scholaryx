@@ -5,9 +5,11 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { createDb } = require('../db');
+const { openPool } = require('../db/pool');
 const { makePrivateDir } = require('./owner-only');
 const sm = require('./site-mode');
-const { datedSeed, weekOf } = require('../../scripts/lib/demo-clock');
+
+const demoClock = () => require('../../scripts/lib/demo-clock');
 
 const TABLE = /^scx_[a-z0-9_]{1,60}$/;
 const SCRIPT_TIMEOUT_MS = 120000;
@@ -22,9 +24,8 @@ const SCRIPT_ARGS = {
 };
 
 function pgPool(url, database) {
-  const pg = require('pg');
   const opts = (database && database.postgres) || {};
-  return new pg.Pool({ connectionString: url, max: 2, ssl: opts.ssl ? { rejectUnauthorized: opts.sslRejectUnauthorized !== false } : false });
+  return openPool({ url, max: 2, ssl: opts.ssl, sslRejectUnauthorized: opts.sslRejectUnauthorized, label: 'db:demo' });
 }
 
 async function notTheRealDatabase(demo, config, makePool) {
@@ -397,7 +398,7 @@ async function prepareDemo(config, { log = console, warmUp = null, makePool = pg
   }
   for (const d of [p.uploads, p.site, p.forms]) makePrivateDir(d);
   await copyInto(sm.SAMPLE_FILES, p.forms, { signal });
-  const seed = datedSeed(await fs.promises.readFile(sm.SAMPLE_SEED, 'utf8'), Date.now());
+  const seed = demoClock().datedSeed(await fs.promises.readFile(sm.SAMPLE_SEED, 'utf8'), Date.now());
   if (seed) await fs.promises.writeFile(sm.datedSeedFile(), seed, { mode: 0o600 });
   else await fs.promises.rm(sm.datedSeedFile(), { force: true });
   if (pg) {
@@ -474,7 +475,9 @@ const lastWeekOf = (config) => `${assertDemoTarget(config)}.last-week`;
 
 function weekPassed(manifest = sm.manifestOf(), now = Date.now()) {
   const made = Date.parse((manifest && manifest.createdAt) || '');
-  return Number.isFinite(made) && weekOf(made) < weekOf(now);
+  if (!Number.isFinite(made)) return false;
+  const { weekOf } = demoClock();
+  return weekOf(made) < weekOf(now);
 }
 
 async function putLastWeekBack(config) {

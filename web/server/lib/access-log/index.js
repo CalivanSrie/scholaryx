@@ -14,6 +14,7 @@ const REPEAT_MS = 10 * 60 * 1000;
 const MAX_SEEN = 50000;
 const MAX_SUBJECTS = 500;
 const WARN_MS = 60 * 1000;
+const SETTINGS_WARN_MS = 60 * 60 * 1000;
 const VIEWER_KINDS = new Set(['user', 'apikey', 'system']);
 const REF = /^[A-Za-z0-9_|.:-]{0,80}$/;
 
@@ -31,12 +32,18 @@ function createAccessLog({ db, settings, access, features = null, log = console,
   svc.featureOn = (key) => !features || typeof features.on !== 'function' || features.on(key);
   svc.on = () => supported(db) && svc.featureOn('accessLog');
   svc.clock = now;
+  let toldAt = -Infinity;
   svc.config = () => {
     const saved = settings && typeof settings.get === 'function' ? (settings.get() || {}).accessLog : null;
     if (!isPlain(saved)) return { ...DEFAULTS };
     try {
       return readSettings(saved);
-    } catch {
+    } catch (err) {
+      const t = svc.clock();
+      if (t - toldAt >= SETTINGS_WARN_MS) {
+        toldAt = t;
+        log.warn(`[access-log] the saved settings cannot be used, so the built-in ones are in force: ${JSON.stringify(err.fields || {}).slice(0, 200)}`);
+      }
       return { ...DEFAULTS };
     }
   };

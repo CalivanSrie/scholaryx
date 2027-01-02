@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -56,8 +56,9 @@ async function makeWorld(root, hash, idp) {
   const dir = path.join(tmp, 'private');
   fs.mkdirSync(dir, { recursive: true });
   const db = await createDb({ adapter: 'json', json: { file: path.join(tmp, 'db.json'), seed: SAMPLE_SEED } }, { root });
-  await applyOrgMigration(db, await planOrgMigration({ db, appConfig: {}, branding: { appName: 'Test' }, sites: [] }));
-  const access = createAccess({});
+  const appConfig = { security: { twoFactor: { requiredRoles: ['admin', 'staff'] } } };
+  await applyOrgMigration(db, await planOrgMigration({ db, appConfig, branding: { appName: 'Test' }, sites: [] }));
+  const access = createAccess(appConfig);
   await access.reload(db);
   const base = createSettings({ appConfig: {}, envState: { dir, file: path.join(dir, 'secrets.env'), external: new Set(), fileValues: {} } });
   base.saveOverrides({
@@ -138,7 +139,7 @@ async function makeWorld(root, hash, idp) {
     idp.state.user = { email: target.email, name: target.name, student_id: target.studentId, sub };
   };
   const close = () => fs.rmSync(tmp, { recursive: true, force: true });
-  return { db, access, audit, sent, protectedHolds, person, call, invite, setPassword, invitedAgo, forgot, startSso, finishSso, giveUp, comesAs, close };
+  return { ctx, route, settings, db, access, audit, sent, protectedHolds, person, call, invite, setPassword, invitedAgo, forgot, startSso, finishSso, giveUp, comesAs, close };
 }
 
 async function count429(times, start) {

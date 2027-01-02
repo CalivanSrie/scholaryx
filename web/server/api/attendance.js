@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { HttpError, parseCookies, cookieName, appendCookie } = require('../lib/http');
+const { HttpError, parseCookies, cookieName, appendCookie, hostCookieName, readHostCookie } = require('../lib/http');
 const { createProof } = require('../lib/proof');
 const { createRateLimiter } = require('../lib/rate-limit');
 const { RateLimited } = require('../lib/rate-limits');
@@ -12,6 +12,7 @@ const opt = { feature: 'attendance' };
 const DEVICE = 'scx_att';
 const DEVICE_VALUE = /^[A-Za-z0-9_-]{43}$/;
 const DEVICE_DAYS = 180;
+const OLD_PLACE = '/api/attendance';
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 function register(route, ctx) {
@@ -36,7 +37,10 @@ function register(route, ctx) {
     return x;
   };
   const secure = () => Boolean(typeof ctx.secureCookies === 'function' ? ctx.secureCookies() : false);
-  const deviceCookie = (value) => [`${cookieName(DEVICE, false)}=${value}`, 'Path=/api/attendance', 'HttpOnly', 'SameSite=Strict', `Max-Age=${DEVICE_DAYS * 86400}`, ...(secure() ? ['Secure'] : [])].join('; ');
+  const plainName = () => cookieName(DEVICE, false);
+  const cookieLine = (name, value, place, days) => [`${name}=${value}`, `Path=${place}`, 'HttpOnly', 'SameSite=Strict', `Max-Age=${days * 86400}`, ...(secure() ? ['Secure'] : [])].join('; ');
+  const deviceCookie = (value) => cookieLine(hostCookieName(plainName(), secure), value, secure() ? '/' : OLD_PLACE, DEVICE_DAYS);
+  const dropPlainCookie = () => cookieLine(plainName(), '', OLD_PLACE, 0);
   (ctx.noticeSources = ctx.noticeSources || []).push(async (user, since) => (ctx.features.on('attendance') ? forCtx(ctx).noticesFor(user, since) : []));
   registerJobs(ctx);
 
@@ -49,10 +53,11 @@ function register(route, ctx) {
   route('POST', '/api/attendance/check-in', async ({ req, res, user, body }) => {
     const x = ready();
     take('checkIn', user, 'too_many_changes');
-    const given = parseCookies(req.headers.cookie)[cookieName(DEVICE, false)];
-    const fresh = typeof given === 'string' && DEVICE_VALUE.test(given) ? null : crypto.randomBytes(32).toString('base64url');
-    const out = await x.checkIn(user, body, fresh || given);
-    if (fresh) appendCookie(res, deviceCookie(fresh));
+    const given = readHostCookie(parseCookies(req.headers.cookie), plainName(), { secure, valid: (v) => typeof v === 'string' && DEVICE_VALUE.test(v) });
+    const device = given.value || crypto.randomBytes(32).toString('base64url');
+    const out = await x.checkIn(user, body, device);
+    if (!given.value || given.plain) appendCookie(res, deviceCookie(device));
+    if (given.plain) appendCookie(res, dropPlainCookie());
     return out;
   }, opt);
 

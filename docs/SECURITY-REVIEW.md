@@ -2,7 +2,7 @@
 
 For someone outside the project who is asked to test Scholaryx: where the risky parts are, what is home-made and what is
 not, and how to get a copy to attack. What the code does and what an installation must set is in
-[SECURITY.md](../SECURITY.md).
+[SECURITY.md](../SECURITY.md). Keys, field rules, limits and logs are listed in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 
 **No one outside the project has tested Scholaryx yet.** The checks so far are the project's own automated tests and code
 reviews.
@@ -35,6 +35,18 @@ first thing to look at.
 | Admissions (open to the public) | `lib/admissions/`, `api/apply.js`, `api/admissions-*.js` | Guessing sign-in codes, reading another applicant's documents |
 | Keys that work without a sign-in: notifications on a phone, calendar links, API keys | `api/device-notices.js`, `lib/calendar/`, `lib/integrations/` | Reading more than the owner may see, a key or link that lives on after sign-out, a new password or a closed account |
 | Demo data set (its passwords are public) | `lib/site-mode.js`, `lib/demo-guard.js`, `lib/demo-text.js` | Text or files that reach other visitors unchanged, changing settings or accounts, reaching the real data |
+
+| Imported Excel and CSV files | `lib/imports/`, `lib/csv.js` | A file that shows one sheet in Excel and another one here, formulas in what is exported again, files that take very long to read |
+| Other programs the server starts: `pg_dump` and `pg_restore` (backups), `icacls` and other Windows tools (who may read a folder), PowerShell or `ps` (is the earlier server still running), Node.js itself (checks of uploaded files, scripts of the project) | `lib/backups/pg.js`, `lib/owner-only.js`, `lib/running-server.js`, `lib/file-checks/pool.js`, `lib/demo-reset.js`, `lib/academics/migrate.js`, `lib/org-migrate.js` | Text from outside that reaches a command line. They are started without a shell, with a list of arguments |
+
+### Parts made by others
+
+| Part | Why it matters |
+|---|---|
+| `pg`, the only package the web server needs | Every question to PostgreSQL goes through it, so a flaw there reaches all data |
+| Capacitor and its plugins, in the Android app | They stand between the pages and the phone (camera, files, notifications) |
+| ClamAV, only when `SCX_CLAMAV` is set | It opens every uploaded file, and such programs have had flaws of that kind. Run it under an account of its own and keep it up to date |
+| Node.js | It reads the requests and does the cryptography. Keep to a version that still gets updates |
 
 The Android app has code of its own in `app/android/app/src/main/java/`. Worth trying there: a page of another site that
 opens inside the app, an address that only pretends to be a Scholaryx server, and what another app on the phone can read.

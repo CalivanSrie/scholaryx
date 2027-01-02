@@ -48,6 +48,19 @@ public class ServerPlugin extends Plugin {
 
     @PluginMethod
     public void info(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            String page = getBridge().getWebView().getUrl();
+            if (OwnPage.isAt(page, getBridge().getLocalUrl())) {
+                tell(call);
+            } else if (OwnPage.isAt(page, getBridge().getServerUrl())) {
+                call.resolve(new JSObject().put("choose", choice.isOpen()));
+            } else {
+                call.reject("Only a page of the chosen server may ask for this", "not_allowed");
+            }
+        });
+    }
+
+    private void tell(PluginCall call) {
         String last = choice.last();
         String lang = last.isEmpty() ? "" : languageIn(CookieManager.getInstance().getCookie(last));
         call.resolve(new JSObject().put("choose", choice.isOpen()).put("demo", choice.demo()).put("last", last).put("lang", lang));
@@ -117,11 +130,16 @@ public class ServerPlugin extends Plugin {
 
     @PluginMethod
     public void change(PluginCall call) {
+        OwnPage.only(this, call, () -> leave(call));
+    }
+
+    private void leave(PluginCall call) {
         if (!choice.isOpen()) {
             call.reject("This app opens one server only", "not_allowed");
             return;
         }
         new NoticeStore(getContext()).stop();
+        AppCache.dropFiles(getContext());
         choice.forget();
         call.resolve();
         startAgain();

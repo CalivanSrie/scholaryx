@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { retentionWorld } = require('./retention');
 
 const MIN = 60e3;
-const TOUCHED = ['signIns', 'gradeViews', 'recordViews', 'dataAccess', 'announcementPeople', 'metricSnapshots', 'calendarFeeds', 'feedback', 'issues', 'issueEvents', 'privacyRequests', 'retentionRules', 'retentionRuns'];
+const TOUCHED = ['signIns', 'gradeViews', 'recordViews', 'dataAccess', 'classListViews', 'assistViews', 'integrityViews', 'announcementPeople', 'metricSnapshots', 'calendarFeeds', 'feedback', 'issues', 'issueEvents', 'privacyRequests', 'retentionRules', 'retentionRuns'];
 const MARKER = 'MARKER-RETENTION-BODY';
 
 function iso(ms) {
@@ -28,6 +28,11 @@ async function plant(w) {
   await db.addGradeView({ studentId: ids.student, viewerId: ids.teacher, what: 'grades', at: fresh(365) });
   await db.addRecordView({ recordUserId: ids.student, viewerId: ids.officer, what: 'record', at: old(365) });
   await db.addRecordView({ recordUserId: ids.student, viewerId: ids.officer, what: 'record', at: fresh(365) });
+  for (const at of [old(365), old(365), fresh(365)]) {
+    await db.addClassListView({ viewerId: ids.teacher, filter: {}, count: 3, what: 'view', at });
+    await db.addAssistView({ requestId: 'ar_1', studentId: ids.student, viewerId: ids.officer, what: 'request', at });
+    await db.addIntegrityView({ integrityId: 'ic_1', studentId: ids.student, viewerId: ids.officer, what: 'case', at });
+  }
   const da = (at) => ({ id: `da_${crypto.randomUUID()}`, subjectId: ids.student, viewerId: ids.teacher, viewerKind: 'user', viewerRef: null, what: 'fees.student', ref: 'r', unitId: units.dept.id, at });
   const many = Math.min(50000, Math.max(2500, (Number(process.env.SCX_FIXTURE_STUDENTS) || 0) * 2));
   for (let i = 0; i < many; i += 500) await db.addDataAccess(Array.from({ length: Math.min(500, many - i) }, () => da(old(365))));
@@ -112,7 +117,7 @@ async function activate(db, key, days, effectiveOn = '2031-03-01') {
   return db.saveRetentionRule({ key, days, status: 'active', proposedDays: null, effectiveOn, caseId: null, heldReason: null, updatedBy: 'check' }, { expectedVersion: cur ? cur.version : 0 });
 }
 
-const PERIODS = { signIns: 30, gradeViews: 365, recordViews: 365, dataAccess: 365, announcementPeople: 90, metricSnapshots: 90, calendarFeedsRevoked: 30, feedbackNamed: 365, issuePhotos: 90, privacyRequestsClosed: 1095 };
+const PERIODS = { signIns: 30, gradeViews: 365, recordViews: 365, dataAccess: 365, classListViews: 365, assistViews: 365, integrityViews: 365, announcementPeople: 90, metricSnapshots: 90, calendarFeedsRevoked: 30, feedbackNamed: 365, issuePhotos: 90, privacyRequestsClosed: 1095 };
 
 async function retentionPurgeChecks({ check, root }) {
   const w = await retentionWorld(root);
@@ -150,7 +155,7 @@ async function retentionPurgeChecks({ check, root }) {
         x.mode = mode;
       }
       const after = snap();
-      for (const k of ['signIns', 'gradeViews', 'recordViews', 'dataAccess', 'announcementPeople', 'metricSnapshots', 'calendarFeeds', 'feedback', 'issues', 'issueEvents']) {
+      for (const k of ['signIns', 'gradeViews', 'recordViews', 'dataAccess', 'classListViews', 'assistViews', 'integrityViews', 'announcementPeople', 'metricSnapshots', 'calendarFeeds', 'feedback', 'issues', 'issueEvents']) {
         assert.deepEqual(after[k], before[k], k);
       }
       assert.equal(await db.countRetentionRuns({}), 0);
@@ -177,7 +182,8 @@ async function retentionPurgeChecks({ check, root }) {
       assert.deepEqual(others(after), others(before), 'nothing outside the retention kinds changed (audit, grades, records, documents, money, cases, accounts)');
 
       const cutOf = (days) => x.cutoff(days).before;
-      for (const [k, days] of [['signIns', 30], ['gradeViews', 365], ['recordViews', 365], ['dataAccess', 365]]) {
+      for (const k of ['classListViews', 'assistViews', 'integrityViews']) assert.deepEqual([before[k].length, out.kinds[k].removed, after[k].length], [3, 2, 1], k);
+      for (const [k, days] of [['signIns', 30], ['gradeViews', 365], ['recordViews', 365], ['dataAccess', 365], ['classListViews', 365], ['assistViews', 365], ['integrityViews', 365]]) {
         assert.ok(after[k].length > 0 && after[k].every((r) => r.at >= cutOf(days)), `${k}: only newer rows left`);
         assert.equal(before[k].filter((r) => r.at >= cutOf(days)).length, after[k].length, `${k}: every newer row kept`);
       }
@@ -404,7 +410,8 @@ async function retentionPostgresChecks({ check, root }) {
       assert.deepEqual((await db.listRetentionRuns({ keys: [key], limit: 5 })).map((r) => [r.removed, r.ok]), [[0, false], [3, true]]);
       assert.equal(await db.countRetentionRuns({ keys: [key], ok: false }), 1);
       for (const [count, change] of [['countSignInsBefore', 'purgeSignInsBefore'], ['countGradeViewsBefore', 'deleteGradeViewsBefore'], ['countRecordViewsBefore', 'deleteRecordViewsBefore'],
-        ['countDataAccessBefore', 'deleteDataAccessBefore'], ['countAnnouncementPeopleBefore', 'deleteAnnouncementPeopleBefore'], ['countMetricSnapshotsBefore', 'deleteMetricSnapshotsBefore'],
+        ['countDataAccessBefore', 'deleteDataAccessBefore'], ['countClassListViewsBefore', 'deleteClassListViewsBefore'], ['countAssistViewsBefore', 'deleteAssistViewsBefore'],
+        ['countIntegrityViewsBefore', 'deleteIntegrityViewsBefore'], ['countAnnouncementPeopleBefore', 'deleteAnnouncementPeopleBefore'], ['countMetricSnapshotsBefore', 'deleteMetricSnapshotsBefore'],
         ['countRevokedCalendarFeedsBefore', 'deleteRevokedCalendarFeedsBefore'], ['countFeedbackNamedBefore', 'anonymiseFeedbackBefore'], ['countIssuePhotosClosedBefore', 'issuePhotosClosedBefore'],
         ['countPrivacyRequestsBefore', 'anonymisePrivacyRequestsBefore']]) {
         assert.equal(typeof await db[count]({ before, day }), 'number', count);
@@ -412,6 +419,16 @@ async function retentionPostgresChecks({ check, root }) {
         assert.ok(out === 0 || (Array.isArray(out) && out.length === 0), change);
       }
       assert.equal(await db.clearIssuePhotos({ issueIds: [`${tag}none`], before }), 0);
+      const viewed = (at) => [
+        db.addClassListView({ viewerId: tag, filter: {}, count: 1, what: 'view', at }), db.addAssistView({ requestId: tag, studentId: tag, viewerId: tag, what: 'request', at }),
+        db.addIntegrityView({ integrityId: tag, studentId: tag, viewerId: tag, what: 'case', at }),
+      ];
+      for (const at of ['1989-01-01T00:00:00.000Z', '1989-02-01T00:00:00.000Z', '1989-03-01T00:00:00.000Z', before]) await Promise.all(viewed(at));
+      for (const name of ['ClassListViews', 'AssistViews', 'IntegrityViews']) {
+        assert.equal(await db[`count${name}Before`]({ before }), 3, name);
+        assert.deepEqual([await db[`delete${name}Before`]({ before, limit: 2 }), await db[`delete${name}Before`]({ before, limit: 2 }), await db[`delete${name}Before`]({ before, limit: 2 })], [2, 1, 0], name);
+      }
+      assert.deepEqual([await db.listClassListViews({ viewerId: tag }), await db.listAssistViews({ studentId: tag }), await db.listIntegrityViews({ studentId: tag })].map((l) => l.length), [1, 1, 1], 'the one at the cut-off stays');
       await client.query(`INSERT INTO scx_data_access (id, subject_id, what, at) SELECT 'da_' || $1::text || '_' || n, $1::text, 'fees.student', $2::timestamptz - make_interval(mins => n) FROM generate_series(1, 25) n`, [tag, before]);
       await client.query(`INSERT INTO scx_data_access (id, subject_id, what, at) VALUES ('da_' || $1::text || '_new', $1::text, 'fees.student', $2::timestamptz + interval '1 minute')`, [tag, before]);
       assert.equal(await db.countDataAccessBefore({ before }), 25);
@@ -421,6 +438,7 @@ async function retentionPostgresChecks({ check, root }) {
       assert.equal((await client.query('SELECT count(*)::int AS n FROM scx_data_access WHERE subject_id = $1', [tag])).rows[0].n, 1);
     });
   } finally {
+    for (const table of ['scx_class_list_views', 'scx_assist_views', 'scx_integrity_views']) await client.query(`DELETE FROM ${table} WHERE viewer_id = $1`, [tag]).catch(() => {});
     await client.query('DELETE FROM scx_data_access WHERE subject_id = $1', [tag]).catch(() => {});
     await client.query('DELETE FROM scx_retention_runs WHERE key LIKE $1', [`${tag}%`]).catch(() => {});
     await client.query('DELETE FROM scx_retention_rules WHERE key LIKE $1', [`${tag}%`]).catch(() => {});

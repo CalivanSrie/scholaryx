@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const S = require('./scale');
 const { sealOk, signingKey } = require('./digest');
+const { saveAll } = require('../workflow/start-with');
 
 function createPublish(svc) {
   const { db } = svc;
@@ -44,14 +45,16 @@ function createPublish(svc) {
         };
       });
       try {
-        await db.publishGrades(sectionId, { sheetVersion: sheet.version, grades, at, by });
+        await saveAll(db, [
+          ['publishGrades', sectionId, { sheetVersion: sheet.version, grades, at, by }],
+          ['addGradeAudit', [{ by, sectionId, what: 'sheet', from: 'approved', to: 'published', caseId: sheet.caseId }]],
+        ]);
       } catch (err) {
         if (!svc.conflict(err)) throw err;
         svc.log.warn(`[grades] could not publish ${sectionId} (${err.field || 'conflict'})`);
         if (err.field === 'duplicate') throw svc.fail(409, 'grade_duplicate');
         return { published: false, reason: err.field || 'conflict' };
       }
-      await db.addGradeAudit([{ by, sectionId, what: 'sheet', from: 'approved', to: 'published', caseId: sheet.caseId }]);
       const info = await svc.infoOf(section);
       svc.audit({ action: 'grade_sheet_published', name: `${info.courseCode} ${info.section} ${info.termId}: ${grades.length}` });
       const students = await svc.namesOf(grades.map((g) => g.userId));

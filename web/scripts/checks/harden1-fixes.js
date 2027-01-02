@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -219,7 +219,7 @@ async function uploadWaitChecks({ check, root }) {
     await s.as('64000001', 'scholaryx-demo');
     await check('harden1 H1a-8: a third upload at once is told to wait seconds, not over an hour', async () => {
       const target = new URL(s.base);
-      const headers = { 'Content-Type': 'application/octet-stream', 'X-Scholaryx-Upload': '1', 'X-File-Name': 'a.pdf', Cookie: s.jar.cookie };
+      const headers = { 'User-Agent': 'node', 'Content-Type': 'application/octet-stream', 'X-Scholaryx-Upload': '1', 'X-File-Name': 'a.pdf', Cookie: s.jar.cookie };
       for (let i = 0; i < 2; i += 1) {
         const req = http.request({ host: target.hostname, port: target.port, method: 'POST', path: '/api/requests/none/files', headers: { ...headers, 'Content-Length': 5000 } });
         req.on('error', () => {});

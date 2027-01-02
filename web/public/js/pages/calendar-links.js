@@ -43,7 +43,9 @@ async function load() {
     $('#cal-create').hidden = true;
     return;
   }
-  $('#cal-create').hidden = state.locked;
+  const closed = state.links === false;
+  for (const id of ['#cal-mine-title', '#cal-help-title']) if (closed) $(id).closest('section').hidden = true;
+  $('#cal-create').hidden = state.locked || closed;
   drawList();
   drawForm();
   drawFile();

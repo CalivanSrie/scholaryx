@@ -139,7 +139,28 @@ function pageKeys(root) {
   return [...block[1].matchAll(/^\s*'(\/[a-z-]*)': \{/gm)].map((m) => m[1]);
 }
 
-async function appOnlyChecks({ check, call, signIn, signOut, root }) {
+async function appOnlyChecks({ check, call: send, signIn: signInPlain, signOut: leave, root }) {
+  let person = null;
+  let signedInAs = '';
+  const signIn = async (identifier, password) => {
+    person = { identifier, password };
+    signedInAs = '';
+    await signInPlain(identifier, password);
+  };
+  const signOut = () => {
+    person = null;
+    leave();
+  };
+  const call = async (method, url, options = {}) => {
+    const agent = (options.headers || {})['User-Agent'] || '';
+    if (person && agent !== signedInAs) {
+      leave();
+      const opened = await send('POST', '/api/auth/login', { headers: agent ? { 'User-Agent': agent } : {}, body: person });
+      assert.equal(opened.status, 200, 'each device signs in by itself');
+      signedInAs = agent;
+    }
+    return send(method, url, options);
+  };
   const { isAppClient, isPublicPage, PUBLIC_PAGES } = require(path.join(root, 'server', 'lib', 'app-client.js'));
   const app = { 'User-Agent': APP_UA, Accept: HTML };
   const browser = { 'User-Agent': BROWSER_UA, Accept: HTML };

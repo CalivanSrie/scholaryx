@@ -10,9 +10,11 @@ const { HttpError, str } = require('../lib/http');
 const { isAllowedUrl, originOf } = require('../lib/urls');
 const { SettingsError, isEditableSecret } = require('../lib/settings');
 const oidc = require('../lib/oidc');
-const { isSsoReady, testConnection, forgetSsoHealth, redirectUriFor, SECRET_NAME } = require('./sso');
+const { isSsoReady, testConnection, forgetSsoHealth, pinOf, redirectUriFor, SECRET_NAME } = require('./sso');
 const { isPasskeyReady } = require('./passkey');
 const { clientIp } = require('../lib/security');
+const { areasOf } = require('../lib/own-hosts');
+const { shownEntry } = require('../lib/audit-entry');
 const { createNetwork, parseEntry, entryText, asNumber, MAX_ENTRIES } = require('../lib/network');
 const { createProof } = require('../lib/proof');
 const { ANY, rejectUnknown, holdsEveryRight, assertHoldsEveryRight } = require('../lib/admin-guard');
@@ -36,6 +38,7 @@ function editable(s) {
   return {
     site: { publicUrl: (s.site || {}).publicUrl || '' },
     auth: {
+      twoFactor: { everyone: (auth.twoFactor || {}).everyone === true },
       passkey: { enabled: Boolean(pk.enabled), rpId: pk.rpId || '', origins: pk.origins || [] },
       sso: {
         enabled: Boolean(sso.enabled),
@@ -54,8 +57,10 @@ function editable(s) {
 }
 
 /** Validates a submitted settings object. Returns { value, errors } where errors maps field → code. */
-function validate(input, { hasSecret, ssoOn = false, passkeyOn = false }) {
+function validate(input, { hasSecret, ssoOn = false, passkeyOn = false, current = {}, ownHosts = {} }) {
   const errors = {};
+  const now = editable(current).auth;
+  const flag = (sent, kept) => (typeof sent === 'boolean' ? sent : kept);
   const src = input && typeof input === 'object' ? input : {};
   const site = src.site || {};
   const auth = src.auth || {};
@@ -75,6 +80,7 @@ function validate(input, { hasSecret, ssoOn = false, passkeyOn = false }) {
 
   const publicUrl = text(site.publicUrl, 2000);
   if (publicUrl && !isAllowedUrl(publicUrl)) errors['site.publicUrl'] = 'bad_url';
+  else if (areasOf(ownHosts, publicUrl).problems.length > areasOf(ownHosts, (current.site || {}).publicUrl).problems.length) errors['site.publicUrl'] = 'own_host';
 
   const rpId = text(pk.rpId, 253).toLowerCase();
   if (rpId && (!DOMAIN.test(rpId) || net.isIP(rpId))) errors['auth.passkey.rpId'] = 'bad_domain';
@@ -83,7 +89,7 @@ function validate(input, { hasSecret, ssoOn = false, passkeyOn = false }) {
   const tenantId = text(sso.tenantId, 100);
   const issuer = text(sso.issuer, 2000).replace(/\/+$/, '');
   const clientId = text(sso.clientId, 200);
-  const scopes = text(sso.scopes, 300) || 'openid email profile';
+  const scopes = (text(sso.scopes, 300) || 'openid email profile').split(' ').filter((s) => s !== 'offline_access').join(' ');
   const matchBy = MATCH_BY.has(sso.matchBy) ? sso.matchBy : 'email';
   const studentIdClaim = text(sso.studentIdClaim, 64);
   const allowedDomains = [...new Set(list(sso.allowedDomains).map((d) => d.toLowerCase().replace(/^@/, '')))];
@@ -111,6 +117,7 @@ function validate(input, { hasSecret, ssoOn = false, passkeyOn = false }) {
     value: {
       site: { publicUrl: publicUrl && isAllowedUrl(publicUrl) ? originOf(publicUrl) : '' },
       auth: {
+        twoFactor: { everyone: flag((auth.twoFactor || {}).everyone, now.twoFactor.everyone) },
         passkey: { enabled: passkeyOn, rpId, origins: urlList('auth.passkey.origins', pk.origins) },
         sso: { enabled: ssoOn, provider, tenantId, issuer, clientId, scopes, matchBy, studentIdClaim, allowedDomains },
       },
@@ -140,6 +147,7 @@ const SETTINGS_SHAPE = {
   settings: {
     site: { publicUrl: ANY },
     auth: {
+      twoFactor: { everyone: ANY },
       passkey: { enabled: ANY, rpId: ANY, origins: ANY },
       sso: { enabled: ANY, provider: ANY, tenantId: ANY, issuer: ANY, clientId: ANY, scopes: ANY, matchBy: ANY, studentIdClaim: ANY, allowedDomains: ANY },
     },
@@ -243,7 +251,8 @@ function changedFields(before, after, prefix = '') {
   return out;
 }
 
-function register(route, { db, auth, config, settings, access, features, network, mail = null, protectedHolds = null, siteHost = null }) {
+function register(route, { db, auth, config, settings, access, features, network, mail = null, protectedHolds = null, secondAdmin = null, siteHost = null }) {
+  const secondFor = async (user, after, sources) => { if (secondAdmin) await secondAdmin.forSources(user, stateOf(settings, features), after, sources); };
   const requireAdmin = (user) => access.require(user, 'admin.settings');
   const requireSecretChange = (user, name) => {
     if (!ORDINARY_SECRETS.has(name)) assertHoldsEveryRight(access, user);
@@ -275,7 +284,7 @@ function register(route, { db, auth, config, settings, access, features, network
     rejectUnknown(body, SETTINGS_SHAPE);
     const newSecret = typeof body.ssoClientSecret === 'string' ? body.ssoClientSecret.trim() : '';
     const hasSecret = Boolean(newSecret || settings.secret(SECRET_NAME));
-    const { value, errors } = validate(body.settings, { hasSecret, ssoOn: features.on('sso'), passkeyOn: features.on('passkey') });
+    const { value, errors } = validate(body.settings, { hasSecret, ssoOn: features.on('sso'), passkeyOn: features.on('passkey'), current: settings.get(), ownHosts: config.app.ownHosts });
     if (Object.keys(errors).length) {
       const err = new HttpError(400, 'invalid_settings');
       err.fields = errors;
@@ -288,17 +297,26 @@ function register(route, { db, auth, config, settings, access, features, network
     // are not tested again, so other settings can be saved while the provider is briefly down.
     const next = value.auth.sso;
     const prev = before.auth.sso;
-    if (next.enabled && next.clientId && (!isSsoReady(settings) || ['provider', 'tenantId', 'issuer'].some((k) => prev[k] !== next[k]))) {
+    const fields = changedFields(before, value);
+    if (newSecret) fields.push('auth.sso.clientSecret');
+    const kept = { ...next, issuerPin: ((settings.get().auth || {}).sso || {}).issuerPin };
+    const moved = !isSsoReady(settings) || ['provider', 'tenantId', 'issuer'].some((k) => prev[k] !== next[k]);
+    if (pinOf(kept)) next.issuerPin = kept.issuerPin;
+    if (next.enabled && next.clientId && (moved || !next.issuerPin)) {
       try {
-        await testConnection(next, settings);
+        const { issuer } = await testConnection(next, settings);
+        next.issuerPin = { for: oidc.issuerFor(next), is: issuer };
       } catch (e) {
-        const err = new HttpError(400, 'invalid_settings');
-        err.fields = { 'auth.sso.enabled': 'sso_unreachable' };
-        err.detail = String(e.message || e).slice(0, 300);
-        throw err;
+        if (moved) {
+          const err = new HttpError(400, 'invalid_settings');
+          err.fields = { 'auth.sso.enabled': 'sso_unreachable' };
+          err.detail = String(e.message || e).slice(0, 300);
+          throw err;
+        }
       }
     }
     const after = stateOf(settings, features, { settingsValue: { ...settings.get(), ...value }, secrets: newSecret ? { [SECRET_NAME]: newSecret } : {} });
+    await secondFor(user, after, ['sso', 'mail']);
     await holdChangedSources(protectedHolds, stateOf(settings, features), after, user, ['sso', 'mail']);
     try {
       if (newSecret) settings.setSecret(SECRET_NAME, newSecret);
@@ -308,8 +326,6 @@ function register(route, { db, auth, config, settings, access, features, network
     }
     settings.saveOverrides({ ...settings.getOverrides(), ...value });
     forgetSsoHealth(); // the sign-in button asks the provider again
-    const fields = changedFields(before, value);
-    if (newSecret) fields.push('auth.sso.clientSecret');
     settings.audit({ action: 'settings_saved', fields, ...who(user) });
     return snapshot(req, user);
   }, { feature: 'admin' });
@@ -381,7 +397,9 @@ function register(route, { db, auth, config, settings, access, features, network
     requireSecretChange(user, name);
     await proof.prove(req, user, body);
     if (SECRET_SOURCES[name] && settable(name) && typeof body.value === 'string' && body.value && !/[\r\n\0]/.test(body.value) && body.value.length <= 4096) {
-      await holdChangedSources(protectedHolds, stateOf(settings, features), stateOf(settings, features, { secrets: { [name]: body.value } }), user, [SECRET_SOURCES[name]]);
+      const after = stateOf(settings, features, { secrets: { [name]: body.value } });
+      await secondFor(user, after, [SECRET_SOURCES[name]]);
+      await holdChangedSources(protectedHolds, stateOf(settings, features), after, user, [SECRET_SOURCES[name]]);
     }
     try {
       settings.setSecret(name, typeof body.value === 'string' ? body.value : '');
@@ -414,7 +432,7 @@ function register(route, { db, auth, config, settings, access, features, network
   route('GET', '/api/admin/audit', async ({ user }) => {
     access.require(user, 'admin.audit');
     // integrity: whether any line of the history was removed or changed since it was written.
-    return { entries: settings.readAudit(100), integrity: settings.verifyAudit() };
+    return { entries: settings.readAudit(100).map(shownEntry), integrity: settings.verifyAudit() };
   }, { feature: 'admin' });
 }
 

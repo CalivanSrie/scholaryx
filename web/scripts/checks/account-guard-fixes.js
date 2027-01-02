@@ -328,7 +328,7 @@ async function accountGuardFixChecks({ check, root }) {
       ['password', '/password', {}],
       ['email', '', { email: 'k3.changed@example.org' }],
       ['turn off', '', { active: false }],
-      ['two-step', '/2fa/reset', {}],
+      ['two-step', '/2fa/reset', { identityCheck: 'in_person' }],
       ['roles', '/roles', { orgUnitId: w.rootId, roles: [{ roleId: 'student', scopeUnitId: w.eng }] }],
     ];
     const wrong = [];

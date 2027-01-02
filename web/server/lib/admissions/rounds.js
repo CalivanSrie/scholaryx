@@ -289,7 +289,7 @@ function createRounds(ctx) {
         if (!p || !p.curriculumId) continue;
         if (!seen.has(p.curriculumId)) seen.set(p.curriculumId, await db.getCurriculum(p.curriculumId));
         const c = seen.get(p.curriculumId);
-        if (!c) fields[`programmes.${i}.curriculumId`] = 'unknown';
+        if (!c) fields[`programmes.${i}.curriculumId`] = unitId === tree().rootId ? 'unknown' : 'out_of_scope';
         else if (!allowed.has(c.unitId || tree().rootId)) fields[`programmes.${i}.curriculumId`] = 'out_of_scope';
       }
     }

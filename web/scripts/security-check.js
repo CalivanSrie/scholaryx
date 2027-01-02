@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -16,7 +16,7 @@ async function readPeople(config, sm) {
   const opts = database.postgres || {};
   const client = new pg.Client({
     connectionString: process.env.SCX_DB_URL || opts.connectionString, connectionTimeoutMillis: 10000,
-    ssl: opts.ssl ? { rejectUnauthorized: opts.sslRejectUnauthorized !== false } : false,
+    ssl: require('../server/lib/tls-peer').databaseTls(opts),
   });
   try {
     await client.connect();

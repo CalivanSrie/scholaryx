@@ -1,7 +1,7 @@
 'use strict';
 
 const net = require('node:net');
-const { HttpError } = require('./http');
+const { HttpError, STRICT_TRANSPORT } = require('./http');
 const { normalizeIp, buildList } = require('./network');
 
 const CSP = [
@@ -15,6 +15,7 @@ const CSP = [
   "base-uri 'none'",
   "form-action 'self'",
   "object-src 'none'",
+  'report-uri /csp-report',
 ].join('; ');
 
 const BROWSER_FEATURES = ['camera', 'microphone', 'geolocation', 'payment'];
@@ -27,7 +28,7 @@ function applySecurityHeaders(res, { secureCookies }) {
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('Permissions-Policy', permissionsPolicy());
-  if (secureCookies) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  if (secureCookies) res.setHeader('Strict-Transport-Security', STRICT_TRANSPORT);
 }
 
 /**
@@ -69,10 +70,7 @@ function assertSameSite(req, { trustProxy = false, allowedOrigins = [] } = {}) {
   } catch {
     throw new HttpError(403, 'bad_origin');
   }
-  const forwarded = trustProxy && typeof req.headers['x-forwarded-host'] === 'string'
-    ? req.headers['x-forwarded-host'].split(',')[0].trim()
-    : null;
-  if (host !== req.headers.host && host !== forwarded) throw new HttpError(403, 'bad_origin');
+  if (host !== req.headers.host && host !== (forwardedOf(req, 'host', trustProxy) || null)) throw new HttpError(403, 'bad_origin');
 }
 
 /**
@@ -158,22 +156,37 @@ function proxyHeadersIgnored(req, trustProxy) {
 }
 
 const LOOPBACK_HOST = /^(localhost|[^:]+\.localhost|127(\.\d{1,3}){3}|::1)$/;
-const firstOf = (value) => (typeof value === 'string' ? value.split(',')[0].trim() : '');
+const isLocalHost = (host) => LOOPBACK_HOST.test(host.toLowerCase().replace(/:\d+$/, '').replace(/^\[(.*)\]$/, '$1'));
+
+function forwardedOf(req, what, trustProxy) {
+  if (!trustProxy) return '';
+  const p = proxyOf(trustProxy);
+  const peer = normalizeIp(req.socket && req.socket.remoteAddress) || '';
+  const value = req.headers[`x-forwarded-${what}`];
+  if (typeof value !== 'string' || !believed(peer, p)) return '';
+  if (what === 'host' && p.mode === 'cloudflare' && !isLocalHost(String(req.headers.host || ''))) return '';
+  const parts = value.split(',').map((part) => part.trim()).filter(Boolean);
+  return parts.length ? parts[Math.max(0, parts.length - (p.mode === 'cloudflare' ? 1 : p.hops))] : '';
+}
+
+function askedOrigin(req, server) {
+  const proto = forwardedOf(req, 'proto', server.trustProxy) || (server.secureCookies || (req.socket && req.socket.encrypted) ? 'https' : 'http');
+  const host = forwardedOf(req, 'host', server.trustProxy) || String(req.headers.host || '');
+  return { proto, host };
+}
 
 function plainHttpTarget(req, url, publicUrl, trustProxy) {
-  if (typeof publicUrl !== 'string' || !publicUrl.startsWith('https://') || (req.socket && req.socket.encrypted)) return '';
+  if (typeof publicUrl !== 'string' || !publicUrl.startsWith('https://')) return '';
   let site;
   try {
     site = new URL(publicUrl);
   } catch {
     return '';
   }
-  const peer = normalizeIp(req.socket && req.socket.remoteAddress) || '';
-  const fromProxy = Boolean(trustProxy) && believed(peer, proxyOf(trustProxy));
-  const proto = fromProxy ? firstOf(req.headers['x-forwarded-proto']).toLowerCase() : '';
-  if (proto === 'https') return '';
-  const host = ((fromProxy && firstOf(req.headers['x-forwarded-host'])) || String(req.headers.host || '')).toLowerCase();
-  if (LOOPBACK_HOST.test(host.replace(/:\d+$/, '').replace(/^\[(.*)\]$/, '$1'))) return '';
+  const proto = forwardedOf(req, 'proto', trustProxy).toLowerCase();
+  if (proto === 'https' || (!proto && req.socket && req.socket.encrypted)) return '';
+  const host = (forwardedOf(req, 'host', trustProxy) || String(req.headers.host || '')).toLowerCase();
+  if (isLocalHost(host)) return '';
   if (proto !== 'http' && host === site.host) return '';
   return `${site.origin}${url.pathname}${url.search}`;
 }
@@ -221,4 +234,4 @@ function cspWith({ frames = [], scripts = [] } = {}) {
 }
 const cspWithFrames = (origins) => cspWith({ frames: origins });
 
-module.exports = { permissionsPolicy, cspWith, cspWithFrames, applySecurityHeaders, assertSafeWrite, assertSafeUpload, assertSameSiteForm, writeRulesFrom, secureCookiesFrom, plainHttpTarget, clientIp, proxySettingsOf, useProxySettings, proxyHeadersIgnored };
+module.exports = { permissionsPolicy, cspWith, cspWithFrames, applySecurityHeaders, assertSafeWrite, assertSafeUpload, assertSameSiteForm, writeRulesFrom, secureCookiesFrom, plainHttpTarget, forwardedOf, askedOrigin, clientIp, proxySettingsOf, useProxySettings, proxyHeadersIgnored };

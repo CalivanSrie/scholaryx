@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -11,7 +11,7 @@ const PER_PLACE = 3;
 const MAX_FOLDERS = 2000;
 const HEADS_PER_FOLDER = 3;
 const MARK = 'U0NYRT';
-const MAGIC = Buffer.from('SCXE1');
+const HEAD_BYTES = 5;
 const KINDS = ['files', 'twoFactor', 'records'];
 const FILES_AREAS = new Set(['profile', 'record-photo', 'requests']);
 const SKIPPED_ROOTS = new Set(['admissions', '_unclaimed']);
@@ -91,9 +91,9 @@ function kindOfFile(parts) {
 async function startsSealed(file) {
   const handle = await fsp.open(file, 'r');
   try {
-    const head = Buffer.alloc(MAGIC.length);
+    const head = Buffer.alloc(HEAD_BYTES);
     const { bytesRead } = await handle.read(head, 0, head.length, 0);
-    return bytesRead === head.length && head.equals(MAGIC);
+    return bytesRead === head.length && vault.startsSealed(head);
   } finally {
     await handle.close();
   }

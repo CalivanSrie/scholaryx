@@ -27,6 +27,7 @@ registerType('competency-results', {
   name: { en: 'Competency test results', th: 'ผลสอบวัดสมรรถนะ' },
   maxRows: 5000,
   columns: [STUDENT, TYPE, TAKEN, ...PARTS],
+  hiddenIds: ['student_id'],
   async prepare(ctx) {
     ctx.state.types = new Map((await ctx.db.listCompetencyTypes()).map((t) => [t.key, t]));
     ctx.state.students = new Map();

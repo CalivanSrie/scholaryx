@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
+const { assertLinear } = require('../lib/growth');
 
 /** Runs www/offline.js with a stand-in for the page, the way the app's web view would. */
 function runOfflinePage(appDir, { address, historyLength }) {
@@ -94,6 +95,30 @@ async function appChecks({ check, root }) {
     assert.match(read(...java, 'MainActivity.java'), /setWebViewClient\(new ShellWebViewClient\(getBridge\(\)\)\)/);
     assert.match(read(...java, 'ShellWebViewClient.java'), /return status >= 500;/, 'a page the server answers with 4xx is shown as it is');
     assert.match(read(...java, 'ShellWebViewClient.java'), /if \(isAheadOfTime\(request\.getRequestHeaders\(\), response\.getResponseHeaders\(\)\)\) \{\s*return;/, 'a refused prefetch (Cloudflare answers 503) does not hide the page on screen');
+  });
+
+  await check('app: what keeps a person signed in is written down when the app goes to the back, so closing it right after signing in does not sign the person out', () => {
+    const java = fs.readFileSync(path.join(appDir, 'android', 'app', 'src', 'main', 'java', 'org', 'scholaryx', 'app', 'MainActivity.java'), 'utf8');
+    const pause = /public void onPause\(\) \{([\s\S]*?)\n {4}\}/.exec(java);
+    assert.ok(pause, 'MainActivity.java answers when the app goes to the back');
+    assert.match(pause[1], /super\.onPause\(\);[\s\S]*CookieManager\.getInstance\(\)\.flush\(\);/);
+  });
+
+  await check('app masvs 24 28: every part of the phone a page can ask for answers only the chosen server and the app itself, and a notice is kept only for the key that is still signed in', () => {
+    const folder = path.join(appDir, 'android', 'app', 'src', 'main', 'java', 'org', 'scholaryx', 'app');
+    const open = [];
+    let methods = 0;
+    for (const name of fs.readdirSync(folder).filter((f) => f.endsWith('Plugin.java'))) {
+      for (const part of fs.readFileSync(path.join(folder, name), 'utf8').split('@PluginMethod').slice(1)) {
+        methods += 1;
+        const body = part.slice(0, part.search(/\r?\n {4}\}/));
+        if (!/OwnPage\.(only|isAt)\(/.test(body) && !/getHost\(\)\.equals\(page\.getHost\(\)\)/.test(body)) open.push(`${name} ${(/void (\w+)\(/.exec(part) || [])[1]}`);
+      }
+    }
+    assert.ok(methods >= 17, `${methods} methods were read`);
+    assert.deepEqual(open, []);
+    const worker = fs.readFileSync(path.join(folder, 'NoticeWorker.java'), 'utf8');
+    assert.match(worker, /if \(!store\.keepFor\(key, [\s\S]*?return;\s*\}\s*board\.show\(fresh\);\s*if \(!key\.equals\(store\.key\(\)\)\) \{\s*board\.takeBack\(fresh\);/);
   });
 
   await check('app: a phone whose web view is too old for the pages is asked to update it, instead of a sign-in page that does nothing', () => {
@@ -210,6 +235,13 @@ async function appChecks({ check, root }) {
     assert.ok(Array.isArray(hosts));
     assert.ok(hosts.includes('login.microsoftonline.com'), 'Microsoft sign-in would open outside the app and never return');
     for (const h of hosts) assert.match(h, /^[a-z0-9-]+(\.[a-z0-9-]+)+$/, `"${h}" is not an exact host name`);
+  });
+
+  await check('app: the time to tell a public page from its address grows only with the length of the address, also for many slashes', async () => {
+    const { isPublicPage } = require(path.join(root, 'server', 'lib', 'app-client.js'));
+    await assertLinear('slashes', (n) => `${'/'.repeat(n)}x`, (address) => isPublicPage(address, 'edu'));
+    for (const address of ['/news', '/news///', '//', '/edu//', '/edu/12/', '/apply/']) assert.equal(isPublicPage(address, 'edu'), true, address);
+    for (const address of ['/news//x', '/home/', '//news']) assert.equal(isPublicPage(address, 'edu'), false, address);
   });
 }
 

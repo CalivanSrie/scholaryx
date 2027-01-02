@@ -22,16 +22,16 @@ const { coseToJwk } = require('../../server/lib/webauthn');
 const b64 = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
 
 /** A key list on this computer, and a function that signs ID tokens with its key. */
-async function keyServer() {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+async function keyServer(modulusLength = 2048) {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', use: 'sig', alg: 'RS256' };
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ keys: [jwk] }));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const sign = (claims) => {
-    const data = `${b64({ alg: 'RS256', kid: 'k1', typ: 'JWT' })}.${b64(claims)}`;
+  const sign = (claims, { typ } = { typ: 'JWT' }) => {
+    const data = `${b64({ alg: 'RS256', kid: 'k1', typ })}.${b64(claims)}`;
     return `${data}.${crypto.sign('sha256', Buffer.from(data), privateKey).toString('base64url')}`;
   };
   return { jwksUri: `http://127.0.0.1:${server.address().port}/jwks`, sign, close: () => server.close() };
@@ -69,6 +69,53 @@ async function signInChecks({ check }) {
     } finally {
       keys.close();
     }
+  });
+
+  await check('sso: a token of another kind, a short provider key and the metadata of another Microsoft tenant are refused', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: 'https://id.example', aud: 'app', nonce: 'n1', sub: 's1', iat: now, exp: now + 300 };
+    const ask = (keys, options) => oidc.verifyIdToken(keys.sign(claims, options), { jwksUri: keys.jwksUri, issuer: claims.iss, clientId: 'app', nonce: 'n1' });
+    const good = await keyServer();
+    const short = await keyServer(1024);
+    try {
+      for (const typ of ['at+jwt', 'application/at+jwt', 'logout+jwt']) await assert.rejects(ask(good, { typ }), (err) => err.code === 'bad_token', typ);
+      for (const typ of ['JWT', undefined]) assert.equal((await ask(good, { typ })).sub, 's1');
+      await assert.rejects(ask(short), (err) => err.code === 'bad_token');
+    } finally {
+      good.close();
+      short.close();
+    }
+    const at = (tenant) => `https://login.microsoftonline.com/${tenant}/v2.0`;
+    const own = '11111111-2222-3333-4444-555555555555';
+    assert.equal(oidc.issuerMatches(at(own), at(own)), true);
+    assert.equal(oidc.issuerMatches(at(own), at('99999999-2222-3333-4444-555555555555')), false);
+    assert.equal(oidc.issuerMatches(at('university.ac.th'), at(own)), true, 'a tenant given by its domain is named by its number');
+    assert.equal(oidc.issuerMatches('https://id.example/a', 'https://id.example/A'), false);
+  });
+
+  await check('text rules: a mail address holds no control or separator characters, a sheet cell cannot hide a formula behind them, and HTML entities are read once', () => {
+    const { address } = require('../../server/lib/mailer');
+    const { normalizeEmail } = require('../../server/lib/request-contact');
+    const { cell } = require('../../server/lib/csv');
+    const { textOf } = require('../../server/lib/html-sanitize');
+    for (const bad of ['a\u0000@b.co', 'a@b.co\u0007', 'a\u0085@b.co', 'a,b@c.co', 'a;b@c.co', 'a@b.co\r\nRCPT TO:<x@y.co', `${'a'.repeat(250)}@b.co`]) {
+      assert.equal(address(bad), '', JSON.stringify(bad));
+      assert.equal(normalizeEmail(bad), '', JSON.stringify(bad));
+    }
+    assert.equal(address(' staff.one+x@uni.example '), 'staff.one+x@uni.example');
+    for (const lead of ['\u0000', '\u0001', ' \u001f', '\u200b', '\ufeff']) assert.equal(cell(`${lead}=1+1`), `"'${lead}=1+1"`, JSON.stringify(lead));
+    assert.equal(cell('ก=1'), '"ก=1"');
+    assert.equal(textOf('&#x26;#38;lt;b&#x26;#38;gt;'), '&#38;lt;b&#38;gt;');
+    assert.equal(textOf('&#106;&#x61;&amp;lt;'), 'ja&lt;');
+  });
+
+  await check('passkeys: an RSA key shorter than 2048 bits is refused', () => {
+    const cose = (bits) => {
+      const jwk = crypto.generateKeyPairSync('rsa', { modulusLength: bits }).publicKey.export({ format: 'jwk' });
+      return new Map([[1, 3], [3, -257], [-1, Buffer.from(jwk.n, 'base64url')], [-2, Buffer.from(jwk.e, 'base64url')]]);
+    };
+    assert.throws(() => coseToJwk(cose(1024)), (err) => err.code === 'passkey_type_not_supported');
+    assert.equal(coseToJwk(cose(2048)).alg, -257);
   });
 
   await check('sessions: signing in on a browser ends the session that browser had before', async () => {

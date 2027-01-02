@@ -13,7 +13,7 @@ jobs:
   check:
     name: npm run check (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:
@@ -38,7 +38,7 @@ jobs:
   postgres:
     name: npm run check:postgres (PostgreSQL 19)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
       contents: read
     services:

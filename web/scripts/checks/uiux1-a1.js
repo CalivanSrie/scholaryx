@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -33,10 +33,10 @@ document.body.append(main);
 const room = main.querySelector('.container');
 `;
 
-function run(dir, body) {
+function run(dir, body, env = {}) {
   const file = path.join(dir, `run-${Math.random().toString(36).slice(2)}.mjs`);
   fs.writeFileSync(file, `${START}const out = await (async () => {\n${body}\n})();\nconsole.log(JSON.stringify(out));\nprocess.exit(0);\n`);
-  const r = spawnSync(process.execPath, [file], { env: { ...process.env, TZ: 'Asia/Bangkok' }, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(process.execPath, [file], { env: { ...process.env, TZ: 'Asia/Bangkok', ...env }, encoding: 'utf8', timeout: 30000 });
   if (r.status !== 0) throw new Error(`page script run failed: ${r.stderr || r.stdout}`);
   return JSON.parse(r.stdout.trim().split('\n').pop());
 }
@@ -379,6 +379,235 @@ async function uiux1A1Checks({ check, root }) {
       assert.deepEqual(out, { went: [['replace', '/staff']], asks: false });
     });
 
+    const ENDED = `const end = (url = '/api/me', method = 'GET') => replies.unshift({ method, url, status: 401, data: { error: 'unauthorized' } });
+      const seen = () => [...document.body.children].filter((el) => el !== box() && shown(el)).length;
+      const sendAndEnd = async () => {
+        end('/api/issues', 'POST');
+        submit(form);
+        await until(() => box() || went.length);
+        await tick(20);
+      };
+      const tryToClose = () => {
+        const esc = new Event('cancel');
+        box().dispatchEvent(esc);
+        if (!esc.defaultPrevented) box().close();
+        if (box()) box().close();
+        const way = box() && box().querySelector('button[type="button"]');
+        if (way) press(way);
+      };
+      const area = form.querySelector('textarea');`;
+    await check('session end: while the box asks to sign in, nothing of the page is shown, not even an open pop-up; Esc and closing do not bring it back, being offline changes nothing, and the same person gets the page and the text back', async () => {
+      const out = run(dir, `${TYPED}${ENDED}
+        area.typeIn('หลอดไฟเสีย');
+        const popup = h('dialog', {}, 'ข้อมูลในกล่องของหน้า');
+        const away = h('div', { hidden: true }, 'x');
+        document.body.append(popup, away);
+        popup.showModal();
+        const before = seen();
+        const boxOf = () => [...document.querySelectorAll('dialog[open]')].find((x) => x !== popup);
+        end('/api/issues', 'POST');
+        submit(form);
+        await until(boxOf);
+        await tick(20);
+        const ended = [shown(form), shown(popup)];
+        const esc = new Event('cancel');
+        boxOf().dispatchEvent(esc);
+        boxOf().close();
+        const closed = [esc.defaultPrevented, Boolean(boxOf()), shown(form)];
+        const answer = { url: '/api/me', offline: true };
+        replies.unshift(answer);
+        dispatchEvent(new Event('focus'));
+        await tick(40);
+        const offline = [Boolean(boxOf()), shown(form)];
+        replies.splice(replies.indexOf(answer), 1);
+        dispatchEvent(new Event('focus'));
+        await tick(40);
+        return { before: before > 1, ended, closed, offline, back: [Boolean(boxOf()), shown(form), shown(popup), shown(away), area.value], went };`);
+      assert.deepEqual(out, { before: true, ended: [false, false], closed: [true, true, false], offline: [true, false], back: [false, true, true, false, 'หลอดไฟเสีย'], went: [] });
+    });
+
+    await check('session end asvs3 14.3.1: once the session has ended nothing of the person is left in the document, not even hidden; the same person gets it all back, with the pop-up, the text and the places they had scrolled to', async () => {
+      const out = run(dir, `${TYPED}${ENDED}
+        const watchers = [];
+        globalThis.MutationObserver = class { constructor(fn) { watchers.push(fn); } observe() {} disconnect() {} };
+        area.typeIn('เรื่องส่วนตัว');
+        form.before(h('p', {}, 'สมชาย ใจดี'));
+        const list = form.parentElement;
+        list.scrollTop = 120;
+        const popup = h('dialog', {}, 'เลขบัญชี 123');
+        document.body.append(popup);
+        popup.showModal();
+        const boxOf = () => [...document.querySelectorAll('dialog[open]')].find((x) => x !== popup);
+        const held = () => [document.body.textContent.includes('สมชาย ใจดี'), document.body.textContent.includes('เลขบัญชี'), document.querySelectorAll('textarea').length > 0];
+        const before = held();
+        end('/api/issues', 'POST');
+        submit(form);
+        await until(boxOf);
+        await tick(20);
+        document.body.append(h('p', {}, 'มาทีหลัง สมชาย ใจดี'));
+        for (const fn of watchers) fn();
+        await tick(20);
+        const ended = [...held(), area.value];
+        list.scrollTop = 0;
+        replies.shift();
+        dispatchEvent(new Event('focus'));
+        await tick(40);
+        return { before, ended, back: [...held(), area.value, popup.open, list.scrollTop, Boolean(boxOf())] };`);
+      assert.deepEqual(out, { before: [true, true, true], ended: [false, false, false, 'เรื่องส่วนตัว'], back: [true, true, true, 'เรื่องส่วนตัว', true, 120, false] });
+    });
+
+    await check('student record asvs3 14.2.6: religion, blood group, disability and family income are covered until the person asks for each of them, and other rows are not', async () => {
+      const out = run(dir, `const { staticRow } = await js('components/record/view.js');
+        const row = (f, text, alt) => staticRow({ name: { th: 'ชื่อแถว', en: 'Row' }, ...f }, text, alt);
+        const rows = [row({ sensitive: true }, 'พุทธ', 'Buddhist'), row({ income: true }, '150,000'), row({}, 'กรุงเทพฯ')];
+        room.append(...rows);
+        const texts = () => rows.map((r) => r.textContent);
+        const before = texts();
+        const buttons = rows.map((r) => r.querySelector('button'));
+        press(buttons[0]);
+        return { before, buttons: buttons.map((b) => (b ? b.getAttribute('aria-label') : null)), after: texts(), empty: row({ sensitive: true }, '').querySelector('button') === null };`);
+      assert.ok(!out.before[0].includes('พุทธ') && !out.before[0].includes('Buddhist') && !out.before[1].includes('150,000') && out.before[2].includes('กรุงเทพฯ'), JSON.stringify(out));
+      assert.deepEqual(out.buttons, ['แสดงชื่อแถว', 'แสดงชื่อแถว', null]);
+      assert.ok(out.after[0].includes('พุทธ') && out.after[0].includes('Buddhist') && !out.after[1].includes('150,000'), JSON.stringify(out));
+      assert.equal(out.empty, true);
+    });
+
+    await check('session end: trying to close the box first does not let the next person see the page of the person before', async () => {
+      const out = run(dir, `${TYPED}${ENDED}
+        area.typeIn('เรื่องส่วนตัว');
+        await sendAndEnd();
+        tryToClose();
+        const closed = seen();
+        replies.unshift({ url: '/api/me', data: { ...PERSON, user: { id: 'u2', name: 'อีกคน' }, home: '/staff' } });
+        dispatchEvent(new Event('focus'));
+        await tick(40);
+        return { closed, now: seen(), went };`);
+      assert.deepEqual(out, { closed: 0, now: 0, went: [['replace', '/staff']] });
+    });
+
+    await check('session end: a sign-out in another tab reaches this one: it goes to the sign-in page, or hides the page when something is typed; a tab that still has its session, or is offline, stays as it is', async () => {
+      const told = (typed, reply) => run(dir, `${TYPED}${ENDED}
+        ${typed ? "area.typeIn('ยังไม่ส่ง');" : ''}
+        ${reply}
+        const other = new BroadcastChannel('scx-session');
+        other.postMessage({ person: '' });
+        await tick(80);
+        return { seen: seen() > 0, box: Boolean(box()), went: went.map((x) => x[1].split('?')[0]) };`);
+      assert.deepEqual(told(false, 'end();'), { seen: false, box: false, went: ['/login'] });
+      assert.deepEqual(told(true, 'end();'), { seen: false, box: true, went: [] });
+      assert.deepEqual(told(true, "replies.unshift({ url: '/api/me', data: { ...PERSON, user: { id: 'u2' }, home: '/staff' } });"), { seen: false, box: false, went: ['/staff'] });
+      assert.deepEqual(told(true, ''), { seen: true, box: false, went: [] });
+      assert.deepEqual(told(true, "replies.unshift({ url: '/api/me', offline: true });"), { seen: true, box: false, went: [] });
+      assert.deepEqual(told(true, "replies.unshift({ url: '/api/me', status: 503, data: { error: 'busy' } });"), { seen: true, box: false, went: [] });
+    });
+
+    await check('session end: a tab that is looked at again, or that the back button brings back from the memory of the browser, asks the server who is signed in; the one from the back button shows nothing until then', async () => {
+      const looked = run(dir, `${TYPED}${ENDED}
+        end();
+        document.dispatchEvent(new Event('visibilitychange'));
+        await tick(40);
+        return { seen: seen(), went: went.length };`);
+      assert.deepEqual(looked, { seen: 0, went: 1 });
+      const back = (reply) => run(dir, `${TYPED}${ENDED}
+        ${reply}
+        dispatchEvent(new Event('pageshow', { persisted: true }));
+        const first = seen();
+        await tick(60);
+        return { first, later: seen() > 0, went: went.length };`);
+      assert.deepEqual(back('end();'), { first: 0, later: false, went: 1 });
+      assert.deepEqual(back(''), { first: 0, later: true, went: 0 });
+      assert.deepEqual(back("replies.unshift({ url: '/api/me', offline: true });"), { first: 0, later: true, went: 0 });
+    });
+
+    await check('session end: signing out, or being away too long, with text that is not sent hides the page even when the person stays on it at the question of the browser', async () => {
+      const out = run(dir, `globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+        ${TYPED}${ENDED}
+        area.typeIn('ยังไม่ส่ง');
+        replies.push({ method: 'POST', url: '/api/auth/logout', data: { ok: true } });
+        const heard = [];
+        const other = new BroadcastChannel('scx-session');
+        other.addEventListener('message', (e) => heard.push(e.data.person));
+        press(document.querySelectorAll('#app-nav button').find((b) => b.textContent.includes('ออกจากระบบ')));
+        await until(() => went.length);
+        await tick(40);
+        return { seen: seen(), box: Boolean(box()), went, heard, text: area.value };`);
+      assert.deepEqual(out, { seen: 0, box: true, went: [['replace', '/login']], heard: [''], text: 'ยังไม่ส่ง' });
+      const idle = run(dir, `${TYPED}${ENDED}
+        area.typeIn('ยังไม่ส่ง');
+        const { watchIdle } = await js('core/guards.js');
+        watchIdle(30);
+        const real = Date.now;
+        Date.now = () => real() + 29 * 60 * 1000;
+        await until(() => box());
+        const warned = box().querySelector('h2').textContent;
+        Date.now = () => real() + 31 * 60 * 1000;
+        await until(() => box() && box().querySelector('#session-title'));
+        await tick(20);
+        return { warned, boxes: document.querySelectorAll('dialog').length, seen: seen(), went, text: area.value };`);
+      assert.deepEqual(idle, { warned: 'ยังใช้งานอยู่หรือไม่', boxes: 1, seen: 0, went: [], text: 'ยังไม่ส่ง' });
+    });
+
+    await check('session end: a page left open without a touch is hidden when its session runs out, stays hidden while the server cannot be reached, and goes on when the session still lives', async () => {
+      const left = (reply, more = '') => run(dir, `${PAGE_START}
+        replies.push({ url: '/api/issues/options', data: { categories: [], campuses: [], units: [] } });
+        await openPage('issues', '/issues#new', { issues: { report: true, own: true }, sessionEndsIn: 0.2 });
+        const seen = () => [...document.body.children].filter(shown).length;
+        const before = seen() > 0;
+        const asked = sent('GET', '/api/me').length;
+        ${reply}
+        await until(() => sent('GET', '/api/me').length > asked);
+        await tick(40);
+        ${more}
+        return { before, seen: seen() > 0, went: went.length };`);
+      const looks = "document.dispatchEvent(new Event('visibilitychange')); await tick(40);";
+      assert.deepEqual(left("replies.unshift({ url: '/api/me', status: 401, data: { error: 'unauthorized' } });"), { before: true, seen: false, went: 1 });
+      assert.deepEqual(left("replies.unshift({ url: '/api/me', offline: true });", looks), { before: true, seen: false, went: 0 });
+      assert.deepEqual(left("replies.unshift({ url: '/api/me', data: { ...PERSON, sessionEndsIn: 3600 } });"), { before: true, seen: true, went: 0 });
+    });
+
+    await check('session end: signing out in the phone app also drops the calendar file and the photos the app still holds; an older app without that way still signs out', async () => {
+      const out = (answer) => run(dir, `const asked = [];
+        window.Capacitor = { PluginHeaders: [{ name: 'ScxShell' }], nativePromise: (...a) => { asked.push(a); return ${answer}; } };
+        const { signedOut } = await js('core/session-end.js');
+        signedOut();
+        await tick(20);
+        return { asked, went };`, { SCX_PAGE_AGENT: 'ScholaryxApp/1.0' });
+      for (const answer of ['Promise.resolve()', "Promise.reject(new Error('not implemented'))"]) assert.deepEqual(out(answer), { asked: [['ScxShell', 'dropFiles', {}]], went: [['replace', '/login']] });
+    });
+
+    await check('contact links: an address with "?" or "&" in it cannot add receivers or text to the mail', async () => {
+      const out = run(dir, `const { mailHref } = await js('core/dom.js');
+        return [mailHref('somchai@uni.example'), mailHref('a?bcc=x&body=y@uni.example')];`);
+      assert.deepEqual(out, ['mailto:somchai@uni.example', 'mailto:a%3Fbcc%3Dx%26body%3Dy@uni.example']);
+      const raw = scriptsUnder(path.join(root, 'public', 'js')).filter((f) => /`mailto:\$\{(?!encodeURIComponent)/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.basename(f));
+      assert.deepEqual(raw, [], 'every page makes its mail links with mailHref');
+    });
+
+    await check('session end: in the phone app, which has no second tab, the box itself takes the password, so the text is not lost', async () => {
+      const out = run(dir, `${TYPED}${ENDED}
+        area.typeIn('ยังไม่ส่ง');
+        await sendAndEnd();
+        await until(() => box().querySelector('form'));
+        const sign = box().querySelector('form');
+        const words = () => sign.querySelector('[role="alert"]').textContent;
+        submit(sign);
+        await tick(20);
+        const empty = words();
+        const answer = { method: 'POST', url: '/api/auth/login', status: 401, data: { error: 'invalid_credentials' } };
+        replies.unshift(answer);
+        const [name, password] = sign.querySelectorAll('input');
+        name.typeIn('64000001');
+        password.typeIn('x');
+        submit(sign);
+        await tick(40);
+        const wrong = [words(), Boolean(box()), seen(), went.length];
+        Object.assign(answer, { status: 200, data: { home: '/home' } });
+        submit(sign);
+        await tick(60);
+        return { empty: Boolean(empty), wrong: [wrong[0] !== empty, ...wrong.slice(1)], sent: sent('POST', '/api/auth/login').length, left: password.value, open: Boolean(box()), there: shown(form), text: area.value, went };`, { SCX_PAGE_AGENT: 'ScholaryxApp/1.0' });
+      assert.deepEqual(out, { empty: true, wrong: [true, true, 0, 0], sent: 2, left: '', open: false, there: true, text: 'ยังไม่ส่ง', went: [] });
+    });
+
     await check('uiux1 a1: the session ends with nothing typed: the sign-in page says why and leads back to the same page', async () => {
       const out = run(dir, `${TYPED}
         const { api } = await js('core/api.js');
@@ -472,4 +701,4 @@ async function uiux1A1Checks({ check, root }) {
   }
 }
 
-module.exports = { uiux1A1Checks };
+module.exports = { uiux1A1Checks, stage, run };

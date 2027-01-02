@@ -75,7 +75,7 @@ async function startSite(root, mode) {
 
 function raw(port, url, headers = {}, method = 'GET') {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers: { 'User-Agent': 'node', ...headers } }, (res) => {
       const parts = [];
       res.on('data', (d) => parts.push(d));
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) }));
@@ -94,6 +94,7 @@ function cspProblems(csp) {
   if (/'unsafe-inline'|'unsafe-eval'|'sha(256|384|512)-|'nonce-/.test(csp)) out.push('inline allowance');
   for (const part of csp.split(';').map((s) => s.trim()).filter(Boolean)) {
     const [name, ...values] = part.split(/\s+/);
+    if (part === 'report-uri /csp-report') continue;
     for (const v of values) if (!/^'[a-z-]+'$/.test(v) && !['data:', 'blob:'].includes(v)) out.push(`${name} ${v}`);
   }
   return out;

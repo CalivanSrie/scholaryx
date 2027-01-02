@@ -32,6 +32,7 @@ registerType('exam-slots', {
   permission: 'exams.manage',
   name: { en: 'Exam slots', th: 'รายการสอบ' },
   maxRows: 5000,
+  hiddenIds: ['section_id'],
   columns: [
     { key: 'term_id', required: true, type: 'text', max: 13, name: { en: 'Term', th: 'ภาคเรียน' }, help: { en: 'Year and term code, for example 2569-1.', th: 'ปีและรหัสภาค เช่น 2569-1' }, example: '2569-1' },
     { key: 'section_id', required: true, type: 'text', max: 80, name: { en: 'Section ID', th: 'รหัสกลุ่มเรียน' }, help: { en: 'The section as term|course|section.', th: 'กลุ่มเรียนแบบ ภาค|รายวิชา|กลุ่ม' }, example: '2569-1|CS101|01' },
@@ -48,8 +49,9 @@ registerType('exam-slots', {
     const termId = norm(typed.term_id);
     if (!AR.TERM_ID.test(termId)) return { errors: [{ column: 'term_id', code: 'invalid' }] };
     const section = await ctx.db.getSection(norm(typed.section_id));
-    if (!section || section.termId !== termId) return { errors: [{ column: 'section_id', code: 'unknown_reference' }] };
+    if (!section) return { errors: [{ column: 'section_id', code: 'unknown_reference' }] };
     if (!serviceOf(ctx).can(ctx.user, 'exams.manage', { unitId: section.unitId || null })) return { errors: [{ column: 'section_id', code: 'out_of_scope' }] };
+    if (section.termId !== termId) return { errors: [{ column: 'section_id', code: 'unknown_reference', own: true }] };
     const kind = norm(typed.kind);
     if (!KINDS.includes(kind) || kind === 'makeup') return { errors: [{ column: 'kind', code: 'invalid' }] };
     const start = norm(typed.start);

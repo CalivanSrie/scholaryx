@@ -4,6 +4,7 @@ const money = require('../money');
 const L = require('./ledger');
 const promptpay = require('./promptpay');
 
+const entryShown = (e) => ({ seq: e.seq, kind: e.kind, invoiceId: e.invoiceId, amountSatang: e.amountSatang, at: e.at, by: e.by });
 const CREDIT_LABEL = { scholarship: { en: 'Scholarship', th: 'ทุนการศึกษา' } };
 
 module.exports = function views(svc) {
@@ -177,7 +178,7 @@ module.exports = function views(svc) {
     return {
       student: svc.person(student), ...e4(base), invoices: base.bal.invoices.map((i) => svc.pubInvoice(i, true)),
       payments: list.map((p) => ({ ...svc.pubPayment(p, true), recorder: nameOf(p.recordedBy), decider: nameOf(p.decidedBy) })),
-      entries: entries.map((e) => ({ seq: e.seq, kind: e.kind, invoiceId: e.invoiceId, amountSatang: e.amountSatang, at: e.at, by: e.by })),
+      entries: entries.map(entryShown),
       plans: plans.map(svc.pubPlan), collect: svc.rights.collects(user, student), manage: svc.rights.manages(user, student.orgUnitId),
     };
   };
@@ -208,7 +209,7 @@ module.exports = function views(svc) {
     if (!invoice || !student || !svc.rights.sees(user, student)) throw svc.fail(404, 'not_found');
     const [plan] = await db.listFeePlans({ invoiceId: invoice.id, status: ['pending', 'approved'], limit: 1 });
     const [list, entries] = await Promise.all([db.listFeePayments({ invoiceId: invoice.id, limit: 200 }), db.listFeeEntries({ invoiceId: invoice.id, limit: 500 })]);
-    return { invoice: { ...svc.pubInvoice({ ...invoice, plan: plan || null }, true), student: svc.person(student) }, payments: list.map((p) => svc.pubPayment(p, true)), entries };
+    return { invoice: { ...svc.pubInvoice({ ...invoice, plan: plan || null }, true), student: svc.person(student) }, payments: list.map((p) => svc.pubPayment(p, true)), entries: entries.map(entryShown) };
   };
 
   svc.officePayments = async (user, query) => {

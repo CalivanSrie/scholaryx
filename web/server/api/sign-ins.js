@@ -3,6 +3,7 @@
 const { HttpError, str } = require('../lib/http');
 const { RETENTION_DAYS } = require('../lib/sign-ins');
 const { createJobs } = require('../lib/jobs');
+const { warnOfExpiry } = require('../lib/known-secrets');
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const validMonth = (month) => MONTH.test(month) && Number(month.slice(0, 4)) >= 1970 && Number(month.slice(0, 4)) <= 9998;
@@ -21,6 +22,7 @@ function register(route, ctx) {
   const demo = ctx.siteMode === 'demo';
   ctx.jobs = ctx.jobs || createJobs({ privateDir: settings.privateDir, features: () => ctx.features, start: process.env.SCX_JOBS !== '0', db: ctx.db, fresh: ctx.fresh });
   if (!ctx.jobs.has('signins.cleanup')) ctx.jobs.every('signins.cleanup', { minutes: 360, feature: 'signInStats' }, () => signIns.prune());
+  if (!demo && !ctx.jobs.has('signins.expiring')) ctx.jobs.every('signins.expiring', { minutes: 720 }, () => warnOfExpiry(ctx));
 
   const ready = () => typeof db.listSignIns === 'function' && typeof db.signInMonths === 'function';
   const offsetOf = (query) => {

@@ -35,8 +35,16 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { createRateLimiter } = require('./rate-limit');
 const { sweepEvery } = require('./timers');
+const { withFileLock, renameOver, isShared } = require('./file-lock');
+const { createTurns } = require('./turns');
 
 const TIMEOUT_MS = 20000;
+const DELIVERY_MS = 2 * 60e3;
+const AT_ONCE = 4;
+const WAITING_MOST = 2000;
+const CLAIM_MS = 5 * 60e3;
+const SAVE_WAIT_MS = 2000;
+const SAVE_AGAIN_MS = 2000;
 const QUEUE_MAX = 2000;
 const QUEUE_PRIORITY_MAX = 500;
 const QUEUE_PER_ADDRESS = 5;
@@ -74,17 +82,25 @@ function headerText(s) {
   return /^[\x20-\x7e]*$/.test(clean) ? clean : `=?UTF-8?B?${Buffer.from(clean, 'utf8').toString('base64')}?=`;
 }
 
+const MAX_REPLY = 64 * 1024;
+const ADDRESS = /^[^\s@<>"',;:()[\]\\\p{Cc}]+@[^\s@<>"',;:()[\]\\\p{Cc}]+\.[^\s@<>"',;:()[\]\\\p{Cc}]+$/u;
+
 function address(s) {
-  const clean = String(s || '').replace(/[\r\n<>]/g, '').trim();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) ? clean : '';
+  const clean = String(s || '').trim();
+  return clean.length <= 254 && ADDRESS.test(clean) ? clean : '';
 }
 
 /** Talks SMTP over one socket: send a line, wait for the reply code. */
 function session(socket) {
   let buffer = '';
   let waiting = null;
+  let ended = null;
   const onData = (chunk) => {
     buffer += chunk.toString('utf8');
+    if (buffer.length > MAX_REPLY) {
+      socket.destroy(new Error('SMTP reply too long'));
+      return;
+    }
     // A full reply ends with a line "250 text" (code + space), after any "250-text" lines.
     const m = buffer.match(/(?:^|\r\n)(\d{3}) [^\r\n]*\r\n$/);
     if (m && waiting) {
@@ -96,6 +112,7 @@ function session(socket) {
     }
   };
   const onError = (err) => {
+    ended = ended || err;
     if (!waiting) return;
     const w = waiting;
     waiting = null;
@@ -106,7 +123,8 @@ function session(socket) {
   socket.on('error', onError);
   socket.on('close', onClose);
   const read = () => new Promise((resolve, reject) => {
-    waiting = { resolve, reject };
+    if (ended) reject(ended);
+    else waiting = { resolve, reject };
   });
   return {
     read,
@@ -125,10 +143,11 @@ function session(socket) {
   };
 }
 
-function connect(cfg, insecure) {
+function connect(cfg, insecure, line) {
   return new Promise((resolve, reject) => {
     const opts = { host: cfg.host, port: cfg.port, servername: cfg.host, rejectUnauthorized: !insecure };
     const socket = cfg.secure ? tls.connect(opts) : net.connect(opts);
+    line.socket = socket;
     socket.setTimeout(TIMEOUT_MS, () => socket.destroy(new Error('SMTP timed out')));
     socket.once(cfg.secure ? 'secureConnect' : 'connect', () => resolve(socket));
     socket.once('error', reject);
@@ -148,8 +167,18 @@ function mimeBody(text, html) {
   };
 }
 
-async function deliver(cfg, { from, to, subject, text, html = '' }, insecure) {
-  let socket = await connect(cfg, insecure);
+async function deliver(cfg, message, insecure, longestMs) {
+  const line = { socket: null };
+  const limit = setTimeout(() => line.socket.destroy(new Error('SMTP took too long')), longestMs);
+  try {
+    await talk(cfg, message, insecure, line);
+  } finally {
+    clearTimeout(limit);
+  }
+}
+
+async function talk(cfg, { from, to, subject, text, html = '' }, insecure, line) {
+  let socket = await connect(cfg, insecure, line);
   let stage = 'server';
   try {
     let s = session(socket);
@@ -162,6 +191,7 @@ async function deliver(cfg, { from, to, subject, text, html = '' }, insecure) {
         s.detach();
         socket = await new Promise((resolve, reject) => {
           const up = tls.connect({ socket, servername: cfg.host, rejectUnauthorized: !insecure }, () => resolve(up));
+          line.socket = up;
           up.once('error', reject);
         });
         s = session(socket);
@@ -227,32 +257,136 @@ function createQueue(file, report = () => {}) {
   const keyOf = (i) => i.msg.to.toLowerCase();
   const share = (i) => i.priority === true;
   const lone = (i) => i.refused === true || i.alone === true;
+  const me = `${os.hostname().slice(0, 60)}:${process.pid}:${crypto.randomBytes(6).toString('hex')}`;
+  const elsewhere = (i) => Boolean(i.claim && i.claim.by !== me && Date.parse(i.claim.until) > Date.now());
+  const unsaved = new Map();
+  const gone = new Set();
   let items = [];
-  if (file) {
+  let seen = '';
+  let again = null;
+
+  function read() {
     try {
       const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-      items = Array.isArray(saved.items) ? saved.items.filter(valid) : [];
+      return saved && Array.isArray(saved.items) ? saved.items.filter(valid) : [];
     } catch (err) {
-      if (err.code !== 'ENOENT') console.warn(`[mail] the queue of notices could not be read: ${err.message}`);
+      if (err.code === 'ENOENT') return [];
+      console.warn(`[mail] the queue of notices could not be read: ${err.message}`);
+      if (err instanceof SyntaxError || !isShared(file)) return [];
+      throw err;
     }
   }
-  function save() {
-    if (!file) return;
+  if (file) items = read();
+
+  function write(still = () => {}) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ items }), { mode: 0o600 });
+    still();
+    renameOver(tmp, file);
+  }
+
+  const stamp = () => {
+    const st = fs.statSync(file, { throwIfNoEntry: false });
+    return st ? `${st.ino}:${st.size}:${st.mtimeMs}` : '';
+  };
+
+  function withUnsaved(list) {
+    const out = list.filter((i) => !gone.has(i.id)).map((i) => (unsaved.has(i.id) ? unsaved.get(i.id).item : i));
+    const there = new Set(out.map((i) => i.id));
+    for (const { item, added } of unsaved.values()) if (added && !there.has(item.id)) out.push(item);
+    return out;
+  }
+
+  function saveAgain() {
+    if (again) return;
+    again = setTimeout(() => {
+      again = null;
+      if (gone.size || unsaved.size) change(() => true);
+    }, SAVE_AGAIN_MS);
+    again.unref();
+  }
+
+  function change(work) {
+    if (!isShared(file)) {
+      if (work() === false || !file) return true;
+      try {
+        write();
+      } catch (err) {
+        console.warn(`[mail] the queue of notices could not be saved: ${err.message}`);
+      }
+      return true;
+    }
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ items }), { mode: 0o600 });
-      fs.renameSync(tmp, file);
+      withFileLock(`${file}.lock`, (still) => {
+        items = withUnsaved(read());
+        if (work() === false && !unsaved.size && !gone.size) return;
+        write(still);
+        seen = stamp();
+        unsaved.clear();
+        gone.clear();
+      }, { waitMs: SAVE_WAIT_MS });
+      return true;
     } catch (err) {
-      console.warn(`[mail] the queue of notices could not be saved: ${err.message}`);
+      console.warn(`[mail] the queue of notices could not be saved now, trying again: ${err.message}`);
+      saveAgain();
+      return false;
     }
   }
+
+  function look() {
+    if (!isShared(file)) return items;
+    try {
+      const now = stamp();
+      if (now !== seen) {
+        items = withUnsaved(read());
+        seen = now;
+      }
+    } catch {
+      seen = '';
+    }
+    return items;
+  }
+
+  function place(item) {
+    const to = keyOf(item);
+    const priority = share(item);
+    if (items.filter((i) => keyOf(i) === to && share(i) === priority && i.refused !== true).length >= QUEUE_PER_ADDRESS) {
+      report({ to, reason: 'full' });
+      return false;
+    }
+    const own = items.filter((i) => share(i) === priority);
+    if (own.length >= (priority ? QUEUE_PRIORITY_MAX : QUEUE_MAX)) {
+      const sizes = new Map();
+      const first = new Map();
+      for (const i of own) {
+        if (i.refused !== true && !first.has(keyOf(i))) first.set(keyOf(i), i);
+        sizes.set(keyOf(i), (sizes.get(keyOf(i)) || 0) + 1);
+      }
+      let out = null;
+      for (const i of own) {
+        if (first.get(keyOf(i)) === i || elsewhere(i)) continue;
+        if (!out || sizes.get(keyOf(i)) > sizes.get(keyOf(out))) out = i;
+      }
+      if (!out) {
+        report({ to, reason: 'full' });
+        return false;
+      }
+      items = items.filter((i) => i !== out);
+      if (isShared(file)) gone.add(out.id);
+      report({ to: keyOf(out), reason: 'evicted' });
+    }
+    items.push(item);
+    return true;
+  }
+
   return {
-    list: () => items,
+    list: look,
     units() {
       const by = new Map();
       const list = [];
-      items.forEach((item, i) => {
+      look().filter((item) => !elsewhere(item)).forEach((item, i) => {
         const to = keyOf(item);
         let unit = lone(item) ? null : by.get(to);
         if (!unit) {
@@ -266,52 +400,62 @@ function createQueue(file, report = () => {}) {
       return list.sort((a, b) => Number(b.priority) - Number(a.priority) || a.i - b.i);
     },
     add(msg, priority = false) {
-      const to = msg.to.toLowerCase();
-      if (items.filter((i) => keyOf(i) === to && share(i) === priority && i.refused !== true).length >= QUEUE_PER_ADDRESS) {
-        report({ to, reason: 'full' });
-        return false;
-      }
-      const own = items.filter((i) => share(i) === priority);
-      if (own.length >= (priority ? QUEUE_PRIORITY_MAX : QUEUE_MAX)) {
-        const sizes = new Map();
-        const first = new Map();
-        for (const i of own) {
-          if (i.refused !== true && !first.has(keyOf(i))) first.set(keyOf(i), i);
-          sizes.set(keyOf(i), (sizes.get(keyOf(i)) || 0) + 1);
-        }
-        let out = null;
-        for (const i of own) {
-          if (first.get(keyOf(i)) === i) continue;
-          if (!out || sizes.get(keyOf(i)) > sizes.get(keyOf(out))) out = i;
-        }
-        if (!out) {
-          report({ to, reason: 'full' });
-          return false;
-        }
-        items = items.filter((i) => i !== out);
-        report({ to: keyOf(out), reason: 'evicted' });
-      }
-      items.push({ id: crypto.randomUUID(), at: new Date().toISOString(), tries: 0, ...(priority ? { priority: true } : {}), msg });
-      save();
-      return true;
+      const item = { id: crypto.randomUUID(), at: new Date().toISOString(), tries: 0, ...(priority ? { priority: true } : {}), msg };
+      let placed = null;
+      const saved = change(() => {
+        placed = place(item);
+        return placed;
+      });
+      if (saved) return placed;
+      if (placed === null) placed = place(item);
+      if (placed) unsaved.set(item.id, { item, added: true });
+      return placed;
+    },
+    claim(batch) {
+      if (!isShared(file)) return true;
+      let mine = false;
+      const saved = change(() => {
+        const found = batch.map((b) => items.find((i) => i.id === b.id));
+        if (found.some((i, n) => !i || elsewhere(i) || i.tries !== batch[n].tries || i.next !== batch[n].next)) return false;
+        const claim = { by: me, until: new Date(Date.now() + CLAIM_MS).toISOString() };
+        for (const i of found) i.claim = claim;
+        mine = true;
+        return true;
+      });
+      return saved && mine;
+    },
+    keep(batch) {
+      const ours = new Map(batch.map((i) => [i.id, i]));
+      for (const i of batch) delete i.claim;
+      const saved = change(() => { items = items.map((i) => ours.get(i.id) || i); });
+      if (!saved) for (const item of batch) unsaved.set(item.id, { item, added: Boolean(unsaved.get(item.id) && unsaved.get(item.id).added) });
     },
     drop(ids) {
-      items = items.filter((i) => !ids.includes(i.id));
-      save();
+      if (isShared(file)) {
+        for (const id of ids) {
+          gone.add(id);
+          unsaved.delete(id);
+        }
+      }
+      const saved = change(() => { items = items.filter((i) => !ids.includes(i.id)); });
+      if (!saved) items = items.filter((i) => !ids.includes(i.id));
     },
     expire(now = Date.now()) {
-      const keep = items.filter((i) => Date.parse(i.at) > now - QUEUE_DAYS * 24 * 3600e3);
-      if (keep.length === items.length) return;
-      const gone = items.filter((i) => !keep.includes(i));
-      items = keep;
-      save();
-      for (const i of gone) report({ to: keyOf(i), reason: 'expired', bounces: Number(i.bounces) || 0 });
+      const old = (i) => !(Date.parse(i.at) > now - QUEUE_DAYS * 24 * 3600e3) && !elsewhere(i);
+      if (!look().some(old)) return;
+      let ended = [];
+      const saved = change(() => {
+        ended = items.filter(old);
+        items = items.filter((i) => !old(i));
+        return ended.length > 0;
+      });
+      if (saved) for (const i of ended) report({ to: keyOf(i), reason: 'expired', bounces: Number(i.bounces) || 0 });
     },
-    save,
   };
 }
 
-function createMailer(env = process.env, { onlyDomain = null, queueFile = '', onDrop = null } = {}) {
+function createMailer(env = process.env, { onlyDomain = null, queueFile = '', onDrop = null, longestMs = DELIVERY_MS, waitingMost = WAITING_MOST } = {}) {
+  const turns = createTurns({ atOnce: AT_ONCE, waitingMost, full: () => new Error('mail_busy') });
   const cfg = parseUrl(env.SCX_SMTP_URL);
   const restricted = onlyDomain !== null;
   const allowedDomain = restricted ? String(onlyDomain || '').trim().toLowerCase().replace(/^@/, '') : '';
@@ -358,7 +502,7 @@ function createMailer(env = process.env, { onlyDomain = null, queueFile = '', on
    * opts.staff  true when that person works as staff or admin: SCX_MAIL_MAX_PER_STAFF instead of SCX_MAIL_MAX_PER_SENDER
    * opts.pool   'account' for "forgot password" (an allowance of its own), otherwise the general one
    */
-  async function sendNow({ to, subject, text, html = '' }, { actor = '', actorName = '', staff = false, pool = 'general' } = {}) {
+  async function sendNow({ to, subject, text, html = '' }, { actor = '', actorName = '', staff = false, pool = 'general', claim = null } = {}) {
     const rcpt = address(to);
     if (!enabled || !rcpt) return;
     if (restricted && rcpt.toLowerCase().split('@').pop() !== allowedDomain) {
@@ -384,7 +528,9 @@ function createMailer(env = process.env, { onlyDomain = null, queueFile = '', on
     }
     perAddress.hit(addressKey);
     try {
-      await deliver(cfg, { from, to: rcpt, subject, text, html }, insecure);
+      if (claim && !claim()) throw new Error('mail_elsewhere');
+      const go = () => deliver(cfg, { from, to: rcpt, subject, text, html }, insecure, longestMs);
+      await (kind === 'security' ? go() : turns.run(go, { first: kind === 'account' }));
     } catch (err) {
       if (kind === 'security') {
         total.undo(counted);
@@ -423,14 +569,14 @@ function createMailer(env = process.env, { onlyDomain = null, queueFile = '', on
         const batch = unit.items;
         if (batch.some((i) => i.next && Date.parse(i.next) > now)) continue;
         try {
-          await sendNow(merged(batch), { pool: 'security' });
+          await sendNow(merged(batch), { pool: 'security', claim: () => queue.claim(batch) });
           queue.drop(batch.map((i) => i.id));
         } catch (err) {
-          if (err.message === 'mail_limit_address') continue;
+          if (err.message === 'mail_limit_address' || err.message === 'mail_elsewhere') continue;
           if (LIMITS.has(err.message)) break;
           for (const item of batch) item.tries += 1;
           if (!err.recipient) {
-            queue.save();
+            queue.keep(batch);
             console.warn(`[mail] a notice waits to be tried again: ${err.message}`);
             break;
           }
@@ -439,7 +585,7 @@ function createMailer(env = process.env, { onlyDomain = null, queueFile = '', on
           if (err.content) {
             if (batch.length > 1) {
               for (const item of batch) item.alone = true;
-              queue.save();
+              queue.keep(batch);
               continue;
             }
             if (!batch[0].refused) {
@@ -460,7 +606,7 @@ function createMailer(env = process.env, { onlyDomain = null, queueFile = '', on
           const fails = Math.max(...left.map((i) => Number(i.fails) || 0)) + 1;
           const next = new Date(now + Math.min(BACKOFF_MAX_MS, RETRY_MS * 2 ** (fails - 1))).toISOString();
           for (const item of left) Object.assign(item, { fails, next });
-          queue.save();
+          queue.keep(left);
           console.warn(`[mail] ${left.length} notice(s) to ${hidden} wait until ${next}: ${err.message}`);
         }
       }
@@ -511,4 +657,4 @@ function createMailer(env = process.env, { onlyDomain = null, queueFile = '', on
   };
 }
 
-module.exports = { createMailer, headerText, parseUrl };
+module.exports = { createMailer, headerText, parseUrl, address };

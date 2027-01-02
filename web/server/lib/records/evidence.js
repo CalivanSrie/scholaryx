@@ -27,7 +27,7 @@ function createEvidenceStore(dir) {
     return full.startsWith(root + path.sep) ? full : null;
   };
 
-  async function save(owner, buffer, { room = async () => {}, alone = (fn) => fn() } = {}) {
+  async function save(owner, buffer, { room = async () => {}, alone = (fn) => fn(), turn = (write) => write() } = {}) {
     const type = await checkUpload(buffer, 'student');
     return alone(async () => {
       await room();
@@ -37,8 +37,10 @@ function createEvidenceStore(dir) {
         throw err;
       }
       const id = `ev_${crypto.randomBytes(16).toString('hex')}`;
-      await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
-      await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
+      await turn(async () => {
+        await fsp.mkdir(folderOf(owner), { recursive: true, mode: 0o700 });
+        await fsp.writeFile(fileOf(owner, id, type.ext), vault.seal('records', buffer), { mode: 0o600, flag: 'wx' });
+      });
       return { id, ext: type.ext, size: buffer.length, sha256: sha256(buffer) };
     });
   }

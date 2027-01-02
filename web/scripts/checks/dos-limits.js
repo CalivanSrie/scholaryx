@@ -24,7 +24,7 @@ async function dosLimitChecks({ check, call, upload, base, signIn, currentCookie
     const open = () => new Promise((resolve) => {
       const req = http.request({
         host: target.hostname, port: target.port, method: 'POST', path: '/api/requests/none/files',
-        headers: { Cookie: cookie, 'Content-Type': 'application/octet-stream', 'X-Scholaryx-Upload': '1', 'X-File-Name': 'a.pdf', 'Content-Length': 5000 },
+        headers: { Cookie: cookie, 'User-Agent': 'node', 'Content-Type': 'application/octet-stream', 'X-Scholaryx-Upload': '1', 'X-File-Name': 'a.pdf', 'Content-Length': 5000 },
       });
       req.on('error', () => {});
       req.write('%PDF-');

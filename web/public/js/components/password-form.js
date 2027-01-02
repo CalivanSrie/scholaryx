@@ -5,6 +5,7 @@ import { $ } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { toast } from '../core/toast.js';
 import { errorText } from '../core/errors.js';
+import { withProof } from './proof-dialog.js';
 
 const MIN = 10;
 
@@ -45,11 +46,12 @@ export function setUpPasswordForm({ required = false } = {}) {
     const button = form.querySelector('button[type="submit"]');
     button.setAttribute('aria-busy', 'true');
     try {
-      await api('/me/password', { method: 'POST', body: { current: current.value, next: next.value } });
+      await withProof((proof) => api('/me/password', { method: 'POST', body: { current: current.value, next: next.value, ...proof } }));
       form.reset();
       toast(t('password.changed'));
       if (required) location.replace(await api('/me').then((me) => me.home).catch(() => '/home'));
     } catch (err) {
+      if (err.code === 'cancelled') return;
       if (err.code === 'wrong_password') show(t('password.error.wrong'), current);
       else if (err.code === 'weak_password') show(t(`password.error.${(err.data && err.data.detail) || 'too_short'}`, { n: MIN }), next);
       else show(errorText(err));

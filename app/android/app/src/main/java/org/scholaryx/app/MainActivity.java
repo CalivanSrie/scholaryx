@@ -5,6 +5,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.webkit.CookieManager;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
@@ -91,6 +92,14 @@ public class MainActivity extends BridgeActivity {
     public void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         SignInPlugin.keep(state);
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (getBridge() != null) {
+            CookieManager.getInstance().flush();
+        }
     }
 
     private void openSignIn(Intent intent) {

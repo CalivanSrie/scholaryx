@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -282,7 +282,40 @@ async function signInChecks({ check }) {
     for (let i = 0; i < 50000; i += 1) limiter.take(`flood-${i}`);
     assert.ok(limiter.take('busy') > 0, 'still blocked');
     assert.equal(limiter.isBlocked('busy'), true);
-    assert.deepEqual([limiter.take('quiet'), limiter.take('quiet')], [0, 0], 'the oldest quiet key was forgotten');
+    assert.equal(limiter.take('quiet'), 0);
+    assert.ok(limiter.take('quiet') > 0, 'the use before the flood still counts');
+    assert.ok(limiter.kept() <= 50000 + 1024, `${limiter.kept()} counts kept`);
+  });
+
+  await check('rate limits: with every count in use, new keys share a fixed number of counts, so more addresses do not give more tries, and room comes back when the window ends', async () => {
+    const { createRateLimiter } = require('../../server/lib/rate-limit');
+    const real = Date.now;
+    let now = real();
+    Date.now = () => now;
+    try {
+      const limiter = createRateLimiter({ max: 2, windowMinutes: 10, maxKeys: 100 });
+      for (let i = 0; i < 100; i += 1) limiter.take(`first-${i}`);
+      let given = 0;
+      for (let i = 0; i < 40000; i += 1) if (!limiter.take(`later-${i}`)) given += 1;
+      assert.ok(given <= 1024 * 10 * 2, `${given} tries for 40000 new addresses`);
+      assert.ok(limiter.kept() <= 100 + 1024, `${limiter.kept()} counts kept`);
+      now += 10 * 60000 + 1000;
+      assert.deepEqual([limiter.take('later-1'), limiter.take('later-1')], [0, 0]);
+      assert.ok(limiter.take('later-1') > 0, 'counted on its own again');
+
+      const wide = createRateLimiter({ max: 3, windowMinutes: 10, maxKeys: 50 });
+      const from = (n) => `2001:db8:77:${n.toString(16)}::1`;
+      for (let i = 0; i < 50; i += 1) wide.take(from(i));
+      let more = 0;
+      for (let i = 50; i < 5000; i += 1) if (!wide.take(from(i))) more += 1;
+      assert.equal(more, 30, 'the networks of one provider line share one count');
+      const others = Array.from({ length: 20 }, (_, i) => wide.take(`203.0.113.${i + 1}`));
+      assert.ok(others.filter((w) => w === 0).length >= 15, 'people elsewhere still get in');
+      wide.undo(from(4999));
+      assert.equal(wide.take(from(4999)), 0, 'one given back');
+    } finally {
+      Date.now = real;
+    }
   });
 
   await check('rate limits: the count of accounts tried per address has the same ceiling, and an address at its limit stays blocked', async () => {
@@ -294,7 +327,10 @@ async function signInChecks({ check }) {
     for (let i = 0; i < 100; i += 1) spread.add(`flood-${i}`, 'a');
     assert.equal(spread.isBlocked('busy', 'c'), true, 'still blocked');
     spread.add('quiet', 'b');
-    assert.equal(spread.isBlocked('quiet', 'c'), false, 'the oldest quiet key was forgotten');
+    assert.equal(spread.isBlocked('quiet', 'c'), true, 'the account tried before the flood still counts');
+    assert.ok(spread.kept() <= 20 + 1024);
+    for (let i = 0; i < 90000; i += 1) spread.add(`more-${i}`, 'a');
+    assert.equal(spread.isBlocked('one-more', 'b'), true, 'new addresses do not give more accounts to try');
   });
 
   await check('rate limits: the number of sign-ins waiting for a code has a ceiling, and the oldest wait ends first', async () => {
@@ -358,7 +394,7 @@ async function passkeyChecks({ check }) {
   });
 
   for (const [label, url, body] of [
-    ['a two-step reset', '/api/admin/users/:id/2fa/reset', {}],
+    ['a two-step reset', '/api/admin/users/:id/2fa/reset', { identityCheck: 'in_person' }],
     ['a password reset', '/api/admin/users/:id/password', {}],
     ['a new role with the passkeys removed', '/api/admin/users/:id', { role: 'student', removePasskeys: true }],
   ]) {
@@ -400,7 +436,7 @@ async function passkeyChecks({ check }) {
     for (const url of ['/api/admin/users/:id/2fa/reset', '/api/admin/users/:id/password']) {
       const target = await w.person(`pub1-away-${url.length}`, 'teacher', w.faculty);
       live.add(target.id);
-      assert.equal(await codeOf(routes[`POST ${url}`]({ req: requestFrom('198.51.100.1'), res: fakeRes(), user: admin, params: { id: target.id }, body: { password: ADMIN_PASSWORD } })), 'the database is away');
+      assert.equal(await codeOf(routes[`POST ${url}`]({ req: requestFrom('198.51.100.1'), res: fakeRes(), user: admin, params: { id: target.id }, body: { password: ADMIN_PASSWORD, identityCheck: 'in_person' } })), 'the database is away');
       assert.equal(live.has(target.id), false, url);
     }
   }));

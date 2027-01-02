@@ -4,7 +4,7 @@ const { HttpError } = require('../lib/http');
 const { createProof } = require('../lib/proof');
 const { clientIp } = require('../lib/security');
 const { GROUPS, FeatureError } = require('../lib/features');
-const { isSsoConfigured, testConnection, forgetSsoHealth } = require('./sso');
+const { isSsoConfigured, testConnection, forgetSsoHealth, pinIssuer } = require('./sso');
 const { holdsEveryRight, assertHoldsEveryRight } = require('../lib/admin-guard');
 const { stateOf, holdChangedSources } = require('../lib/protected-holds/sources');
 const admissionsGate = require('../lib/admissions');
@@ -39,9 +39,10 @@ function register(route, ctx) {
     }
     requireSwitch(user, plan.changed);
     await proof.prove(req, user, body);
+    let issuer = '';
     if (plan.turnedOn.includes('sso') && isSsoConfigured(settings)) {
       try {
-        await testConnection(settings.get().auth.sso, settings);
+        ({ issuer } = await testConnection(settings.get().auth.sso, settings));
       } catch (e) {
         const err = new HttpError(400, 'sso_unreachable');
         err.fields = { sso: 'sso_unreachable' };
@@ -53,8 +54,11 @@ function register(route, ctx) {
     requireSwitch(user, features.plan(body.changes).changed);
     const turned = Object.fromEntries([...plan.turnedOn.map((k) => [k, true]), ...plan.turnedOff.map((k) => [k, false])]);
     const planned = features.view({ ...structuredClone(settings.get() || {}), features: plan.features });
-    await holdChangedSources(protectedHolds, stateOf(settings, features), stateOf(settings, features, { settingsValue: planned, on: turned }), user, ['sso', 'directory']);
+    const after = stateOf(settings, features, { settingsValue: planned, on: turned });
+    if (ctx.secondAdmin) await ctx.secondAdmin.forSources(user, stateOf(settings, features), after, ['sso', 'directory']);
+    await holdChangedSources(protectedHolds, stateOf(settings, features), after, user, ['sso', 'directory']);
     features.save(body.changes);
+    if (issuer) pinIssuer(settings, issuer);
     if (plan.changed.includes('sso')) forgetSsoHealth();
     settings.audit({
       action: 'features_changed',

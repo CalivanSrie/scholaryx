@@ -57,7 +57,7 @@ async function endSessionsChecks({ check, root }) {
     assert.equal(await call('h1', 'u1', { password: 'the helper password 2569' }), 'forbidden', 'only with the right to manage accounts');
     assert.equal(await call('a1', 'nobody', { password: 'the admin password 2569' }), 'not_found');
     assert.ok(s1.every((t) => sessions.get(t)), 'nothing ended before the password');
-    assert.deepEqual(history, []);
+    assert.deepEqual(history.splice(0).map((e) => [e.action, e.by]), [['password_proof_failed', 'a1']], 'only the wrong password is written down');
     const out = await end({ req, res: {}, user: users.get('a1'), params: { id: 'u1' }, body: { password: 'the admin password 2569' } });
     assert.deepEqual(out, { ended: 2 });
     assert.ok(s1.every((t) => sessions.get(t) === null), 'both devices are signed out');
@@ -494,7 +494,8 @@ async function envExampleChecks({ check, root }) {
     const example = fs.readFileSync(path.join(root, '..', '.env.example'), 'utf8');
     const described = new Set([...example.matchAll(/\bSCX_[A-Z0-9_]*[A-Z0-9]\b/g)].map((m) => m[0]));
     assert.deepEqual([...read].filter((n) => !described.has(n)).sort(), [], 'read by the code but missing from .env.example');
-    assert.deepEqual([...described].filter((n) => !read.has(n)).sort(), [], 'in .env.example but read nowhere');
+    const fromFile = (n) => n.endsWith('_FILE') && read.has(n.slice(0, -'_FILE'.length));
+    assert.deepEqual([...described].filter((n) => !read.has(n) && !fromFile(n)).sort(), [], 'in .env.example but read nowhere');
     const filled = example.split(/\r?\n/).filter((l) => /^#?\s*SCX_[A-Z0-9_]+=\S/.test(l));
     assert.deepEqual(filled, [], 'every SCX_ line is empty');
     for (const name of ['SCX_SSO_PRIVATE_HOSTS', 'SCX_FILES_KEY_PREVIOUS', 'SCX_2FA_KEY_PREVIOUS', 'SCX_RECORDS_KEY_PREVIOUS']) assert.ok(described.has(name), name);

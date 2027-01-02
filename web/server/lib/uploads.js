@@ -22,6 +22,7 @@ const { checkXlsx } = require('./imports/xlsx');
 const { HttpError } = require('./http');
 const { asText, cut, encode } = require('./text');
 const vault = require('./vault');
+const { TMP_SUFFIX, sealFileInPlace, dropLeftBehind } = require('./seal-in-place');
 
 const MB = 1024 * 1024;
 
@@ -146,7 +147,7 @@ function inspect(buf, purpose) {
   const type = TYPES[key];
   const result = type.check(buf, policy);
   if (!result.ok) throw new UploadRejected(422, REASON_CODES[result.reason] || 'file_broken', result.reason);
-  return { mime: type.mime, ext: type.ext, ...(result.width ? { width: result.width, height: result.height } : {}) };
+  return { mime: type.mime, ext: type.ext, ...(result.details ? { details: true } : {}), ...(result.width ? { width: result.width, height: result.height } : {}) };
 }
 
 // Characters that can disguise a name: control characters, right-to-left overrides
@@ -302,13 +303,48 @@ function createFileStore(dir) {
     isLegacy: (id) => LEGACY_ID.test(String(id)),
     /** Encrypts a file stored before encryption, in place. Returns true if it changed. */
     async encryptInPlace(id) {
-      const full = fullPath(id);
-      const raw = await fsp.readFile(full);
-      if (vault.isSealed(raw)) return false;
-      const tmp = `${full}.tmp`;
-      await fsp.writeFile(tmp, vault.seal('files', raw), { mode: 0o600 });
-      await fsp.rename(tmp, full);
-      return true;
+      return (await sealFileInPlace(fullPath(id), { kind: 'files' })) === 'sealed';
+    },
+    async sealOlder({ live = false, dry = false, stopped = () => false } = {}) {
+      const out = { sealed: 0, already: 0, problems: [] };
+      const entriesOf = async (...parts) => {
+        try {
+          return await fsp.readdir(path.join(root, ...parts), { withFileTypes: true });
+        } catch (err) {
+          if (err.code === 'ENOENT') return [];
+          throw err;
+        }
+      };
+      const lookIn = async (entries, ...parts) => {
+        for (const e of entries) {
+          if (stopped() || !e.isFile()) continue;
+          const id = [...parts, e.name].join('/');
+          if (e.name.endsWith(TMP_SUFFIX)) {
+            await dropLeftBehind(path.join(root, ...parts, e.name), { live, dry });
+            continue;
+          }
+          if (!STORE_ID.test(id) && !LEGACY_ID.test(id)) continue;
+          try {
+            const done = await sealFileInPlace(fullPath(id), { kind: 'files', live, dry });
+            if (done === 'refused') out.problems.push({ file: id, reason: 'it is damaged' });
+            else if (done === 'plain') out.problems.push({ file: id, reason: 'not encrypted' });
+            else if (done === 'sealed' || done === 'already') out[done] += 1;
+          } catch (err) {
+            out.problems.push({ file: id, reason: err.code || err.message });
+          }
+        }
+      };
+      const top = await entriesOf();
+      await lookIn(top);
+      for (const person of top) {
+        if (stopped()) break;
+        if (!person.isDirectory() || !OWNER.test(person.name)) continue;
+        for (const area of ['profile', RECORD_PHOTO_AREA]) await lookIn(await entriesOf(person.name, area), person.name, area);
+        for (const r of await entriesOf(person.name, 'requests')) {
+          if (r.isDirectory() && REFERENCE.test(r.name)) await lookIn(await entriesOf(person.name, 'requests', r.name), person.name, 'requests', r.name);
+        }
+      }
+      return out;
     },
     /** Bare-id files still in the top folder (from before the per-person layout). */
     async legacyFiles() {
@@ -345,7 +381,7 @@ function downloadHeaders({ mime, size, name, inline = false }) {
   return {
     'Content-Type': mime,
     'Content-Length': size,
-    'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encode(shown)}`,
+    'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encode(shown).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
     'Content-Security-Policy': "sandbox; default-src 'none'",
     'X-Content-Type-Options': 'nosniff',
     'Cross-Origin-Resource-Policy': 'same-origin',

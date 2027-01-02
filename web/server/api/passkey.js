@@ -92,7 +92,7 @@ function register(route, ctx) {
 
   const proof = createProof({ db, auth, mail, audit });
   const isTrial = (user) => Boolean(demoGuard) && demoGuard.canTryPasskeys(user);
-  const proveItIsYou = async (req, user, body) => (isTrial(user) ? undefined : proof.prove(req, user, body));
+  const proveItIsYou = async (req, user, body) => (isTrial(user) ? undefined : proof.proveBoth(req, user, body));
 
   const registering = createPendingStarts({ ttlMs: CHALLENGE_MS, db, kind: 'passkey-add' });
   const signingIn = createPendingStarts({ ttlMs: CHALLENGE_MS, db, kind: 'passkey-sign-in' });
@@ -134,7 +134,7 @@ function register(route, ctx) {
         challenge: await newChallenge(registering, user.id, { slot: user.id, max: REGISTER_STARTS_PER_USER, replaceOldest: true }),
         rp: { name: appName, id: rpId },
         user: { id: wa.b64url(Buffer.from(user.id, 'utf8')), name: user.email || user.studentId, displayName: user.name },
-        pubKeyCredParams: wa.ALGORITHMS.map((alg) => ({ type: 'public-key', alg })),
+        pubKeyCredParams: wa.algorithms().map((alg) => ({ type: 'public-key', alg })),
         timeout: 120000,
         attestation: 'none',
         authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
@@ -195,12 +195,15 @@ function register(route, ctx) {
     return { passkey: publicPasskey(record) };
   }, { feature: 'passkey' });
 
-  route('POST', '/api/passkeys/:id/delete', async ({ req, user, params, body }) => {
+  route('POST', '/api/passkeys/:id/delete', async ({ req, res, user, params, body }) => {
     requireReady();
     if (!(await db.listPasskeys(user.id)).some((p) => p.id === params.id)) throw new HttpError(404, 'not_found');
     await proveItIsYou(req, user, body);
     const removed = await db.deletePasskey(user.id, params.id);
     if (!removed) throw new HttpError(404, 'not_found');
+    if (mail && typeof mail.signInChanged === 'function' && !isTrial(user)) mail.signInChanged(user, 'passkey_removed');
+    await auth.endAllSessions(user.id);
+    await auth.startSession(res, user, req, { renew: true });
     return { ok: true };
   }, { feature: 'passkey' });
 

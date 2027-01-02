@@ -41,6 +41,19 @@ public class AppCacheTest {
     }
 
     @Test
+    public void everySavedFileIsDroppedAtTheEnd() throws IOException {
+        File place = folder.newFolder("calendar");
+        Files.write(new File(place, "scholaryx.ics").toPath(), new byte[12]);
+        AppCache.dropInside(place);
+        assertEquals(0, place.listFiles().length);
+        AppCache.dropInside(new File(place, "none"));
+        AppCache.dropInside(null);
+        File photo = folder.newFile("JPEG_3.jpg");
+        AppCache.dropPhotos(folder.getRoot(), Long.MAX_VALUE);
+        assertFalse(photo.exists());
+    }
+
+    @Test
     public void theSizeCountsFoldersInside() throws IOException {
         File inside = folder.newFolder("a", "b");
         Files.write(new File(inside, "x").toPath(), new byte[300]);

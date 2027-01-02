@@ -170,6 +170,42 @@ async function secretsSafetyChecks({ check }) {
     }
   });
 
+  await check('secrets asvs3 13.3.1: a secret can come from a file that a key vault or the system hands over, which is not written into secrets.env and never shown when it is wrong', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-secret-files-'));
+    const touched = ['SCX_SMTP_URL', 'SCX_SMTP_URL_FILE', 'SCX_FILES_KEY', 'SCX_FILES_KEY_FILE', 'SCX_JSON_FILE', 'SCX_PRIVATE_DIR', 'SCX_NO_DOTENV'];
+    const before = Object.fromEntries(touched.map((k) => [k, process.env[k]]));
+    const file = path.join(root, 'smtp');
+    const load = (given) => {
+      for (const k of touched) delete process.env[k];
+      Object.assign(process.env, { SCX_PRIVATE_DIR: path.join(root, 'private'), SCX_NO_DOTENV: '1', ...given });
+      return loadSecretsEnv(path.join(root, 'web'));
+    };
+    try {
+      fs.writeFileSync(file, 'smtps://u:top-secret@mail.example.edu\r\n');
+      const envState = load({ SCX_SMTP_URL_FILE: file, SCX_JSON_FILE: path.join(root, 'db.json') });
+      assert.equal(process.env.SCX_SMTP_URL, 'smtps://u:top-secret@mail.example.edu');
+      const settings = createSettings({ appConfig: {}, envState });
+      assert.ok(envState.external.has('SCX_SMTP_URL'), 'the back office cannot change it');
+      assert.throws(() => settings.setSecret('SCX_SMTP_URL', 'smtps://other.example.edu'));
+      assert.ok(!fs.existsSync(envState.file) || !fs.readFileSync(envState.file, 'utf8').includes('top-secret'));
+      load({ SCX_SMTP_URL_FILE: file, SCX_SMTP_URL: 'smtps://u:top-secret@mail.example.edu' });
+      fs.writeFileSync(path.join(root, 'empty'), '\n');
+      const wrong = {
+        'both set, to different': { SCX_SMTP_URL_FILE: file, SCX_SMTP_URL: 'smtps://else.example.edu' },
+        'cannot be read \\(ENOENT\\)': { SCX_SMTP_URL_FILE: path.join(root, 'none') },
+        'no usable text': { SCX_SMTP_URL_FILE: path.join(root, 'empty') },
+        'full path': { SCX_SMTP_URL_FILE: 'smtp' },
+      };
+      for (const [why, given] of Object.entries(wrong)) assert.throws(() => load(given), (err) => new RegExp(why).test(err.message) && !err.message.includes('top-secret') && err.code === 'secret_file', why);
+    } finally {
+      for (const k of touched) {
+        if (before[k] === undefined) delete process.env[k];
+        else process.env[k] = before[k];
+      }
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   await check('secrets: secrets.env brings in the secrets it holds, and never a server switch planted there', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-secrets-env-'));
     const dir = path.join(root, 'private');

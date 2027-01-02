@@ -1,5 +1,5 @@
 import { api } from '../core/api.js';
-import { h, icon } from '../core/dom.js';
+import { h, icon, mailHref } from '../core/dom.js';
 import { t, hasText, pick } from '../core/i18n.js';
 import { formatDate, formatNumber } from '../core/format.js';
 import { errorText } from '../core/errors.js';
@@ -175,7 +175,7 @@ export async function adviseePanel(box, userId, back) {
   const facts = [h('span', {}, t('advisors.studentNo', { id: s.studentId || '-' }))];
   if (s.unit) facts.push(h('span', {}, unitText(s.unit)));
   if (s.curriculum) facts.push(h('span', {}, `${s.curriculum.code} ${pick(s.curriculum.name) || ''}`.trim()));
-  if (s.email) facts.push(h('a', { href: `mailto:${s.email}` }, s.email));
+  if (s.email) facts.push(h('a', { href: mailHref(s.email) }, s.email));
   const links = [];
   if (data.links.record) links.push(h('a', { class: 'btn btn--outline btn--sm', href: `/record?student=${encodeURIComponent(s.userId)}` }, t('advisors.openRecord')));
   if (data.links.graduation) links.push(h('a', { class: 'btn btn--outline btn--sm', href: '/graduation#student' }, t('advisors.openGraduation')));

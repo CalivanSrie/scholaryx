@@ -28,11 +28,14 @@ function unseal(text) {
   return F.isPlain(value) ? value : {};
 }
 
-function hashOf(userId, values, keys) {
+function hashText(userId, values, keys) {
   requireKey();
   const picked = Object.fromEntries([...keys].sort().map((k) => [k, values[k] === undefined ? null : values[k]]));
-  return vault.keyedDigest('records', JSON.stringify([userId, F.canonical(picked)]));
+  return JSON.stringify([userId, F.canonical(picked)]);
 }
+
+const hashOf = (userId, values, keys) => vault.keyedDigest('records', hashText(userId, values, keys));
+const hashFits = (userId, values, keys, stored) => vault.keyedDigestFits('records', hashText(userId, values, keys), stored);
 
 function initialValues(student) {
   const name = String((student && student.name) || '').trim();
@@ -105,4 +108,4 @@ function createStore({ db, log = console }) {
   return { readRecord, writeRecord, recordOf, addHistory, markClosed, logView, seal, unseal };
 }
 
-module.exports = { createStore, requireKey, seal, unseal, hashOf, shapeOf, initialValues, recordOf, THAI };
+module.exports = { createStore, requireKey, seal, unseal, hashOf, hashFits, shapeOf, initialValues, recordOf, THAI };

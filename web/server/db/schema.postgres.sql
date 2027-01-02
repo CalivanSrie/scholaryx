@@ -174,6 +174,7 @@ ALTER TABLE scx_users ADD COLUMN IF NOT EXISTS two_factor JSONB;
 -- over by a university sign-in).
 ALTER TABLE scx_users ADD COLUMN IF NOT EXISTS sso_subject TEXT;
 ALTER TABLE scx_users ADD COLUMN IF NOT EXISTS signed_up BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE scx_users ADD COLUMN IF NOT EXISTS sso_unlinked BOOLEAN NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS scx_users_sso_subject_key ON scx_users (sso_subject) WHERE sso_subject IS NOT NULL;
 
 ALTER TABLE scx_users ADD COLUMN IF NOT EXISTS invited_at TIMESTAMPTZ;
@@ -2107,6 +2108,9 @@ CREATE INDEX IF NOT EXISTS scx_retention_runs_key_idx ON scx_retention_runs (key
 CREATE INDEX IF NOT EXISTS scx_retention_runs_at_idx ON scx_retention_runs (at);
 CREATE INDEX IF NOT EXISTS scx_grade_views_at_idx ON scx_grade_views (at);
 CREATE INDEX IF NOT EXISTS scx_record_views_at_idx ON scx_record_views (at);
+CREATE INDEX IF NOT EXISTS scx_class_list_views_at_idx ON scx_class_list_views (at);
+CREATE INDEX IF NOT EXISTS scx_assist_views_at_idx ON scx_assist_views (at);
+CREATE INDEX IF NOT EXISTS scx_integrity_views_at_idx ON scx_integrity_views (at);
 CREATE INDEX IF NOT EXISTS scx_calendar_feeds_revoked_idx ON scx_calendar_feeds (revoked_at) WHERE status = 'revoked';
 CREATE INDEX IF NOT EXISTS scx_issues_closed_idx ON scx_issues (closed_at) WHERE status IN ('closed', 'rejected');
 CREATE INDEX IF NOT EXISTS scx_feedback_named_closed_idx ON scx_feedback (closed_on) WHERE status = 'closed' AND NOT anonymous AND sender_id IS NOT NULL;

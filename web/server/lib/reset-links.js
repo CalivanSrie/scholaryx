@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -10,6 +10,7 @@ const { moveFileInto } = require('./move-file');
 const KIND = 'link';
 const DB_METHODS = ['saveSignInStep', 'takeSignInStep', 'returnSignInStep', 'finishSignInStep', 'listSignInSteps', 'endSignInSteps'];
 const hashOf = (token) => crypto.createHash('sha256').update(String(token)).digest('base64url');
+const passwordMark = (user) => hashOf(user.passwordHash || '').slice(0, 22);
 const supportsDbLinks = (db) => Boolean(db) && DB_METHODS.every((m) => typeof db[m] === 'function');
 
 const stores = new Map();
@@ -32,10 +33,10 @@ const dbOf = (settings) => (settings && settings.privateDir && databases.get(fil
 const SECRET_KIND = 'temporary-secret';
 const SECRET_KEPT_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
-async function saveSecretNote(db, userId, { by, at, hash = '' }) {
+async function saveSecretNote(db, userId, { by, at, hash = '', was = '', told = false }) {
   const key = crypto.randomBytes(32).toString('base64url');
   const made = Number(at) || 0;
-  await db.saveSignInStep({ key, kind: SECRET_KIND, userId, data: { by, at: made, ...(hash ? { hash } : {}) }, expiresAt: Date.now() + SECRET_KEPT_MS });
+  await db.saveSignInStep({ key, kind: SECRET_KIND, userId, data: { by, at: made, ...(hash ? { hash } : {}), ...(was ? { was } : {}), ...(told ? { told: true } : {}) }, expiresAt: Date.now() + SECRET_KEPT_MS });
   await db.endSignInSteps(SECRET_KIND, userId, { exceptKey: key });
 }
 
@@ -123,4 +124,4 @@ async function endLinks(settings, userId, { own = null, keepInvitesBy = '' } = {
 
 const forgetResetLinks = (settings, userId, own = null) => endLinks(settings, userId, { own });
 
-module.exports = { dbOf, saveSecretNote, secretNotes, dropSecretNotes, hashOf, supportsDbLinks, resetLinks, keepLinksInDb, saveLink, takeLink, endLinks, forgetResetLinks };
+module.exports = { dbOf, saveSecretNote, secretNotes, dropSecretNotes, hashOf, passwordMark, supportsDbLinks, resetLinks, keepLinksInDb, saveLink, takeLink, endLinks, forgetResetLinks };

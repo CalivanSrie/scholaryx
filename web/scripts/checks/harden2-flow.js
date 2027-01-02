@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -17,6 +17,16 @@ function once(target, name, before) {
     return real.apply(target, args);
   };
   return () => { target[name] = real; };
+}
+
+function onceAfter(target, name, after) {
+  const real = target[name];
+  target[name] = async (...args) => {
+    target[name] = real;
+    const saved = await real.apply(target, args);
+    await after();
+    return saved;
+  };
 }
 
 function holdOnce(target, name) {
@@ -102,12 +112,12 @@ async function bookingChecks({ check, root }) {
       assert.deepEqual(await late.now(), ['approved', 'approved']);
     });
 
-    await check('harden2 H3b-2: a booking cancelled before its approval case is opened leaves no case waiting, in either order', async () => {
+    await check('harden2 H3b-2: a booking cancelled the moment it is saved with its approval case leaves no case waiting, in either order', async () => {
       const r = await resource('mgr', { requiresApproval: true, managerIds: [ids.mgr] });
       const student = await user('student');
       const latest = async () => (await db.listBookings({ resourceId: r.id, limit: 50 })).at(-1);
       const book = (n) => x.book(student, { resourceId: r.id, date: day(n), start: '09:00', end: '10:00', purpose: 'x' });
-      once(db, 'createCase', async () => {
+      onceAfter(db, 'saveTogether', async () => {
         const b = await latest();
         await x.cancel(student, b.id, { version: b.version });
       });
@@ -116,7 +126,7 @@ async function bookingChecks({ check, root }) {
       assert.equal((await db.getCase(first.caseId)).status, 'cancelled');
       let cancel = null;
       let hold = null;
-      once(db, 'createCase', async () => {
+      onceAfter(db, 'saveTogether', async () => {
         const b = await latest();
         hold = holdOnce(db, 'setBookingStatus');
         cancel = x.cancel(student, b.id, { version: b.version });
@@ -159,7 +169,7 @@ async function scholarshipChecks({ check, root }) {
       for (const end of ends) {
         const c = await open();
         const a = await draft('student', c);
-        once(db, 'submitScholarshipApplication', () => end(c));
+        once(db, 'saveTogether', () => end(c));
         const answer = await codeOf(x.submit(await user('student'), a.id, { version: a.version }));
         assert.ok(['call_closed', 'application_changed'].includes(answer), answer);
         assert.ok(['draft', 'withdrawn'].includes((await db.getScholarshipApplication(a.id)).status));
@@ -217,14 +227,14 @@ async function scholarshipChecks({ check, root }) {
       assert.equal((await db.getCase(now.caseId)).status, 'cancelled');
     });
 
-    await check('harden2 H5a-6: an application withdrawn or closed before its approval case is opened leaves no case waiting, in either order', async () => {
+    await check('harden2 H5a-6: an application withdrawn or closed the moment it is saved with its approval case leaves no case waiting, in either order', async () => {
       const student = await user('student');
       const withdraw = async (a) => x.withdraw(student, a.id, { version: (await db.getScholarshipApplication(a.id)).version });
       const settled = async (a) => assert.deepEqual([(await db.getScholarshipApplication(a.id)).status, ...(await casesOf(a)).map((k) => k.status)], ['withdrawn', 'cancelled']);
       for (const end of [(c, a) => withdraw(a), cancelCall]) {
         const c = await open();
         const a = await draft('student', c);
-        once(db, 'createCase', () => end(c, a));
+        onceAfter(db, 'saveTogether', () => end(c, a));
         const out = await x.submit(student, a.id, { version: a.version });
         assert.equal(out.application.status, 'withdrawn');
         await settled(a);
@@ -233,7 +243,7 @@ async function scholarshipChecks({ check, root }) {
       const a = await draft('student', c);
       let leaving = null;
       let hold = null;
-      once(db, 'createCase', async () => {
+      onceAfter(db, 'saveTogether', async () => {
         hold = holdOnce(db, 'saveScholarshipApplication');
         leaving = withdraw(a);
         await hold.reached;

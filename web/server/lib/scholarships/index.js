@@ -36,6 +36,7 @@ function createScholarships({ db, settings, access, features = null, engine = ()
   svc.rights = createRights({ access });
   svc.text = R.text;
   svc.longText = R.longText;
+  svc.uploads = uploads;
   svc.files = uploads && uploads.dir ? createFileArea(uploads.dir) : null;
   svc.hasKey = () => vault.hasKey('records');
   svc.config = () => svc.settingsOf('scholarships', DEFAULTS, readSettings);

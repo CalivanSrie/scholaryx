@@ -139,18 +139,20 @@ function createEntries(svc) {
       if (next.override && !next.reason) throw svc.fail(400, 'reason_required');
       planned.push({ base, next, expected: it.version });
     }
+    const kept = typeof db.saveTogether === 'function';
     let results;
     try {
       results = await db.saveGradeEntries(section.id, {
         sheetVersion: sheet.version,
         editor: user.id,
-        items: planned.map((p) => ({ entry: { ...p.next, updatedBy: user.id }, expectedVersion: p.expected })),
+        items: planned.map((p) => ({ entry: { ...p.next, updatedBy: user.id }, expectedVersion: p.expected, ...(kept ? { audit: auditRows(user, section, p.base, p.next) } : {}) })),
       });
     } catch (err) {
       if (!svc.conflict(err)) throw err;
       const now = await db.getGradeSheet(section.id);
       throw svc.fail(409, now && now.status !== 'open' ? 'sheet_locked' : 'sheet_changed');
     }
+    if (kept) return results;
     const audits = [];
     results.forEach((r, i) => {
       if (r.ok) audits.push(...auditRows(user, section, planned[i].base, planned[i].next));
@@ -182,7 +184,7 @@ function createEntries(svc) {
     });
   }
 
-  async function recompute(user, section, sheet, scale) {
+  async function recomputed(user, section, sheet, scale) {
     const math = await S.loadMath();
     const roster = await rosterOf(section);
     const list = await db.listGradeEntries(section.id);
@@ -193,6 +195,11 @@ function createEntries(svc) {
       if (JSON.stringify([next.scores, next.total, next.proposed, next.letter, next.override, next.reason]) === JSON.stringify([e.scores || {}, e.total === undefined ? null : e.total, e.proposed || null, e.letter || null, e.override === true, e.reason || ''])) continue;
       items.push({ entry: { ...next, updatedBy: user.id }, expectedVersion: e.version });
     }
+    return items;
+  }
+
+  async function recompute(user, section, sheet, scale) {
+    const items = await recomputed(user, section, sheet, scale);
     if (!items.length) return [];
     try {
       return await db.saveGradeEntries(section.id, { sheetVersion: sheet.version, items, editor: user.id });
@@ -202,7 +209,7 @@ function createEntries(svc) {
     }
   }
 
-  return { rosterOf, rowsOf, currentRows, digestOf, entryViews, saveEntries, writeEntries, recompute, namesOf, FIXED };
+  return { rosterOf, rowsOf, currentRows, digestOf, entryViews, saveEntries, writeEntries, recompute, recomputed, namesOf, FIXED };
 }
 
 module.exports = { createEntries, MAX_ITEMS, FIXED };

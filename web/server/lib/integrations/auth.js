@@ -5,6 +5,7 @@ const { buildList, normalizeIp } = require('../network');
 const { createRateLimiter } = require('../rate-limit');
 const { RateLimited } = require('../rate-limits');
 const { clientIp } = require('../security');
+const { sign } = require('./egress');
 
 const TOUCH_MS = 60 * 1000;
 const DUMMY = crypto.createHash('sha256').update('scx-no-such-key').digest();
@@ -86,6 +87,6 @@ module.exports = function auth(svc) {
       if (touched.size > 1000) touched.delete(touched.keys().next().value);
       if (typeof db.touchApiKey === 'function') db.touchApiKey(found.id, new Date(started).toISOString()).catch(() => {});
     }
-    return { keyId: found.id, scopes, unitId: found.unitId };
+    return { keyId: found.id, scopes, unitId: found.unitId, sign: (text) => sign(found.secretHash, text, Math.floor(svc.clock() / 1000)) };
   };
 };

@@ -2,6 +2,7 @@
 
 const R = require('./rules');
 const { holdOwnFiles } = require('../keyed-lock');
+const { turnFor } = require('../upload-quota');
 
 const KEYS = new Set(['version', 'fileIds', 'text']);
 const VIEWS = ['open', 'done', 'all'];
@@ -136,7 +137,7 @@ module.exports = function submit(svc) {
       if (await svc.unusedCount(user, section.id) >= R.LIMITS.unused) throw svc.fail(409, 'too_many_files');
     };
     await room();
-    const file = await svc.files.save(section.id, user.id, buffer, name, { room });
+    const file = await svc.files.save(section.id, user.id, buffer, name, { room, turn: turnFor(svc.uploads, user, buffer) });
     return { file };
   };
 

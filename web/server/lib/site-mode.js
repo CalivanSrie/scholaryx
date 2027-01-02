@@ -11,6 +11,7 @@ const { formsDirFor } = require('./uploads');
 const { backupDirFor } = require('./org-migrate');
 const { byKey: FEATURE_KEYS } = require('./features');
 const { normalize: normalizeLanguages } = require('./languages');
+const { isStrict } = require('./strict-mode');
 
 const MODES = ['real', 'demo'];
 const DERIVED_SECRETS = ['SCX_FILES_KEY', 'SCX_2FA_KEY', 'SCX_SIGNING_KEY', 'SCX_AUDIT_KEY', 'SCX_FORM_KEY', 'SCX_RECORDS_KEY'];
@@ -39,7 +40,8 @@ const demoSeed = () => (fs.existsSync(datedSeedFile()) ? datedSeedFile() : SAMPL
 
 function lockedMode() {
   const v = String(process.env.SCX_SITE_MODE_LOCK || '').trim().toLowerCase();
-  return MODES.includes(v) ? v : '';
+  if (MODES.includes(v)) return v;
+  return isStrict() || !fs.existsSync(SAMPLE_SEED) ? 'real' : '';
 }
 
 function readState() {

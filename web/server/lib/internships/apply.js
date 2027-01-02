@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const languages = require('../languages');
 const R = require('./rules');
 const { createLive } = require('../exams/live');
+const { startWithRecord, recordAtStart } = require('../workflow/start-with');
 
 const MAX_DRAFTS = 5;
 const EDITABLE = ['draft', 'returned'];
@@ -14,14 +15,15 @@ module.exports = function apply(svc) {
   const live = createLive({ db, access });
 
   svc.internOf = async (id) => (typeof id === 'string' && R.INTERN_ID.test(id) ? db.getInternship(id) : null);
+  const told = (err, changed) => {
+    if (!svc.conflict(err)) return err;
+    return svc.fail(409, err.field === 'already_placed' ? 'already_placed' : err.field === 'idem' ? 'idempotency_mismatch' : changed);
+  };
   svc.saveIntern = async (row, expectedVersion, changed = 'internship_changed') => {
     try {
       return await db.saveInternship(row, { expectedVersion });
     } catch (err) {
-      if (svc.conflict(err) && err.field === 'already_placed') throw svc.fail(409, 'already_placed');
-      if (svc.conflict(err) && err.field === 'idem') throw svc.fail(409, 'idempotency_mismatch');
-      if (svc.conflict(err)) throw svc.fail(409, changed);
-      throw err;
+      throw told(err, changed);
     }
   };
 
@@ -48,7 +50,7 @@ module.exports = function apply(svc) {
   });
 
   const caseIntern = async (c) => {
-    const i = await svc.internOf(((c && c.payload) || {}).internshipId);
+    const i = (c && recordAtStart(db, c.id)) || await svc.internOf(((c && c.payload) || {}).internshipId);
     return i && i.caseId === c.id ? i : null;
   };
 
@@ -189,20 +191,16 @@ module.exports = function apply(svc) {
     const context = { advisor: await advisorOf(user) };
     const returned = i.status === 'returned' && i.caseId;
     const caseId = returned ? i.caseId : `wf_${crypto.randomBytes(12).toString('base64url')}`;
-    const saved = await svc.saveIntern({ ...i, status: 'pending', caseId, submittedAt: svc.nowIso(), note: '' }, i.version);
-    const payload = { internshipId: saved.id, version: saved.version, termId: saved.termId, kind: saved.kind, fromDate: saved.fromDate };
-    try {
-      if (returned) await e.revise(caseId, { payload, context }, user.id);
-      else {
-        await e.start({
-          id: caseId, type: svc.TYPE, subjectUserId: user.id, createdBy: user.id, unitId: saved.unitId,
-          title: { en: `Internship application ${saved.termId}`, th: `คำขอฝึกงาน ${saved.termId}` }, payload, context,
-        });
-      }
-    } catch (err) {
-      await db.saveInternship({ ...saved, status: i.status, caseId: i.caseId, submittedAt: i.submittedAt }, { expectedVersion: saved.version }).catch(() => {});
-      throw err;
-    }
+    const next = { ...i, status: 'pending', caseId, submittedAt: svc.nowIso(), note: '' };
+    const payload = { internshipId: i.id, version: i.version + 1, termId: i.termId, kind: i.kind, fromDate: i.fromDate };
+    const saved = await startWithRecord({
+      db, step: ['saveInternship', next, { expectedVersion: i.version }], record: { ...next, version: i.version + 1 }, log: svc.log,
+      start: (save) => (returned ? e.revise(caseId, { payload, context }, user.id, { save: save && save.update }) : e.start({
+        id: caseId, type: svc.TYPE, subjectUserId: user.id, createdBy: user.id, unitId: i.unitId,
+        title: { en: `Internship application ${i.termId}`, th: `คำขอฝึกงาน ${i.termId}` }, payload, context, save: save && save.create,
+      })),
+      undo: (made) => db.saveInternship({ ...made, status: i.status, caseId: i.caseId, submittedAt: i.submittedAt }, { expectedVersion: made.version }).catch(() => {}),
+    }).catch((err) => { throw told(err, 'internship_changed'); });
     svc.forget(user.id);
     return { internship: await viewOwn(await db.getInternship(saved.id)), caseId };
   };

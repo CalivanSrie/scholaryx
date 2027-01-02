@@ -51,7 +51,8 @@ function cleanFields(list, { settings = null } = {}) {
     const type = TYPES.has(f && f.type) ? f.type : 'text';
     const label = bilingual(f && f.label, 200);
     if (!label || missing(label)) throw invalid(`fields.${i}.label`, 'required');
-    let id = clean(f.id, 40).replace(/[^a-z0-9_-]/gi, '').toLowerCase() || `q${i + 1}`;
+    let id = clean(f.id, 40).replace(/[^a-z0-9_-]/gi, '').toLowerCase();
+    if (!id || id in {}) id = `q${i + 1}`;
     while (seen.has(id)) id = `${id}_${i + 1}`;
     seen.add(id);
     const field = { id, type, label, required: f.required === true };
@@ -97,7 +98,7 @@ function checkAnswers(fields, given) {
         break;
       }
       case 'select': {
-        const n = text ? Number(text) : NaN;
+        const n = /^\d{1,3}$/.test(text || '') ? Number(text) : NaN;
         value = Number.isInteger(n) && n >= 0 && n < f.options.length ? n : null;
         if (raw !== undefined && raw !== '' && raw !== null && value === null) errors[f.id] = 'option';
         if (f.required && value === null && !errors[f.id]) errors[f.id] = 'required';

@@ -10,6 +10,7 @@ const { createGoogle, readServiceKey, GROUP_ID: G_GROUP, OU_PATH } = require('./
 const { serial } = require('../records/self-grant');
 const { makePlan, movesIntoReach, isPrivileged, mappingProblem, DEFAULT_SHARE } = require('./plan');
 const { unsafe } = require('../plain-text');
+const { allAccounts, byName } = require('../account-facts');
 const appEvents = require('../events');
 
 const MS_SECRET = 'SCX_DIRSYNC_MS_SECRET';
@@ -174,7 +175,7 @@ function createDirSync({ db, settings, access, auth, forgetResetLinks = () => {}
     if (!configured()) throw new DirSyncError('not_configured');
     const answer = await provider(c).fetchScopes(c.mappings.map((m) => m.scope));
     if (typeof db.listUsers !== 'function') throw new DirSyncError('not_available');
-    const users = await db.listUsers({ limit: 1000000 });
+    const users = (await allAccounts(db)).sort(byName);
     return makePlan({ answer, users, mappings: c.mappings, access, domains: c.domains, maxShare: c.maxShare, actors: await actorsFor(by) });
   }
 

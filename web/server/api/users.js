@@ -4,7 +4,7 @@
  * Account management for admins (permission admin.users).
  *   - add accounts (a temporary password is made and shown once; it must be changed at first sign-in)
  *   - change name, email, faculty, role, the faculties a staff account covers, turn accounts off or on
- *   - reset a password (new temporary password, shown once); this also removes the person's passkeys and
+ *   - reset a password (a one-time link to the person; without email a temporary password, shown once); this also removes the person's passkeys and
  *     ends any "forgot password" link still out
  *   - see how many passkeys (fingerprint/face sign-in) each person has, and remove them all
  * Guards: nobody changes their own role or turns themselves off; the last working admin cannot be
@@ -12,6 +12,7 @@
  * Needs db.listUsers, db.updateUser and db.listFaculties (server/db/CONTRACT.md).
  */
 
+const crypto = require('node:crypto');
 const { HttpError, str } = require('../lib/http');
 const { hashPassword, temporaryPassword } = require('../lib/password');
 const { ROLES } = require('../lib/access');
@@ -57,7 +58,7 @@ function adminView(u, passkeys, withheld = [], tree = null) {
 }
 
 function register(route, ctx) {
-  const { db, auth, settings, access, mail = null, demoGuard = null } = ctx;
+  const { db, auth, settings, access, mail = null, demoGuard = null, secondAdmin = null } = ctx;
   const rules = createAccountRules({ db, auth, settings, access, mail });
   const { roleAssign, invites, facultiesFrom, sameNameTeacher, similarName } = rules;
   const supported = () => ['listUsers', 'updateUser', 'listFaculties'].every((m) => typeof db[m] === 'function');
@@ -66,6 +67,9 @@ function register(route, ctx) {
     if (!supported()) throw new HttpError(404, 'not_available');
   };
   const log = (user, entry) => settings.audit({ ...entry, by: user.id, byName: user.name });
+  const tellChange = (person, what, details) => {
+    if (mail && typeof mail.signInChanged === 'function') mail.signInChanged(person, what, details);
+  };
   /** People as the admin screen shows them, with their passkey count while passkeys are on. */
   const marked = (u, view) => (demoGuard && demoGuard.isProtected(u) ? { ...view, demoAccount: true } : view);
   const stillManaged = async (user, id) => {
@@ -77,7 +81,8 @@ function register(route, ctx) {
   const withheldOf = (u) => (typeof access.withheldOf === 'function' ? access.withheldOf(u) : []);
   async function viewsOf(list) {
     const tree = typeof access.tree === 'function' ? access.tree() : null;
-    const view = (u, passkeys) => marked(u, { ...adminView(u, passkeys, withheldOf(u), tree), twoFactorRequired: access.twoFactorRequired(u) });
+    const ssoOn = !ctx.features || typeof ctx.features.on !== 'function' || ctx.features.on('sso');
+    const view = (u, passkeys) => marked(u, { ...adminView(u, passkeys, withheldOf(u), tree), twoFactorRequired: access.twoFactorRequired(u), ...(invites.resetReady(u) ? { resetByLink: true } : {}), ...(ssoOn && u.ssoSubject ? { universityAccount: true } : {}) });
     if (!isPasskeyReady(db, settings)) return list.map((u) => view(u, undefined));
     const counts = await passkeyCounts(db, list.map((u) => u.id));
     return list.map((u) => view(u, counts[u.id] || 0));
@@ -125,6 +130,7 @@ function register(route, ctx) {
     const invite = body.invite === true;
     if (invite) invites.assertCanSend(user);
     await rules.assertFree(account);
+    if (secondAdmin) await secondAdmin.forRoles(user, account, roleAssign.plannedRoles(account, user));
     const { created, password, grant } = await rules.create(account, user, { invite });
     res.statusCode = 201;
     if (invite) return { user: (await viewsOf([await invites.send(created, user)]))[0], invited: true, grant };
@@ -195,9 +201,10 @@ function register(route, ctx) {
     const placed = roleChanges || scopeChanges || facultyMoves;
     let givesRecordRights = false;
     let gainsPrivileged = false;
+    let added = [];
     if (placed) {
       const planned = roleAssign.plannedRoles(legacy, user);
-      const added = roleAssign.addedRoles(access.assignmentsOf(target), planned);
+      added = roleAssign.addedRoles(access.assignmentsOf(target), planned);
       assertRolesGrantable(access, user, added);
       await selfGrant.assertAccountChange({ db, access, user, target, patch: { orgUnitId: roleAssign.plannedUnit(legacy, user), roles: planned } });
       givesRecordRights = selfGrant.givesRecords(access, added);
@@ -208,14 +215,21 @@ function register(route, ctx) {
       const holder = await db.findUserByLogin(patch.email);
       if (holder && holder.id !== target.id) throw new HttpError(409, 'email_taken');
     }
-    if (roleChanges || scopeChanges || turnsOff || emailChanges || givesRecordRights || body.removePasskeys === true) await roleAssign.prove(req, user, body);
-    await stillManaged(user, target.id);
-    if (placed) Object.assign(patch, await roleAssign.fromLegacy(legacy, user));
     const reactivates = patch.active === true && target.active === false;
+    if (emailChanges || reactivates || body.removePasskeys === true) await roleAssign.proveBoth(req, user, body);
+    else if (roleChanges || scopeChanges || facultyMoves || turnsOff || givesRecordRights) await roleAssign.prove(req, user, body);
+    await stillManaged(user, target.id);
+    if (secondAdmin) await secondAdmin.forRoles(user, target, reactivates ? [...access.assignmentsOf(target), ...added] : added);
+    if (placed) Object.assign(patch, await roleAssign.fromLegacy(legacy, user));
+    const told = new Set();
     if (!self) {
-      if (emailChanges) await holdBefore(ctx, target, { reason: 'email_changed', by: user });
-      if (reactivates) await holdBefore(ctx, target, { reason: 'reactivated', by: user });
-      if (body.removePasskeys === true) await holdBefore(ctx, target, { reason: 'passkeys_removed', by: user });
+      const hold = async (reason) => {
+        const held = await holdBefore(ctx, target, { reason, by: user });
+        if (held && held.told) told.add(reason);
+      };
+      if (emailChanges) await hold('email_changed');
+      if (reactivates) await hold('reactivated');
+      if (body.removePasskeys === true) await hold('passkeys_removed');
     }
 
     let updated;
@@ -255,11 +269,13 @@ function register(route, ctx) {
       if (body.removePasskeys === true) removed = await removeAllPasskeys(db, target.id);
     } finally {
       // Access changed: sign the person out everywhere, so they start again with what they may now do.
-      if (roleChanges || turnsOff || changes.some((c) => c.startsWith('staffFaculties'))) await auth.endAllSessions(target.id);
+      if (roleChanges || turnsOff || (emailChanges && !self) || body.removePasskeys === true || changes.some((c) => c.startsWith('staffFaculties'))) await auth.endAllSessions(target.id);
     }
     if ((patch.email !== undefined && patch.email !== target.email) || turnsOff) await forgetResetLinks(settings, target.id);
     if (changes.length) log(user, { action: 'user_updated', name: `${target.studentId}: ${changes.join('; ')}` });
     if (turnsOff && updated) appEvents.emit('account.deactivated', { userId: target.id, kind: appEvents.accountKind(updated) });
+    if (emailChanges && !told.has('email_changed')) tellChange(target, 'email_changed', { byAdmin: !self });
+    if (removed > 0 && !told.has('passkeys_removed')) tellChange(target, 'passkeys_removed', { byAdmin: !self });
     if (body.removePasskeys === true) log(user, { action: 'user_passkeys_removed', name: `${target.studentId}: ${removed}` });
     const grant = await session.finish();
     return { user: (await viewsOf([updated]))[0], grant };
@@ -271,17 +287,21 @@ function register(route, ctx) {
     if (!target) throw new HttpError(404, 'not_found');
     assertCanManage(access, user, target);
     if (target.id === user.id) throw new HttpError(403, 'cannot_change_self'); // use "change my password" instead
-    await roleAssign.prove(req, user, body);
-    await stillManaged(user, target.id);
-    await holdBefore(ctx, target, { reason: 'password_reset', by: user });
-    const password = temporaryPassword();
+    await roleAssign.proveBoth(req, user, body);
+    const byLink = invites.resetReady(await stillManaged(user, target.id));
+    if (byLink && target.active === false) throw new HttpError(409, 'account_off');
+    if (byLink) invites.takeTurn(target, user);
+    const held = await holdBefore(ctx, target, { reason: 'password_reset', by: user });
+    const password = byLink ? crypto.randomBytes(32).toString('base64url') : temporaryPassword();
     const passwordHash = await hashPassword(password);
-    await selfGrant.serial(db, async () => {
+    const fresh = await selfGrant.serial(db, async () => {
       await access.reload(db);
-      await stillManaged(user, target.id);
-      await db.updateUser(target.id, { passwordHash, mustChangePassword: true });
+      const now = await stillManaged(user, target.id);
+      if (byLink && !invites.resetReady(now)) throw new HttpError(403, 'sign_in_again');
+      await db.updateUser(target.id, { passwordHash, mustChangePassword: !byLink });
+      return { ...now, passwordHash };
     });
-    await noteSecret(settings, target.id, user, passwordHash);
+    if (!byLink) await noteSecret(settings, target.id, user, passwordHash);
     await forgetResetLinks(settings, target.id);
     // A passkey signs in without the password, so it goes too (whoever took over the account may have added one).
     let passkeys = 0;
@@ -290,9 +310,32 @@ function register(route, ctx) {
     } finally {
       await auth.endAllSessions(target.id);
     }
-    log(user, { action: 'user_password_reset', name: `${target.studentId}${passkeys ? `; passkeys removed: ${passkeys}` : ''}` });
-    return { temporaryPassword: password };
+    const sent = byLink ? await invites.sendReset(fresh, user) : null;
+    if (!sent && !(held && held.told)) tellChange(target, 'password_reset', { byAdmin: true });
+    log(user, { action: 'user_password_reset', name: `${target.studentId}${sent ? ` → ${sent.email}` : ''}${passkeys ? `; passkeys removed: ${passkeys}` : ''}` });
+    return sent ? { sent } : { temporaryPassword: password };
   }, { feature: 'accounts' });
+
+  route('POST', '/api/admin/users/:id/sso/unlink', async ({ req, user, params, body }) => {
+    guard(user);
+    const target = await db.findUserById(params.id);
+    if (!target) throw new HttpError(404, 'not_found');
+    assertCanManage(access, user, target);
+    if (target.id === user.id) throw new HttpError(403, 'cannot_change_self');
+    if (!target.ssoSubject) throw new HttpError(409, 'no_university_account');
+    await roleAssign.proveBoth(req, user, body);
+    await stillManaged(user, target.id);
+    const held = await holdBefore(ctx, target, { reason: 'sso_unlinked', by: user });
+    const updated = await selfGrant.serial(db, async () => {
+      await access.reload(db);
+      await stillManaged(user, target.id);
+      return db.updateUser(target.id, { ssoSubject: null, ssoUnlinked: true });
+    });
+    await auth.endAllSessions(target.id);
+    if (!(held && held.told)) tellChange(target, 'university_unlinked', { byAdmin: true });
+    log(user, { action: 'user_sso_unlinked', name: target.studentId });
+    return { user: (await viewsOf([updated]))[0] };
+  }, { feature: 'sso' });
 
   route('POST', '/api/admin/users/:id/sessions/end', async ({ req, user, params, body }) => {
     guard(user);

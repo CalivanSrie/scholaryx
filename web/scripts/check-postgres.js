@@ -42,7 +42,7 @@ function admissionsTestUrl(env = process.env) {
 
 async function emptyDb(url, opts) {
   const pg = require('pg');
-  const client = new pg.Client({ connectionString: url, ssl: opts.ssl ? { rejectUnauthorized: opts.sslRejectUnauthorized !== false } : false });
+  const client = new pg.Client({ connectionString: url, ssl: require('../server/lib/tls-peer').databaseTls(opts) });
   await client.connect();
   await client.query('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; REVOKE CREATE ON SCHEMA public FROM PUBLIC');
   await client.end();

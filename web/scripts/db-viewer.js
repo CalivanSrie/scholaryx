@@ -61,10 +61,9 @@ function viewerPool() {
     console.error('Set SCX_DB_VIEWER_URL (a read-only database account) in the private secrets.env first.');
     process.exit(1);
   }
-  const pg = require('pg');
   // Same encryption as the server (SCX_DB_SSL / config/database.json): on and checked unless set otherwise.
   const opts = require('../server/lib/config').loadConfig().database.postgres || {};
-  return new pg.Pool({ connectionString: url, max: 3, ssl: opts.ssl ? { rejectUnauthorized: opts.sslRejectUnauthorized !== false } : false });
+  return require('../server/db/pool').openPool({ url, max: 3, ssl: opts.ssl, sslRejectUnauthorized: opts.sslRejectUnauthorized, label: 'db:view' });
 }
 
 let pool = null;
@@ -333,6 +332,7 @@ const HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Opener-Policy': 'same-origin',
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 };
 const LOCKED = `<!doctype html>

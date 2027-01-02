@@ -53,6 +53,7 @@ function cleanItems(raw) {
         value: bilingual(f.value),
         max: Number.isInteger(f.max) && f.max > 0 ? f.max : DEFAULT_MAX,
         multiline: f.multiline === true,
+        byHand: item.published === false || f.byHand === true,
       });
     }
     const label = item.label && typeof item.label === 'object' ? bilingual(item.label) : { en: asText(item.label), th: asText(item.label) };
@@ -84,7 +85,7 @@ async function missing(ctx, { lang = 'en', only = '' } = {}) {
       for (const field of item.fields) {
         if (!isMissing(field.value, lang)) continue;
         counts[s.key] += 1;
-        if (!only || only === s.key) out.push({ source: s.key, sourceName: s.name, public: s.public, proof: s.proof, id: item.id, label: item.label, path: field.path, name: field.name, value: field.value, max: field.max, multiline: field.multiline });
+        if (!only || only === s.key) out.push({ source: s.key, sourceName: s.name, public: s.public && !field.byHand, proof: s.proof, id: item.id, label: item.label, path: field.path, name: field.name, value: field.value, max: field.max, multiline: field.multiline });
       }
     }
   }

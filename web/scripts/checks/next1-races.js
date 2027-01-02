@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -140,7 +140,7 @@ async function activityChecks({ check, root }) {
     const claim = (id) => x.createClaim(me, { category: 'volunteer', title: 'Fair', organiser: 'Temple', on: w.day(-3), minutes: 60, fileIds: [id], idemKey: crypto.randomUUID() });
     await check('next1 files: evidence of activity hours stays when old files are cleaned up at the same moment', () => keepsAttached({
       x, db, sweep: () => x.cleanup(), upload: async () => (await x.saveClaimFile(me, files.PDF.ok)).file.id, stored: (id) => x.files.read(me.id, id),
-      read: { name: 'claimFileUse' }, save: 'saveActivityClaim', attach: claim,
+      read: { name: 'claimFileUse' }, save: 'saveTogether', attach: claim,
     }));
   } finally {
     w.cleanup();
@@ -156,7 +156,7 @@ async function feeChecks({ check, root }) {
     const bills = [await invoice('student3', [{ itemId: it.id }]), await invoice('student3', [{ itemId: it.id }])];
     await check('next1 files: a payment slip stays when old files are cleaned up at the same moment', () => keepsAttached({
       x, db, sweep: () => x.cleanupFiles(), upload: async () => (await x.uploadSlip(me, files.PDF.ok)).file.id, stored: (id) => x.files.read(me.id, id),
-      read: { name: 'listFeePayments', match: (f) => Boolean(f) && f.slip === true }, save: 'recordFeePayment',
+      read: { name: 'listFeePayments', match: (f) => Boolean(f) && f.slip === true }, save: 'saveTogether',
       attach: (id) => x.sendSlip(me, { invoiceId: bills.shift().id, amountSatang: 2500, paidOn: today, fileId: id, idemKey: key() }),
     }));
   } finally {

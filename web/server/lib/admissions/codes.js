@@ -127,10 +127,14 @@ async function signIn(ctx, body, { ip, res, req = null }) {
   const wait = await takeAllGuesses([[limits.signInPair, pair], [limits.signInEmail, hash]]);
   if (wait) throw new RateLimited('too_many_requests', wait);
   let counts = false;
+  const note = (what) => console.log(`[apply] sign-in by code ${what}: applicant ${hash.slice(0, 10)}${ctx.siteMode === 'demo' ? '' : ` from ${ip}`}`);
   try {
-    return await useCode(ctx, x, db, { hash, given, ip, res, req });
+    const entered = await useCode(ctx, x, db, { hash, given, ip, res, req });
+    note('let in');
+    return entered;
   } catch (err) {
     counts = Boolean(err && err.code === 'code_wrong');
+    if (counts) note('refused');
     throw err;
   } finally {
     if (!counts) {

@@ -84,7 +84,7 @@ async function gainedAdvisor(db, access, actor, { units = null, roles = null, se
   const changed = self ? { ...actor, ...self } : actor;
   const next = units || roles ? access.whatIf({ units, roles }) : access;
   if (access.is.teacher(actor) || !next.is.teacher(changed) || typeof db.listUsers !== 'function') return [];
-  const advises = (await db.listUsers({ limit: 1000000 })).some((u) => u.advisorId === actor.id && u.advisorRecords === actor.id);
+  const advises = (await db.listUsers({ advisorId: actor.id, advisorRecords: actor.id, limit: 1 })).some((u) => u.advisorId === actor.id && u.advisorRecords === actor.id);
   return advises ? ['advisor'] : [];
 }
 

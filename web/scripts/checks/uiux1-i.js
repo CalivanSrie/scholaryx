@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -142,7 +142,7 @@ const STUBS = {
   'core/boot.js': 'export const boot = async () => stage.boot; export const start = (main) => { stage.started = main(); };',
   'core/api.js': 'export const api = (...a) => stage.api(...a); export const uploadFile = (...a) => stage.upload(...a); export class ApiError extends Error {}',
   'core/i18n.js': [
-    'export const t = (key, vars) => (vars ? `${key} ${Object.values(vars).join(" ")}` : key);',
+    'export const t = (key, vars) => (stage.words && stage.words[key] ? stage.words[key].replace(/\\{(\\w+)\\}/g, (_, k) => vars[k] ?? "") : vars ? `${key} ${Object.values(vars).join(" ")}` : key);',
     'export const pick = (v) => (v && typeof v === "object" ? v.en || v.th || "" : v || "");',
     'export const getLang = () => "en";',
     'export const LANGUAGES = [{ code: "th", label: "Thai" }, { code: "en", label: "English" }];',
@@ -157,7 +157,7 @@ const STUBS = {
   'core/errors.js': 'export const errorText = (err) => String((err && err.code) || err);',
   'core/format.js': 'export const formatDate = (v) => String(v); export const formatDateTime = (v) => String(v); export const formatNumber = (v) => String(v);',
   'core/features.js': 'export const featureOn = (key) => key !== "messages"; export const useFeatures = () => {};',
-  'components/confirm.js': 'export const confirmBox = async (text, options = {}) => { stage.asked.push([text, options]); return stage.answer; };',
+  'components/confirm.js': 'export const confirmBox = async (text, options = {}) => { stage.asked.push([text, options]); return stage.answer; }; export const choiceBox = async (text, options) => { stage.asked.push([text, options]); return options.choices[0].value; };',
   'components/proof-dialog.js': 'export const withProof = async (fn) => fn({}); export const withProofToken = async (purpose, fn) => fn({}); export const ROLE_CHANGE = {};',
   'components/block-editor.js': 'export const createBlockEditor = () => { let blocks = []; const editor = { set(next) { blocks = structuredClone(next || []); }, get() { return structuredClone(blocks); }, type(value) { blocks = value; } }; stage.editors.push(editor); return editor; };',
   'components/file-dialog.js': 'export const uploadErrorText = (err) => String(err && err.code);',
@@ -165,6 +165,7 @@ const STUBS = {
   'components/import-panel.js': 'export const addImportButton = () => { stage.imports += 1; };',
   'components/reveal.js': 'export const clampText = (v) => v; export const showMore = () => null; export const whenNear = () => {};',
   'components/states.js': 'export const errorState = () => null; export const skeletons = () => [];',
+  'pages/admin-second.js': 'export const setUpSecondAdmin = async () => {};',
   'pages/admin-invites.js': 'export const setInviteReady = () => {}; export const inviteChoice = () => null; export const inviteChip = () => null; export const inviteActions = () => []; export const invitedNotice = () => {}; export const inviteErrorText = (e) => String(e && e.code);',
   'pages/admin-user-roles.js': 'export const openAssignments = () => {}; export const rolesText = () => ""; export const assignmentsReady = async () => ({ org: { units: [] } });',
 };
@@ -220,7 +221,7 @@ const editButton = (list, n) => $(list).children[n].querySelectorAll('button')[0
 const click = async (el) => { await el.fire('click'); await tick(); };
 `;
 
-const PAGE_STUBS = ['core/boot.js', 'core/api.js', 'core/i18n.js', 'core/toast.js', 'core/errors.js', 'core/format.js', 'core/features.js', 'components/confirm.js', 'components/proof-dialog.js', 'components/import-panel.js', 'components/reveal.js', 'components/states.js', 'pages/admin-invites.js', 'pages/admin-user-roles.js'];
+const PAGE_STUBS = ['core/boot.js', 'core/api.js', 'core/i18n.js', 'core/toast.js', 'core/errors.js', 'core/format.js', 'core/features.js', 'components/confirm.js', 'components/proof-dialog.js', 'components/import-panel.js', 'components/reveal.js', 'components/states.js', 'pages/admin-second.js', 'pages/admin-invites.js', 'pages/admin-user-roles.js'];
 
 const FLOWS_PAGE = `
 const step = { id: 's1', name: { en: 'One', th: 'หนึ่ง' }, approvers: [{ kind: 'advisor' }], mode: 'any', parallel: false, slaHours: 72, escalateTo: null, requireProof: false };
@@ -354,6 +355,23 @@ async function consoleChecks({ check, root }) {
       await document.querySelector('#overview').querySelector('.ov-alert').querySelector('a').fire('click');
       return chosen;`);
     assert.equal(link, 'two_factor');
+  });
+
+  await check('admin overview: the line about the server says the main number of Node.js only, and nothing about it on a demo site', async () => {
+    const line = (lang, node) => play(root, PAGE_STUBS, `
+      stage.words = { 'admin.ov.server': ${JSON.stringify(JSON.parse(fs.readFileSync(path.join(root, 'public', 'i18n', `${lang}.json`), 'utf8'))['admin.ov.server'])} };
+      stage.answers = () => ({ users: { total: 3, off: 0, roles: {} }, checks: { database: 'json' }, server: { ${node} upSince: 'noon' } });
+      const { renderOverview } = await js('pages/admin-overview.js');
+      await renderOverview();
+      return document.querySelector('#overview').querySelector('.field__hint').textContent;`);
+    assert.equal(line('en', 'node: "26",'), 'Database json · Node 26 · running since noon');
+    assert.equal(line('en', ''), 'Database json · running since noon');
+    assert.equal(line('th', ''), 'ฐานข้อมูล json · ทำงานตั้งแต่ noon');
+    const own = await overviewOf(root, null);
+    assert.equal(own.server.node, process.versions.node.split('.')[0]);
+    const demo = await overviewOf(root, {});
+    assert.deepEqual(Object.keys(demo.server), ['upSince']);
+    for (const answer of [own, demo]) assert.ok(!JSON.stringify(answer).includes(process.versions.node), 'the full version is sent');
   });
 }
 

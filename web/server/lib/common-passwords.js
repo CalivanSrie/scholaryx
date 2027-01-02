@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 const WORDS = `
 password passw0rd p@ssword pass passwd password1 mypassword letmein welcome welcome1 login admin administrator root toor
 changeme default guest test testing tester qwerty qwertyuiop qwertyu qwert asdfgh asdfghjkl asdfghjk zxcvbn zxcvbnm
@@ -41,7 +44,8 @@ music guitar piano rockstar hiphop metallica nirvana eminem greenday slipknot li
 000000 111111 222222 333333 444444 555555 666666 777777 888888 999999 696969 101010 112358 314159 31415926
 `;
 
-const COMMON_PASSWORDS = new Set(WORDS.split(/\s+/).filter(Boolean));
+const LIST = path.join(__dirname, '..', 'assets', 'passwords', 'common.txt');
+const COMMON_PASSWORDS = new Set(`${WORDS}\n${fs.readFileSync(LIST, 'utf8')}`.split(/\s+/).filter(Boolean));
 
 const WALKS = [
   'qwertyuiopasdfghjklzxcvbnm',

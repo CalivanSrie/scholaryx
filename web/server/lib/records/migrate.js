@@ -7,6 +7,7 @@ const { backupBeforeMove } = require('../academics/migrate');
 const { supported } = require('./index');
 const vault = require('../vault');
 const grants = require('../grants');
+const { allAccounts } = require('../account-facts');
 
 const GRANTS = { registrar: ['records.view', 'records.manage', 'records.approve'], dean: ['records.view'], department_head: ['records.view'] };
 const LATER = new Set(P.PERMISSIONS.filter((p) => ['studentRecords', 'academics', 'docgen', 'grades'].includes(p.feature)).map((p) => p.key));
@@ -136,7 +137,7 @@ async function recordsToMake({ db, access, settings }) {
     page.forEach((r) => have.add(r.userId));
     if (page.length < PAGE) break;
   }
-  const missing = (await db.listUsers({ limit: MAX_ACCOUNTS })).filter((u) => u && u.active !== false && access.is.student(u) && !have.has(u.id));
+  const missing = await allAccounts(db, { active: true }, (u) => access.is.student(u) && !have.has(u.id));
   const overrides = typeof settings.getOverrides === 'function' ? settings.getOverrides() : {};
   return { missing, first: !(overrides.recordsSetup && overrides.recordsSetup.made === true) };
 }

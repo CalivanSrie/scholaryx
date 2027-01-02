@@ -85,6 +85,16 @@ function withLoadingSheet(html) {
   return html.replace(/(\n?([ \t]*))<script type="module" src="\/js\/core\/lazy\.js\?page=/, (whole, lead, indent) => `${lead}${LOADING_SHEET}${whole}`);
 }
 
+const plain = (text) => String(text || '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+function withOldBrowserNote(html, dict) {
+  const note = `
+  <div class="old-browser" id="old-browser" role="alert" hidden>${plain(dict['oldBrowser.text'])}</div>
+  <noscript><div class="old-browser" role="note">${plain(dict['oldBrowser.noScript'])}</div></noscript>
+  <script src="/js/core/old-browser.js" defer></script>`;
+  return html.replace(/<body[^>]*>/, (tag) => `${tag}${note}`);
+}
+
 function institutionOf(branding, lang) {
   const inst = (branding && branding.institution) || {};
   const name = lang === 'en' ? inst.name || inst.nameLocal : inst.nameLocal || inst.name;
@@ -159,4 +169,4 @@ function withModules(html, publicDir) {
   });
 }
 
-module.exports = { withText, withFonts, withModules, withEarlyData, pageData, PAGE_DATA, withLoadingSheet, withHold, HOLD_VIEWS, HOLD_FROM, withInstitution, loginParts, pageModules, hubParts };
+module.exports = { withText, withFonts, withModules, withEarlyData, pageData, PAGE_DATA, withLoadingSheet, withOldBrowserNote, withHold, HOLD_VIEWS, HOLD_FROM, withInstitution, loginParts, pageModules, hubParts };

@@ -1,5 +1,23 @@
 /* Loading placeholders, empty states and toasts */
 
+.old-browser {
+  position: fixed;
+  left: 0; right: 0;
+  bottom: 0;
+  z-index: 70;
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: .75rem 1rem calc(env(safe-area-inset-bottom) + .75rem);
+  border-top: 2px solid var(--c-warn);
+  background: var(--c-warn-bg);
+  color: var(--c-warn-text);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: break-word;
+}
+.old-browser[hidden] { display: none; }
+
 .skeleton {
   height: 5.25rem;
   border-radius: var(--r-lg);

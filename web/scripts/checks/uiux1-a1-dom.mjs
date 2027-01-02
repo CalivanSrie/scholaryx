@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 const camel = (name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 const dashed = (name) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
@@ -356,6 +356,16 @@ globalThis.putView = (html) => {
 };
 
 const page = new FakeTarget();
+const lines = new Set();
+globalThis.BroadcastChannel = class extends FakeTarget {
+  constructor(name) { super(); this.name = name; lines.add(this); }
+
+  postMessage(data) {
+    for (const other of lines) if (other !== this && other.name === this.name) setTimeout(() => other.dispatchEvent(new FakeEvent('message', { data })), 0);
+  }
+
+  close() { lines.delete(this); }
+};
 const went = [];
 const place = new URL('http://127.0.0.1/home');
 const calls = [];
@@ -377,6 +387,9 @@ Object.assign(globalThis, {
     replace: (url) => went.push(['replace', String(url)]), assign: (url) => went.push(['assign', String(url)]), reload: () => went.push(['reload']),
   },
   history: { length: 1, replaceState: (s, t, url) => { place.href = new URL(url, place.href).href; }, pushState: (s, t, url) => { place.href = new URL(url, place.href).href; } },
+  scrollX: 0,
+  scrollY: 0,
+  scrollTo: () => {},
   requestAnimationFrame: (fn) => setTimeout(fn, 0),
   getComputedStyle: () => ({ getPropertyValue: () => '', lineHeight: '20px', fontSize: '16px' }),
   ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
@@ -396,7 +409,7 @@ Object.assign(globalThis, {
 globalThis.window = globalThis;
 document.defaultView = globalThis;
 globalThis.visit = (url) => { place.href = new URL(url, place.href).href; };
-Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'node', language: 'th', onLine: true }, configurable: true, writable: true });
+Object.defineProperty(globalThis, 'navigator', { value: { userAgent: process.env.SCX_PAGE_AGENT || 'node', language: 'th', onLine: true }, configurable: true, writable: true });
 
 globalThis.kept = [];
 for (const name of ['localStorage', 'sessionStorage']) {

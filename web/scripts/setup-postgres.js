@@ -26,7 +26,7 @@ async function createDemoDatabase(pg, connectionString, opts) {
   if (!target || !target.name.endsWith(siteMode.DEMO_SUFFIX) || !/^[A-Za-z0-9_]{1,63}$/.test(target.name)) throw new Error('The demo database name must use letters, digits and _ only, and end with _demo.');
   const admin = new URL(connectionString);
   admin.pathname = '/postgres';
-  const pool = new pg.Pool({ connectionString: admin.href, max: 1, ssl: opts.ssl ? { rejectUnauthorized: opts.sslRejectUnauthorized !== false } : false });
+  const pool = new pg.Pool({ connectionString: admin.href, max: 1, ssl: require('../server/lib/tls-peer').databaseTls(opts) });
   try {
     const { rows } = await pool.query('SELECT 1 FROM pg_database WHERE datname = $1', [target.name]);
     if (rows.length) return;
@@ -61,7 +61,7 @@ async function main() {
 
   const pool = new pg.Pool({
     connectionString,
-    ssl: opts.ssl ? { rejectUnauthorized: opts.sslRejectUnauthorized !== false } : false,
+    ssl: require('../server/lib/tls-peer').databaseTls(opts),
   });
   const q = (text, params) => pool.query(text, params);
 

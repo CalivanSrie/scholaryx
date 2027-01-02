@@ -63,7 +63,13 @@ async function openSite(root) {
     need(await request(id, 'POST', '/api/me/password', { current: made.temporaryPassword, next }));
     passwords.set(id, next);
     if (roles) {
-      const given = await request(MAIN.id, 'POST', `/api/admin/users/${ids[id]}/roles`, proved(MAIN.id, { orgUnitId: home, roles: roles.map(([roleId, scopeUnitId]) => ({ roleId, scopeUnitId })) }));
+      const give = () => request(MAIN.id, 'POST', `/api/admin/users/${ids[id]}/roles`, proved(MAIN.id, { orgUnitId: home, roles: roles.map(([roleId, scopeUnitId]) => ({ roleId, scopeUnitId })) }));
+      let given = await give();
+      if (given.data.error === 'second_admin_needed') {
+        const [asked] = need(await request('rg-admin', 'GET', '/api/admin/confirmations')).items;
+        need(await request('rg-admin', 'POST', `/api/admin/confirmations/${asked.id}`, proved('rg-admin', { decision: 'confirm' })));
+        given = await give();
+      }
       need(given);
       if (id === KEEPER) await firstOnServer(server, root, given);
       else if (passwords.has(KEEPER)) await confirmGrants(request, KEEPER, passwords.get(KEEPER), given);

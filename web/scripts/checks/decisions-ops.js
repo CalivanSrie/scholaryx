@@ -257,7 +257,7 @@ async function decisionsOpsChecks({ check, root, privateDir = '' }) {
       const res = { headers: {}, getHeader(n) { return this.headers[n]; }, setHeader(n, v) { this.headers[n] = v; } };
       await authA.startSession(res, users['u-1'], { headers: { 'user-agent': 'Firefox/130 Linux' } });
       const cookie = [].concat(res.headers['Set-Cookie'])[0].split(';')[0];
-      const who = async (auth) => ((await auth.currentUser({ headers: { cookie } })) || {}).id || null;
+      const who = async (auth) => ((await auth.currentUser({ headers: { cookie, 'user-agent': 'Firefox/130 Linux' } })) || {}).id || null;
       assert.equal(await who(authB), 'u-1', 'the other process knows the sign-in');
       assert.equal((await authB.listSessions({ headers: { cookie } }, 'u-1')).length, 1);
       await authB.endAllSessions('u-1');

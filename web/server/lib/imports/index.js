@@ -10,7 +10,9 @@ const { parseCsv, toCsv } = require('../csv');
 const { writeXlsx, Broken } = require('./xlsx');
 const vault = require('../vault');
 const { makePrivateDir } = require('../owner-only');
+const { readWithTime } = require('../open-once');
 const languages = require('../languages');
+const permissions = require('../permissions');
 const AR = require('../academics/rules');
 
 const MAX_ROWS = 20000;
@@ -60,7 +62,10 @@ function registerType(key, def) {
   for (const fn of ['parseRow', 'commit', 'exportRows']) if (typeof def[fn] !== 'function') throw new Error(`import type ${key}: ${fn} missing`);
   if (def.exportPermissions !== undefined && (!Array.isArray(def.exportPermissions) || def.exportPermissions.some((p) => typeof p !== 'string'))) throw new Error(`import type ${key}: exportPermissions must be a list of rights`);
   if (def.unitsOf !== undefined && typeof def.unitsOf !== 'function') throw new Error(`import type ${key}: unitsOf must be a function`);
+  if (def.isHidden !== undefined && typeof def.isHidden !== 'function') throw new Error(`import type ${key}: isHidden must be a function`);
+  if ((def.isUnchanged || def.currentRow) && !def.isHidden && !(permissions.byKey.get(def.permission) || {}).rootOnly) throw new Error(`import type ${key}: isHidden missing`);
   if (!Array.isArray(def.columns) || !def.columns.length) throw new Error(`import type ${key}: columns missing`);
+  if (def.hiddenIds !== undefined && (!Array.isArray(def.hiddenIds) || def.hiddenIds.some((k) => !def.columns.some((c) => c && c.key === k)))) throw new Error(`import type ${key}: hiddenIds must be a list of columns`);
   const seen = new Set();
   for (const c of def.columns) {
     if (!COLUMN_KEY.test(c.key) || seen.has(c.key) || !COLUMN_TYPES.has(c.type) || !c.name || !c.name.en) throw new Error(`import type ${key}: bad column ${c.key}`);
@@ -192,6 +197,19 @@ function rawOf(type, keys, cells) {
   return raw;
 }
 
+const NOT_THERE = /^(?:unknown_[a-z]+|not_found)$/;
+
+function seesEverything(type, ctx) {
+  const { access, user } = ctx;
+  if (type.ownOnly || !access || typeof access.can !== 'function' || typeof access.tree !== 'function') return false;
+  return access.can(user, type.permission, { unitId: access.tree().rootId });
+}
+
+function sameAnswer(type, errors, ctx) {
+  if (!type.hiddenIds || seesEverything(type, ctx)) return errors;
+  return errors.map((e) => (type.hiddenIds.includes(e.column) && NOT_THERE.test(e.code) && !e.own ? { column: type.isHidden ? type.scopeColumn || '' : e.column, code: 'out_of_scope' } : e));
+}
+
 async function analyse(type, buf, ctx) {
   const { ext, rows } = await readTable(type, buf);
   const [head, ...body] = rows;
@@ -206,8 +224,13 @@ async function analyse(type, buf, ctx) {
   for (const r of body) {
     const raw = rawOf(type, header.keys, r.cells);
     const cells = { ...raw };
-    await keepCurrent(type, raw, kept, ctx);
     const entry = { line: r.line, raw, cells, errors: [], value: null, unchanged: false, group: type.groupOf ? type.groupOf(raw) : null };
+    entries.push(entry);
+    if (type.isHidden && await type.isHidden(raw, ctx)) {
+      entry.errors.push({ column: type.scopeColumn || '', code: 'out_of_scope' });
+      continue;
+    }
+    await keepCurrent(type, raw, kept, ctx);
     if (type.isUnchanged && await type.isUnchanged(raw, ctx)) entry.unchanged = true;
     else {
       const typed = {};
@@ -218,11 +241,10 @@ async function analyse(type, buf, ctx) {
       }
       if (!entry.errors.length) {
         const out = await type.parseRow(typed, ctx);
-        if (out && Array.isArray(out.errors) && out.errors.length) entry.errors.push(...out.errors);
+        if (out && Array.isArray(out.errors) && out.errors.length) entry.errors.push(...sameAnswer(type, out.errors, ctx));
         else entry.value = out ? out.value : null;
       }
     }
-    entries.push(entry);
   }
   await crossCheck(type, entries, ctx);
   refuseWholeGroups(entries);
@@ -311,19 +333,19 @@ function createTokenStore(dir, { now = Date.now } = {}) {
   function load(userId, token, typeKey) {
     if (typeof token !== 'string' || !TOKEN.test(token)) throw new HttpError(404, 'import_not_found');
     const full = fileOf(userId, token);
-    let stat;
+    let kept;
     try {
-      stat = fs.statSync(full);
+      kept = readWithTime(full);
     } catch {
       throw new HttpError(404, 'import_not_found');
     }
-    if (stat.mtimeMs + TOKEN_MS < now()) {
+    if (kept.at + TOKEN_MS < now()) {
       drop(full);
       throw new HttpError(410, 'import_expired');
     }
     let record;
     try {
-      record = JSON.parse(vault.open('files', fs.readFileSync(full)).toString('utf8'));
+      record = JSON.parse(vault.open('files', kept.bytes).toString('utf8'));
     } catch {
       drop(full);
       throw new HttpError(404, 'import_not_found');

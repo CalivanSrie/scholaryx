@@ -22,6 +22,7 @@ const { detectLang, isLangValue, perLang } = require('./site-text');
 const { isLinkAllowed } = require('./landing');
 const { normalizeContactSettings, validateContactSettings } = require('./messages');
 const { asText, cut, encode } = require('./text');
+const { touchOrWrite } = require('./open-once');
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
 const MEDIA_FILE = /^[0-9a-f]{20}\.(webp|webm|pdf)$/;
@@ -375,8 +376,7 @@ function createSitePages(dir, { renumber = true } = {}) {
     saveMedia(buf, ext) {
       const file = `${crypto.createHash('sha256').update(buf).digest('hex').slice(0, 20)}.${ext}`;
       const full = path.join(mediaDir, file);
-      if (!fs.existsSync(full)) write(full, buf);
-      else fs.utimesSync(full, new Date(), new Date());
+      touchOrWrite(full, () => write(full, buf));
       return { file, url: mediaUrl(file) };
     },
     mediaNames: (slug) => (SLUG.test(slug) ? mediaNamesIn(raw(slug)) : new Set()),

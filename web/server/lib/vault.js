@@ -8,7 +8,6 @@
  * Back up the private folder with the data: without the keys, the data cannot be read.
  *
  * Sealed format: "SCXE1" | 12-byte nonce | 16-byte tag | ciphertext.
- * Data without the "SCXE1" mark is from before encryption and is returned as it is.
  * Without a key nothing new is stored (503 storage_key_missing), unless SCX_ALLOW_PLAIN_STORAGE=1.
  */
 
@@ -17,11 +16,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { HttpError } = require('./http');
 const { isLive } = require('./demo-accounts');
+const suites = require('./crypto-suites');
+const { keptIn } = require('./kept-settings');
 
 const MAGIC = Buffer.from('SCXE1');
+const MAGIC_KEYED = Buffer.from('SCXE9');
+const AT = { cipher: 5, kdf: 6, salt: 7, nonce: 23, tag: 35, body: 51 };
 const KEY_NAMES = { files: 'SCX_FILES_KEY', twoFactor: 'SCX_2FA_KEY', records: 'SCX_RECORDS_KEY' };
 const PREVIOUS_NAMES = { files: 'SCX_FILES_KEY_PREVIOUS', twoFactor: 'SCX_2FA_KEY_PREVIOUS', records: 'SCX_RECORDS_KEY_PREVIOUS' };
 const ROTATION_NOTE = 'key-rotation.json';
+const SALTED_KEYS = [...Object.values(KEY_NAMES), 'SCX_SIGNING_KEY', 'SCX_FORM_KEY'];
+const MADE_KEYS = [...SALTED_KEYS, 'SCX_AUDIT_KEY'];
 let settingsRef = null;
 
 let recordsState = { check: '', sample: '', seen: null };
@@ -40,6 +45,11 @@ function initVault(settings) {
         + (plainAllowed() ? ' (SCX_ALLOW_PLAIN_STORAGE=1: new data is stored unencrypted)' : ' — until then uploads and two-step setup are refused'));
     }
   }
+  try {
+    suites.keepSalts(settings, SALTED_KEYS);
+  } catch (err) {
+    console.warn(`[vault] could not keep the salt of a typed key: ${err.code || err.message}`);
+  }
 }
 
 function useSecrets(settings) {
@@ -56,27 +66,40 @@ const liveSite = () => {
 };
 const plainAllowed = () => process.env.SCX_ALLOW_PLAIN_STORAGE === '1' && !liveSite();
 
-function keyFromRaw(raw) {
-  if (!raw) return null;
-  const key = Buffer.from(String(raw), 'base64url');
-  return key.length === 32 ? key : crypto.hash('sha256', String(raw), 'buffer');
-}
+const { keyOf } = suites;
+const keyFromRaw = (raw) => (raw ? keyOf(String(raw)).bytes : null);
 
-const keyFor = (kind) => keyFromRaw(settingsRef ? settingsRef.secret(KEY_NAMES[kind]) : '');
-const previousKeyFor = (kind) => keyFromRaw(settingsRef && PREVIOUS_NAMES[kind] ? settingsRef.secret(PREVIOUS_NAMES[kind]) : '');
+const keyFor = (kind) => keyOf(settingsRef ? settingsRef.secret(KEY_NAMES[kind]) : '');
+const previousKeyFor = (kind) => keyOf(settingsRef && PREVIOUS_NAMES[kind] ? settingsRef.secret(PREVIOUS_NAMES[kind]) : '');
 const keysFor = (kind) => [keyFor(kind), previousKeyFor(kind)].filter(Boolean);
 
-function openBuffer(key, data) {
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, data.subarray(5, 17));
-  decipher.setAuthTag(data.subarray(17, 33));
-  return Buffer.concat([decipher.update(data.subarray(33)), decipher.final()]);
+const infoOf = (cipher) => `scholaryx seal ${cipher.name}`;
+
+function openBuffer(given, data) {
+  const key = keyOf(given);
+  if (!data.subarray(0, 5).equals(MAGIC_KEYED)) return suites.decrypt(suites.cipherById(1), key.bytes, data.subarray(5, 17), data.subarray(33), data.subarray(17, 33));
+  const cipher = suites.cipherById(data[AT.cipher]);
+  const kdf = suites.kdfById(data[AT.kdf]);
+  if (!cipher || !kdf) throw new Error('sealed by a newer version');
+  if (kdf.typed === key.strong) throw new Error('sealed with another key');
+  const salt = data.subarray(AT.salt, AT.nonce);
+  const own = kdf.typed ? suites.slowKey(key.text, salt) : suites.hkdf(key.bytes, salt, infoOf(cipher));
+  return suites.decrypt(cipher, own, data.subarray(AT.nonce, AT.tag), data.subarray(AT.body), data.subarray(AT.tag, AT.body), data.subarray(0, AT.tag));
 }
 
-function sealBuffer(key, plain) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
-  return Buffer.concat([MAGIC, iv, cipher.getAuthTag(), body]);
+function sealBuffer(given, plain) {
+  const key = keyOf(given);
+  const cipher = suites.chosen('cipher');
+  const nonce = crypto.randomBytes(cipher.nonce);
+  if (key.strong && cipher.id === 1) {
+    const { body, tag } = suites.encrypt(cipher, key.bytes, nonce, plain);
+    return Buffer.concat([MAGIC, nonce, tag, body]);
+  }
+  const salt = key.strong ? crypto.randomBytes(suites.SALT_BYTES) : suites.saltOf(key.text);
+  const own = key.strong ? suites.hkdf(key.bytes, salt, infoOf(cipher)) : suites.slowKey(key.text, salt);
+  const head = Buffer.concat([MAGIC_KEYED, Buffer.from([cipher.id, key.strong ? 1 : 2]), salt, nonce]);
+  const { body, tag } = suites.encrypt(cipher, own, nonce, plain, head);
+  return Buffer.concat([head, tag, body]);
 }
 
 function openWithAny(keys, data) {
@@ -93,28 +116,51 @@ function openWithAny(keys, data) {
 }
 
 // 33 bytes is the mark, nonce and tag of an empty file: still sealed (opening it gives empty data, not these bytes).
-const isSealed = (buf) => Buffer.isBuffer(buf) && buf.length >= 33 && buf.subarray(0, 5).equals(MAGIC);
+const startsSealed = (head) => Buffer.isBuffer(head) && head.length >= MAGIC.length && (head.subarray(0, 5).equals(MAGIC) || head.subarray(0, 5).equals(MAGIC_KEYED));
+const isSealed = (buf) => startsSealed(buf) && buf.length >= (buf.subarray(0, 5).equals(MAGIC) ? 33 : AT.body);
 
 /** Encrypts with the key of `kind`; without a key, refuses (or returns the data unchanged if SCX_ALLOW_PLAIN_STORAGE=1). */
 function seal(kind, plain) {
   refuseWrongKey(kind);
   const key = keyFor(kind);
   if (!key) {
-    if (plainAllowed()) return plain;
+    if (plainAllowed() && !refusesPlain(kind, 'text') && !refusesPlain(kind, 'disk')) return plain;
     throw new HttpError(503, 'storage_key_missing');
   }
   return sealBuffer(key, plain);
 }
 
-/** Decrypts sealed data (throws if it was changed); unsealed data is returned as it is. */
-function open(kind, data) {
-  if (!isSealed(data)) return data;
-  return openWithAny(keysFor(kind), data);
+const SEALED_ONLY = 'sealedOnly';
+const WHERE = { text: 'value in the database', disk: 'file' };
+const RESTORED_COMMAND = 'npm run uploads:organize -- --restored';
+const toldRefused = new Set();
+
+function refusesPlain(kind, where, settings = settingsRef) {
+  const marks = keptIn(settings, SEALED_ONLY)[where];
+  return Boolean(marks && typeof marks === 'object' && marks[kind]);
 }
+
+function plainRefused(kind, where) {
+  const what = `${where}.${kind}`;
+  if (!toldRefused.has(what)) {
+    toldRefused.add(what);
+    console.warn(`[vault] a ${WHERE[where]} that belongs to ${KEY_NAMES[kind]} is not encrypted, although all of them were: it is not used. It was changed from outside, or older data was put back by hand. `
+      + `If you put it back yourself, stop the server and run: ${RESTORED_COMMAND}`);
+  }
+  return Object.assign(new Error('not encrypted'), { code: 'plain_refused' });
+}
+
+function openFrom(kind, data, where) {
+  if (isSealed(data)) return openWithAny(keysFor(kind), data);
+  if (refusesPlain(kind, where)) throw plainRefused(kind, where);
+  return data;
+}
+
+const open = (kind, data) => openFrom(kind, data, 'disk');
 
 function openWithKey(raw, data) {
   if (!isSealed(data)) return data;
-  return openWithAny([].concat(raw).map(keyFromRaw).filter(Boolean), data);
+  return openWithAny([].concat(raw).map(keyOf).filter(Boolean), data);
 }
 
 function sealWithKey(raw, plain) {
@@ -123,35 +169,44 @@ function sealWithKey(raw, plain) {
   return sealBuffer(key, plain);
 }
 
-const openTextWithKey = (raw, b64) => openWithKey(raw, Buffer.from(String(b64), 'base64')).toString('utf8');
+function openTextWithKey(raw, b64, { refuse = '' } = {}) {
+  const data = Buffer.from(String(b64), 'base64');
+  if (refuse && !isSealed(data)) throw plainRefused(refuse, 'text');
+  return openWithKey(raw, data).toString('utf8');
+}
 
 const sealText = (kind, text) => seal(kind, Buffer.from(text, 'utf8')).toString('base64');
-const openText = (kind, b64) => open(kind, Buffer.from(String(b64), 'base64')).toString('utf8');
+const openText = (kind, b64) => openFrom(kind, Buffer.from(String(b64), 'base64'), 'text').toString('utf8');
 
 const hasKey = (kind) => Boolean(keyFor(kind));
 
-const digestWith = (key, text) => crypto.createHmac('sha256', key).update(`digest:${text}`).digest('base64url');
+const digestWith = (key, text) => suites.makeMac(key, `digest:${text}`);
+const digestFits = (key, text, stored) => suites.macFits(key, `digest:${text}`, stored);
 
-function keyedDigest(kind, text) {
+function digestKey(kind) {
   refuseWrongKey(kind);
   const key = keyFor(kind) && (previousKeyFor(kind) || keyFor(kind));
   if (!key) throw new HttpError(503, 'storage_key_missing');
-  return digestWith(key, text);
+  return key;
 }
 
-const CHECK_COST = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
-const checkHash = (raw, salt) => crypto.scryptSync(`scholaryx-vault-check:${raw}`, salt, 32, CHECK_COST);
+const keyedDigest = (kind, text) => digestWith(digestKey(kind), text);
+const keyedDigestFits = (kind, text, stored) => digestFits(digestKey(kind), text, stored);
+
+const CHECK_COST = { s1: { N: 16384, r: 8, p: 1 }, s2: { N: 32768, r: 8, p: 3 } };
+const checkHash = (format, raw, salt) => crypto.scryptSync(`scholaryx-vault-check:${raw}`, salt, 32, { ...CHECK_COST[format], maxmem: 64 * 1024 * 1024 });
 
 function checkValue(raw) {
   const salt = crypto.randomBytes(16);
-  return `s1.${salt.toString('base64url')}.${checkHash(raw, salt).toString('base64url')}`;
+  const format = suites.isTyped(raw) ? 's2' : 's1';
+  return `${format}.${salt.toString('base64url')}.${checkHash(format, raw, salt).toString('base64url')}`;
 }
 
 function checkMatches(raw, value) {
   const [format, salt, hash] = String(value || '').split('.');
-  if (format !== 's1' || !salt || !hash || !raw) return false;
+  if (!Object.hasOwn(CHECK_COST, format) || !salt || !hash || !raw) return false;
   const want = Buffer.from(hash, 'base64url');
-  const got = checkHash(raw, Buffer.from(salt, 'base64url'));
+  const got = checkHash(format, raw, Buffer.from(salt, 'base64url'));
   return want.length === got.length && crypto.timingSafeEqual(want, got);
 }
 
@@ -258,7 +313,7 @@ function sealedFile(dir) {
       if (e.isDirectory()) queue.push(at);
       else if (e.isFile()) {
         try {
-          if (!headOf(at).equals(MAGIC)) continue;
+          if (!startsSealed(headOf(at))) continue;
           const data = fs.readFileSync(at);
           if (isSealed(data)) return data;
         } catch {
@@ -270,8 +325,11 @@ function sealedFile(dir) {
   return null;
 }
 
+const SEALED_START = Buffer.from('SCXE').toString('base64').slice(0, 5);
+
 async function sealedSecret(db) {
   if (!db || typeof db.listUsers !== 'function') return '';
+  if (typeof db.twoFactorSecrets === 'function') return (await db.twoFactorSecrets({ startsWith: SEALED_START, limit: 20 })).find(sampleSealed) || '';
   for (const u of await db.listUsers({ limit: 1000000 })) {
     const tf = (u && u.twoFactor) || {};
     const found = [tf.secret, tf.pending].find(sampleSealed);
@@ -299,9 +357,37 @@ function refuseUnfinishedRotation(privateDir) {
     + 'Run npm run keys:rotate -- finish to complete it, then start again.');
 }
 
+const typedKeys = (settings) => MADE_KEYS.filter((name) => suites.isTyped(settings.secret(name)));
+
+function tellUnusableKey(settings, log) {
+  const { keyProblem: problemOf, KEY_NAME } = require('./admissions');
+  const raw = settings.secret(KEY_NAME);
+  if (raw && problemOf(raw)) log.warn(`[vault] ${KEY_NAME} is not a key made of 32 random bytes, so nothing is encrypted with it and admissions stay off. .env.example shows how to make one`);
+}
+
+function readyTypedKeys(settings, log) {
+  const typed = typedKeys(settings);
+  if (!typed.length) return;
+  try {
+    suites.keepSalts(settings, SALTED_KEYS);
+  } catch (err) {
+    log.warn(`[vault] could not keep the salt of a typed key (${err.code || err.message}); a new one is used until the next start, and older data still opens`);
+  }
+  log.warn(`[vault] ${typed.join(', ')}: not 32 random bytes, so it looks typed by hand and could be guessed. New data uses a slower key made from it with scrypt; data from before still opens. `
+    + 'Replace it with a random key: npm run keys:rotate');
+}
+
 async function startKeys({ settings, db, uploadsDir = '', log = console }) {
   settingsRef = settings;
   refuseUnfinishedRotation(settings.privateDir);
+  try {
+    suites.chosen('cipher');
+    suites.chosen('mac');
+  } catch (err) {
+    throw keyFailure(`[vault] ${err.message}. Nothing was changed. Put it right in .env and start again.`);
+  }
+  readyTypedKeys(settings, log);
+  tellUnusableKey(settings, log);
   for (const kind of ['files', 'twoFactor']) {
     const name = KEY_NAMES[kind];
     const check = await storedCheck(db, settings, kind);
@@ -378,5 +464,6 @@ async function startRecordsKey({ settings, db, log = console }) {
 
 module.exports = {
   initVault, startKeys, startRecordsKey, recordsSealed, seal, open, sealText, openText, isSealed, KEY_NAMES, openTextWithKey, openWithKey, sealWithKey, hasKey, keyedDigest, keyProblem, checkValue, checkMatches,
-  PREVIOUS_NAMES, ROTATION_NOTE, useSecrets, keyFromRaw, openBuffer, sealBuffer, digestWith, storedCheck, refuseUnfinishedRotation,
+  PREVIOUS_NAMES, ROTATION_NOTE, useSecrets, keyFromRaw, openBuffer, sealBuffer, digestWith, digestFits, keyedDigestFits, startsSealed, typedKeys, SALTED_KEYS, storedCheck, refuseUnfinishedRotation,
+  MADE_KEYS, SEALED_ONLY, RESTORED_COMMAND, refusesPlain, plainRefused,
 };

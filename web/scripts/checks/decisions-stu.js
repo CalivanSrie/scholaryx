@@ -249,7 +249,7 @@ async function decisionsStuChecks({ check, root }) {
       assert.match(fn, /api\('\/academics\/mine'\)\.then\(\(mine\) => \{\s*taught\.replaceChildren\(\.\.\.\(mine\.teaching \|\| \[\]\)\.map\(\(x\) => h\('option', \{ value: x\.id \}/);
       assert.match(fn, /\}\)\.catch\(\(\) => \{\}\);/);
       const api = read(root, 'server', 'api', 'academics.js');
-      assert.match(api.slice(api.indexOf("'/api/academics/mine'")), /teaching: termId \? await sectionRows\(teaching/);
+      assert.match(api.slice(api.indexOf("'/api/academics/mine'")), /teaching: termId \? namesOnly\(await sectionRows\(teaching/);
     });
     await check('decisions STU 39: a grade row that was never saved and not touched shows no status (not "Saved"); a saved row still says saved and a typed row says not saved yet', () => {
       const out = run(dir, `const { createGrid } = await js('pages/grade-entry-grid.js');

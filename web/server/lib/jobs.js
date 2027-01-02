@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
 const { createPrivateStore } = require('./private-store');
+const { inRun } = require('./job-run');
 
 const NAME = /^[a-z][a-z0-9_-]{0,39}(\.[a-z0-9][a-z0-9_-]{0,39}){0,2}$/;
 const MAX_MINUTES = 7 * 24 * 60;
@@ -13,6 +14,9 @@ const MAX_ERROR = 500;
 const LEASE_MS = 10 * 60e3;
 const RENEW_MS = 2 * 60e3;
 const RETRY_MINUTES = [15, 30, 60];
+const LONGEST_MINUTES = 120;
+const LONGER_JOBS = new Map([['backups.schedule', 13 * 60]]);
+const LEFT_BEHIND_MAX = 2;
 
 const gapOf = (minutes) => minutes * 60e3 - Math.min(60e3, minutes * 6e3);
 const retryMinutes = (minutes, saved) => {
@@ -31,7 +35,7 @@ function safeResult(value) {
   }
 }
 
-function createJobs({ privateDir = '', features = () => null, now = Date.now, start = true, log = console, stopWaitMs = 5000, db = null, holder = '', fresh = null } = {}) {
+function createJobs({ privateDir = '', features = () => null, now = Date.now, start = true, log = console, stopWaitMs = 5000, db = null, holder = '', fresh = null, longestMs = 0, leaseMs = LEASE_MS, renewMs = RENEW_MS } = {}) {
   const store = createPrivateStore(privateDir ? path.join(privateDir, 'jobs.json') : '', { saveDelayMs: 500 });
   const jobs = new Map();
   let stopped = false;
@@ -61,12 +65,13 @@ function createJobs({ privateDir = '', features = () => null, now = Date.now, st
     if (typeof job.timer.unref === 'function') job.timer.unref();
   }
 
-  function every(name, { minutes, feature = null } = {}, fn) {
+  function every(name, { minutes, feature = null, maxMinutes = LONGER_JOBS.get(name) || LONGEST_MINUTES } = {}, fn) {
     if (typeof name !== 'string' || !NAME.test(name)) throw new Error(`jobs: bad name "${name}"`);
     if (jobs.has(name)) throw new Error(`jobs: "${name}" is already set`);
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES) throw new Error(`jobs: "${name}" needs whole minutes from 1 to ${MAX_MINUTES}`);
+    if (!Number.isInteger(maxMinutes) || maxMinutes < 1 || maxMinutes > MAX_MINUTES) throw new Error(`jobs: "${name}" needs a longest time in whole minutes from 1 to ${MAX_MINUTES}`);
     if (typeof fn !== 'function') throw new Error(`jobs: "${name}" needs a function`);
-    const job = { name, minutes, feature: typeof feature === 'string' && feature ? feature : null, fn, running: null, timer: null, nextRunAt: null };
+    const job = { name, minutes, maxMs: longestMs > 0 ? longestMs : maxMinutes * 60e3, feature: typeof feature === 'string' && feature ? feature : null, fn, running: null, leftBehind: new Set(), timer: null, nextRunAt: null };
     jobs.set(name, job);
     const saved = store.get(name) || {};
     const last = Date.parse(saved.lastRunAt || '');
@@ -77,7 +82,26 @@ function createJobs({ privateDir = '', features = () => null, now = Date.now, st
 
   async function claim(job, scheduled) {
     if (!shared) return true;
-    return shared.claimJobRun(job.name, { holder: me, leaseMs: LEASE_MS, gapMs: scheduled ? gapOf(job.minutes) : 0, now: now() });
+    return shared.claimJobRun(job.name, { holder: me, leaseMs, gapMs: scheduled ? gapOf(job.minutes) : 0, now: now() });
+  }
+
+  function startWork(job) {
+    const stopper = new AbortController();
+    let giveUp;
+    const given = new Promise((resolve, reject) => { giveUp = reject; });
+    const work = inRun(stopper.signal, async () => job.fn({ signal: stopper.signal }));
+    const halt = (err) => {
+      if (stopper.signal.aborted) return;
+      const ended = work.then(() => {}, () => {}).then(() => { job.leftBehind.delete(ended); });
+      job.leftBehind.add(ended);
+      stopper.abort(err);
+      giveUp(err);
+    };
+    const minutes = Math.round(job.maxMs / 6e3) / 10;
+    const limit = setTimeout(() => halt(new Error(`not finished after ${minutes} minutes; its right to run was given back`)), job.maxMs);
+    if (typeof limit.unref === 'function') limit.unref();
+    const result = Promise.race([work, given]).finally(() => clearTimeout(limit));
+    return { result, halt };
   }
 
   async function execute(job, { scheduled = false } = {}) {
@@ -88,13 +112,22 @@ function createJobs({ privateDir = '', features = () => null, now = Date.now, st
     try {
       claimed = await claim(job, scheduled);
       if (!claimed) return { skipped: 'elsewhere' };
+      const { result: finished, halt } = startWork(job);
       if (shared && typeof shared.renewJobRun === 'function') {
-        renew = setInterval(() => {
-          shared.renewJobRun(job.name, { holder: me, leaseMs: LEASE_MS, now: now() }).catch((err) => log.warn(`[jobs] ${job.name}: could not keep its run (${err.message})`));
-        }, RENEW_MS);
+        let keptAt = Date.now();
+        renew = setInterval(async () => {
+          const askedAt = Date.now();
+          try {
+            if (await shared.renewJobRun(job.name, { holder: me, leaseMs, now: now() })) keptAt = askedAt;
+            else halt(new Error('another process took over its right to run'));
+          } catch (err) {
+            log.warn(`[jobs] ${job.name}: could not keep its run (${err.message})`);
+            if (Date.now() - keptAt >= leaseMs) halt(new Error('its right to run ended and could not be kept'));
+          }
+        }, renewMs);
         if (typeof renew.unref === 'function') renew.unref();
       }
-      const result = await job.fn();
+      const result = await finished;
       entry = { lastRunAt: new Date(startedAt).toISOString(), lastOk: true, lastResult: safeResult(result), lastError: '', durationMs: Math.max(0, now() - startedAt) };
     } catch (err) {
       entry = { lastRunAt: new Date(startedAt).toISOString(), lastOk: false, lastResult: null, lastError: String((err && err.message) || err).slice(0, MAX_ERROR), durationMs: Math.max(0, now() - startedAt) };
@@ -114,6 +147,10 @@ function createJobs({ privateDir = '', features = () => null, now = Date.now, st
   async function runJob(job, options) {
     if (job.running) return { skipped: 'running' };
     if (!featureOn(job.feature)) return { skipped: 'feature_off' };
+    if (job.leftBehind.size >= LEFT_BEHIND_MAX) {
+      log.warn(`[jobs] ${job.name} is not started: ${job.leftBehind.size} earlier runs never ended; restart the server`);
+      return { skipped: 'never_ended' };
+    }
     job.running = execute(job, options);
     try {
       return await job.running;
@@ -148,11 +185,13 @@ function createJobs({ privateDir = '', features = () => null, now = Date.now, st
     });
   }
 
+  const underWay = () => [...jobs.values()].flatMap((job) => [job.running, ...job.leftBehind]).filter(Boolean);
+
   async function stop() {
     stopped = true;
     for (const job of jobs.values()) clearTimeout(job.timer);
     store.flush();
-    const running = [...jobs.values()].map((job) => job.running).filter(Boolean);
+    const running = underWay();
     if (!running.length) return true;
     let timer = null;
     const waited = new Promise((resolve) => {
@@ -164,7 +203,7 @@ function createJobs({ privateDir = '', features = () => null, now = Date.now, st
   }
 
   async function settled() {
-    await Promise.allSettled([...jobs.values()].map((job) => job.running).filter(Boolean));
+    await Promise.allSettled(underWay());
   }
 
   return { every, run, status, stop, settled, has: (name) => jobs.has(name) };

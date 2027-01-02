@@ -1,5 +1,5 @@
 Scholaryx
-Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 
 This product includes software developed by Natthaphak Phongsakhot (ArkadianHaus).
 
@@ -9,5 +9,8 @@ Third-party material:
   https://github.com/kongvut/thai-province-data
   Copyright (c) 2025 Kongvut Sangkla. MIT License.
   The full license text is in web/data/geo/LICENSE-th-province-data.
+- Lists of common passwords (web/server/assets/passwords/common.txt), from Django
+  (BSD-3-Clause), SecLists (MIT) and @zxcvbn-ts/language-common (MIT). See SOURCE.md,
+  LICENSE-django and LICENSE-seclists in the same folder.
 - Fonts (SIL Open Font License 1.1) and the packages Scholaryx uses, with their
   copyright lines and license files: see THIRD_PARTY_LICENSES.md.

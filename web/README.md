@@ -58,7 +58,7 @@ delete `data/sample/`.
 These passwords are public. On a live site (an https address, or `NODE_ENV=production`) the server refuses
 them, whatever account they are tried on.
 
-The sample skips two-step sign-in. In your own installation, staff and admin accounts must set it up (an
+The sample skips two-step sign-in. In your own installation, admin, staff and teacher accounts must set it up (an
 authenticator app) the first time they sign in, before they can use anything else. To skip that while developing on
 your own computer, start with `SCX_TWO_FACTOR_ROLES=` (empty). In PowerShell, set `$env:SCX_TWO_FACTOR_ROLES=' '` (one space: some versions
 remove a variable set to `''`) before `npm start`. Never do that on a live server.
@@ -277,7 +277,9 @@ Admins manage accounts in **Admin → Users**: add an account (with email set up
 gets an invitation email with a single-use link to set their own password, valid for 7 days, and "Resend
 invitation" sends a new one while no password is set, ending the old link at once; without email, or with
 the invitation switched off, a temporary password is shown once and must be changed at first sign-in), change name, email, faculty and role, choose which
-faculties a staff member handles, turn an account off or on, set a new temporary password (it works for 7 days),
+faculties a staff member handles, turn an account off or on, reset a password (with email set up the person
+gets a single-use link, valid for 24 hours, and the administrator sees no password; without email a temporary password is shown once and works
+for 7 days),
 and **Sign out everywhere** (after entering their own password again) to end every session of that person.
 Everyone can change their own password in **My account**. Passwords need at least 10 characters (12 for the admin made
 with `npm run create-admin`), may not be a common one, and may not contain the student number or email name.
@@ -329,7 +331,8 @@ Each kind of upload accepts only what it needs. Anything else is refused:
 | Profile picture | Photo, cropped square and sent as WebP | 512 × 512 sent, 2 MB, at most 1024 × 1024 |
 
 A student may attach at most 200 MB in 24 hours to requests that are not approved yet (`SCX_UPLOAD_QUOTA_MB`,
-`SCX_UPLOAD_QUOTA_HOURS`).
+`SCX_UPLOAD_QUOTA_HOURS`). What one person keeps in all places together (requests, credit transfer, theses,
+integrity cases, assignments and the others) is limited to 5 GB (`SCX_UPLOAD_TOTAL_MB`) and 5,000 files (`SCX_UPLOAD_TOTAL_FILES`).
 
 Photos (JPEG, PNG, WebP, iPhone HEIC) are converted to WebP **in the browser** before sending. Drawing the
 photo again keeps only the pixels, so location, camera details and anything hidden in the file are left
@@ -341,9 +344,12 @@ The server checks every file by its content, never its name (`server/lib/file-ch
   glued after the picture are refused.
 - **PDF:** scripts, launching programs, files hidden inside, media, XFA forms, sending data elsewhere,
   password locks and anything glued after the end are refused. Packed object streams are unpacked and checked.
+  Stream data is recognised only after a complete object, so the word `stream` in a comment or a text does
+  not switch the checks off; a stream whose object is unclear is refused.
 - **Word:** macros, embedded objects, ActiveX, links that fetch from the internet or another computer
   (remote templates, `\server` paths), DDE and INCLUDE field codes, DOCTYPE, zip bombs, odd paths and
-  anything glued before or after the zip are refused.
+  anything glued before or after the zip are refused. Every XML part must be valid UTF-8 or UTF-16 and may
+  not declare another encoding (the sheets of an imported Excel file too).
 
 These checks do not look for known viruses. To add that, run ClamAV and set `SCX_CLAMAV`
 ([SECURITY.md, section 3](../SECURITY.md#3-uploaded-files)).
@@ -437,6 +443,12 @@ any other teacher with a written reason that is kept on record. Up to 5 teachers
 Defaults in `config/app.json` → `security.rateLimits`. The numbers can be changed in **Admin back office →
 Security → Networks and limits** and apply at once; the time windows need a restart. Over a limit the server
 answers 429 with `Retry-After`, and the screen says how long to wait.
+
+**Time between steps.** A step that sends something for good (a registration, a booking, a payment, a request with an
+approval, a grade sheet, a decision) starts at the earliest half a second after the last request of the same person in the
+same system. Nobody is refused for being quick: the server waits for the rest of the time. A program that sends many of
+them at once gets them done one after the other, and 429 when more than three are waiting. Change it with
+`security.minStepMs` (0 = off). Each server process counts for itself.
 
 **Allowed networks.** On the same page, list your campus addresses (one address such as `198.51.100.7`, or a
 range such as `203.0.113.0/24`; IPv6 too). Listed addresses get their own per-address limits, because a whole
@@ -593,19 +605,22 @@ standard TOTP, RFC 6238), with no extra packages:
 3. From then on, signing in with a password (or the university account) asks for a code. Signing in with
    fingerprint or face does not, because that already proves two things.
 
-- **Required for staff and admins** (`security.twoFactor.requiredRoles` in `app.json`), and by default for the roles
-  with protected rights, such as registrar, finance, dean and head of department (**Admin → Roles**). Until it is
-  set up, those accounts can only open the account page. Others may turn it on if they want.
+- **Required for admins, staff and teachers** (`security.twoFactor.requiredRoles` in `app.json`), and by default for the
+  roles with protected rights, such as registrar, finance, dean and head of department (**Admin → Roles**). Until it is
+  set up, those accounts can only open the account page, where they are led to set it up. A list you set in the `app.json`
+  of the private folder is kept as it is.
+- **Students choose**, unless **Admin → Security → Every account must use two-step verification** is on.
 - A code works once only, 5 wrong codes start the sign-in again from the password, and wrong codes are
   written to the change history with the address.
 - Lost phone: an admin presses **Reset two-step verification** on the account in **Admin → Users**. The person is
   signed out everywhere and sets it up again at the next sign-in. Nobody can clear their own.
-- `security.twoFactor.trustSso: true` skips the code after the university sign-in, only if the
-  university already asks for a second step there.
+- `security.twoFactor.trustSso: true` skips the code after the university sign-in, only when the university's answer says that a
+  second step was used there: `amr` holds `mfa`, or `amr`, `acr` or `acrs` holds a value listed in `ssoTwoStepValues`. When the
+  answer says nothing, the university sign-in counts as one step and the code is asked for.
 
 ### Other protections for staff and admins
 
-- **Sign out when not used:** after 30 minutes without use (`session.idleMinutes`), the next action goes
+- **Sign out when not used:** after 30 minutes without use for admins and staff and 60 for teachers (`session.idleMinutes`), the next action goes
   back to the sign-in page, which says why.
 - **Sign out of all other devices:** a button on **My account** ends every other session of that account.
 - **File access record:** each time someone opens a file that is not their own (staff, teachers), the

@@ -10,6 +10,7 @@ const path = require('node:path');
 const fsp = require('node:fs/promises');
 const { HttpError, str } = require('../lib/http');
 const { withFiles, messageEntry, messageText, threadRoom, changeRequest, assigneeOf } = require('./requests');
+const { publicItem } = require('./documents');
 const { cleanFields } = require('../lib/form-fields');
 const { sendCsv } = require('../lib/csv');
 const { attachFile, STAFF_CAN_ATTACH } = require('./files');
@@ -254,7 +255,7 @@ function register(route, ctx) {
   route('GET', '/api/staff/items', async ({ user }) => {
     requireContent(user);
     const items = await db.listItems({ sort: 'name', limit: 1000 });
-    return { items: items.map((i) => ({ ...i, hasFile: Boolean(i.file) })) };
+    return { items: items.map(publicItem) };
   }, { feature: ['documents', 'requests'] });
 
   route('POST', '/api/staff/items', async ({ user, body, res }) => {
@@ -263,7 +264,7 @@ function register(route, ctx) {
     await db.createItem(item);
     log(user, { action: 'item_created', name: shown(item.title) });
     res.statusCode = 201;
-    return { item };
+    return { item: publicItem(item) };
   }, { feature: ['documents', 'requests'] });
 
   route('POST', '/api/staff/items/:id', async ({ user, params, body }) => {
@@ -271,7 +272,7 @@ function register(route, ctx) {
     const updated = await db.updateItem(params.id, await itemFrom(body));
     if (!updated) throw new HttpError(404, 'not_found');
     log(user, { action: 'item_updated', name: shown(updated.title) });
-    return { item: updated };
+    return { item: publicItem(updated) };
   }, { feature: ['documents', 'requests'] });
 
   route('POST', '/api/staff/items/:id/delete', async ({ user, params }) => {
@@ -333,7 +334,7 @@ function register(route, ctx) {
     }
     if (old && old.startsWith('tpl-')) await fsp.rm(path.join(templatesDir, path.basename(old)), { force: true });
     log(user, { action: 'item_file', name: `${shown(item.title)}: ${shownName}` });
-    return { item: { ...updated, hasFile: true } };
+    return { item: publicItem(updated) };
   }, { feature: ['documents', 'requests'], upload: 'form' });
 }
 

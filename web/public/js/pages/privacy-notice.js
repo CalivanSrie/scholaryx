@@ -1,6 +1,6 @@
 import { boot, start } from '../core/boot.js';
 import { api } from '../core/api.js';
-import { $, h } from '../core/dom.js';
+import { $, h, mailHref } from '../core/dom.js';
 import { t, getLang, formatDate } from '../core/i18n.js';
 import { renderLangSwitch } from '../components/lang-switch.js';
 import { noticeBody, noticeTitle } from './privacy-notice-part.js';
@@ -15,7 +15,7 @@ function contactBlock(label, lines) {
   return h('div', { class: 'pn-contact__item' }, h('h3', { class: 'pn-contact__label' }, label), ...shown.map((l) => (l instanceof Node ? l : h('p', { class: 'pn-contact__line' }, l))));
 }
 
-const mailLink = (email) => (email ? h('p', { class: 'pn-contact__line' }, h('a', { href: `mailto:${email}` }, email)) : null);
+const mailLink = (email) => (email ? h('p', { class: 'pn-contact__line' }, h('a', { href: mailHref(email) }, email)) : null);
 const phoneLink = (phone) => (phone ? h('p', { class: 'pn-contact__line' }, h('a', { href: `tel:${phone}` }, phone)) : null);
 
 start(async () => {

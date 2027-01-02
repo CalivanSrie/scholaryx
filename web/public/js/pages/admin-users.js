@@ -6,12 +6,13 @@ import { t, langLabel } from '../core/i18n.js';
 import { facultyLine, facultyNode } from '../core/faculty.js';
 import { toast } from '../core/toast.js';
 import { errorText } from '../core/errors.js';
-import { confirmBox } from '../components/confirm.js';
+import { choiceBox, confirmBox } from '../components/confirm.js';
 import { withProof } from '../components/proof-dialog.js';
 import { openAssignments, rolesText, assignmentsReady } from './admin-user-roles.js';
 import { grantNote, grantMessage } from '../components/grant-note.js';
 import { setInviteReady, inviteChoice, inviteChip, inviteActions, invitedNotice, inviteErrorText } from './admin-invites.js';
 import { addImportButton } from '../components/import-panel.js';
+import { setUpSecondAdmin } from './admin-second.js';
 
 const ERRORS = {
   admin_roles_only: 'admin.assign.error.adminRolesOnly',
@@ -22,6 +23,7 @@ const ERRORS = {
   cannot_change_self: 'admin.users.error.self',
   similar_name: 'admin.users.error.similar',
 };
+const IDENTITY_CHECKS = ['in_person', 'video_call', 'call_back'];
 const errorFor = (err) => (ERRORS[err.code] ? t(ERRORS[err.code]) : inviteErrorText(err));
 // u.passkeys is there only while fingerprint/face sign-in is on; resets remove the person's passkeys.
 const withPasskeys = (u, text) => (u.passkeys === undefined ? text : `${text} ${t('admin.users.passkeysGoToo')}`);
@@ -42,6 +44,7 @@ export async function setUpUsers({ onChange } = {}) {
   }
   $('#users').hidden = false;
   $('#user-add').addEventListener('click', () => openEditor(null));
+  setUpSecondAdmin({ before: $('#users .users__filters'), onChange: () => state.onChange() });
   if (!session.demoReadOnly) addImportButton({ type: 'accounts', place: (b) => $('#user-add').before(b), onDone: () => { reload(); state.onChange(); } });
   $('#user-search').addEventListener('input', debounce((e) => {
     state.q = e.target.value.trim();
@@ -131,9 +134,13 @@ function row(u) {
     if (u.twoFactor) {
       const reset2fa = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('admin.users.reset2fa'));
       reset2fa.addEventListener('click', async () => {
-        if (!(await confirmBox(withHold(withPasskeys(u, t('admin.users.reset2faConfirm', { name: u.name })))))) return;
+        const identityCheck = await choiceBox(withHold(withPasskeys(u, t('admin.users.reset2faConfirm', { name: u.name }))), {
+          label: t('admin.users.identity'),
+          choices: IDENTITY_CHECKS.map((value) => ({ value, text: t(`admin.users.identity.${value}`) })),
+        });
+        if (!identityCheck) return;
         try {
-          await withProof((proof) => api(`/admin/users/${encodeURIComponent(u.id)}/2fa/reset`, { method: 'POST', body: { ...proof } }));
+          await withProof((proof) => api(`/admin/users/${encodeURIComponent(u.id)}/2fa/reset`, { method: 'POST', body: { identityCheck, ...proof } }));
           toast(t('admin.users.reset2faDone'));
           await Promise.all([load(), state.onChange()]);
         } catch (err) {
@@ -146,6 +153,11 @@ function row(u) {
       const removeKeys = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('admin.users.removePasskeys'));
       removeKeys.addEventListener('click', () => removePasskeys(u, removeKeys));
       actions.push(removeKeys);
+    }
+    if (u.universityAccount) {
+      const unlink = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('admin.users.unlinkSso'));
+      unlink.addEventListener('click', () => unlinkUniversity(u, unlink));
+      actions.push(unlink);
     }
     const endAll = h('button', { type: 'button', class: 'btn btn--outline btn--sm' }, t('admin.users.endSessions'));
     endAll.addEventListener('click', () => endSessions(u, endAll));
@@ -196,6 +208,21 @@ async function removePasskeys(u, button) {
   }
 }
 
+async function unlinkUniversity(u, button) {
+  const text = `${t('admin.users.unlinkSsoConfirm', { name: u.name })}${u.hasPassword ? '' : ` ${t('admin.users.unlinkSsoNoPassword')}`}`;
+  if (!(await confirmBox(withHold(text), { danger: true, confirmLabel: t('admin.users.unlinkSso') }))) return;
+  button.setAttribute('aria-busy', 'true');
+  try {
+    await withProof((proof) => api(`/admin/users/${encodeURIComponent(u.id)}/sso/unlink`, { method: 'POST', body: { ...proof } }));
+    toast(t('admin.users.unlinkSsoDone'));
+    await Promise.all([load(), state.onChange()]);
+  } catch (err) {
+    if (err.code !== 'cancelled') toast(errorFor(err), { tone: 'error' });
+  } finally {
+    button.removeAttribute('aria-busy');
+  }
+}
+
 async function endSessions(u, button) {
   if (!(await confirmBox(t('admin.users.endSessionsConfirm', { name: u.name }), { confirmLabel: t('admin.users.endSessions') }))) return;
   button.setAttribute('aria-busy', 'true');
@@ -211,11 +238,13 @@ async function endSessions(u, button) {
 }
 
 async function resetPassword(u, button) {
-  if (!(await confirmBox(withHold(withPasskeys(u, t('admin.users.resetConfirm', { name: u.name })))))) return;
+  const text = u.resetByLink ? t('admin.users.resetLinkConfirm', { name: u.name, email: u.email }) : t('admin.users.resetConfirm', { name: u.name });
+  if (!(await confirmBox(withHold(withPasskeys(u, text))))) return;
   button.setAttribute('aria-busy', 'true');
   try {
-    const { temporaryPassword } = await withProof((proof) => api(`/admin/users/${encodeURIComponent(u.id)}/password`, { method: 'POST', body: { ...proof } }));
-    showPassword(u.name, temporaryPassword);
+    const { sent, temporaryPassword } = await withProof((proof) => api(`/admin/users/${encodeURIComponent(u.id)}/password`, { method: 'POST', body: { ...proof } }));
+    if (sent) toast(t('admin.users.resetLinkSent', { email: sent.email }));
+    else showPassword(u.name, temporaryPassword);
     await Promise.all([load(), state.onChange()]);
   } catch (err) {
     if (err.code !== 'cancelled') toast(errorFor(err), { tone: 'error' });

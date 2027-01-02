@@ -26,6 +26,7 @@ registerType('admission-scores', {
   name: { en: 'Admission scores from an outside exam', th: 'คะแนนสอบจากภายนอกสำหรับการรับสมัคร' },
   maxRows: 20000,
   columns: [NUMBER, ITEM, SCORE],
+  hiddenIds: ['application_number'],
   async prepare(ctx) {
     ctx.state.apps = new Map();
     ctx.state.rounds = new Map();
@@ -36,10 +37,11 @@ registerType('admission-scores', {
     const number = norm(typed.application_number);
     if (!ctx.state.apps.has(number)) ctx.state.apps.set(number, await adb.getApplicationByNumber(number));
     const app = ctx.state.apps.get(number);
-    if (!app || !svc.RANKED.includes(app.status)) return { errors: [{ column: 'application_number', code: 'unknown_reference' }] };
+    if (!app) return { errors: [{ column: 'application_number', code: 'unknown_reference' }] };
     if (!ctx.state.rounds.has(app.roundId)) ctx.state.rounds.set(app.roundId, await adb.getRound(app.roundId));
     const round = ctx.state.rounds.get(app.roundId);
     if (!round || !svc.manages(ctx.user, round)) return { errors: [{ column: 'application_number', code: 'out_of_scope' }] };
+    if (!svc.RANKED.includes(app.status)) return { errors: [{ column: 'application_number', code: 'unknown_reference', own: true }] };
     const item = (round.scoreItems || []).find((x) => x.key === norm(typed.item));
     if (!item) return { errors: [{ column: 'item', code: 'unknown_reference' }] };
     const v = Number(typed.score);

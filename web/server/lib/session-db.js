@@ -74,11 +74,11 @@ async function openDbSessionStore({ db, ttlHours, maxPerUser = 10, privateDir = 
     close() {
       clearInterval(sweep);
     },
-    async create(userId, device = '') {
+    async create(userId, device = '', { since = null } = {}) {
       const token = crypto.randomBytes(32).toString('base64url');
       const t = Math.max(now(), lastMade + 1);
       lastMade = t;
-      await db.createWebSession({ key: hashOf(token), userId: String(userId), expiresAt: t + ttlMs, lastSeen: t, device: String(device).slice(0, 80), createdAt: t }, { maxPerUser });
+      await db.createWebSession({ key: hashOf(token), userId: String(userId), expiresAt: since ? since.expires : t + ttlMs, lastSeen: t, device: String(device).slice(0, 80), createdAt: since ? since.createdAt : t }, { maxPerUser });
       return token;
     },
     async get(token) {

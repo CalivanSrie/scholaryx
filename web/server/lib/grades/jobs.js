@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { createPrivateStore } = require('../private-store');
 const S = require('./scale');
+const { saveAll } = require('../workflow/start-with');
 const { lockedSections } = require('./lock');
 const AR = require('../academics/rules');
 const { dayOf } = require('../attendance/rules');
@@ -173,12 +174,14 @@ function createReminders(svc, { privateDir = '' } = {}) {
       const info = { courseCode: g.courseCode, section: section ? section.section : '', termId: g.termId, due: deadline };
       if (today > deadline) {
         try {
-          await db.updateGrade(g.id, { letter: fail.letter, points: fail.points, gpa: true, earn: false, register: true, scaleVersion: cfg.scaleVersion, source: 'incomplete' }, { expectedVersion: g.version });
+          await saveAll(db, [
+            ['updateGrade', g.id, { letter: fail.letter, points: fail.points, gpa: true, earn: false, register: true, scaleVersion: cfg.scaleVersion, source: 'incomplete' }, { expectedVersion: g.version }],
+            ['addGradeAudit', [{ by: 'system', sectionId: g.sectionId, userId: g.userId, what: 'grade', from: g.letter, to: fail.letter, reason: 'incomplete_deadline' }]],
+          ]);
         } catch (err) {
           if (!svc.conflict(err)) throw err;
           continue;
         }
-        await db.addGradeAudit([{ by: 'system', sectionId: g.sectionId, userId: g.userId, what: 'grade', from: g.letter, to: fail.letter, reason: 'incomplete_deadline' }]);
         svc.audit({ action: 'grade_incomplete_to_f', name: `${g.courseCode} ${g.termId}` });
         const student = await db.findUserById(g.userId);
         const { locked } = await lockedSections({ db, features: svc.features, log: svc.log }, g.userId, g.sectionId ? [g.sectionId] : []);

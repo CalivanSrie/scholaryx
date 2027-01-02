@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const R = require('./rules');
 const feeCredits = require('../fee-credits');
 const { createLive } = require('../exams/live');
+const { recordAtStart } = require('../workflow/start-with');
 const { addDays } = require('../exams/common');
 
 const PAY_PAGE = 200;
@@ -15,7 +16,7 @@ module.exports = function awards(svc) {
 
   async function caseRefs(c) {
     const p = (c && c.payload) || {};
-    const a = await svc.appOf(p.applicationId);
+    const a = (c && recordAtStart(db, c.id)) || await svc.appOf(p.applicationId);
     if (!a || a.caseId !== c.id) return { a: null, call: null };
     return { a, call: await db.getScholarshipCall(a.callId) };
   }

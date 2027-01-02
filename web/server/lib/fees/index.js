@@ -52,6 +52,7 @@ function createFees({ db, settings, access, features = null, engine = () => null
     const d = docgen();
     return d && typeof d.issue === 'function' ? d : null;
   };
+  svc.uploads = uploads;
   svc.files = uploads && uploads.dir ? createSlipArea(uploads.dir) : null;
   svc.recordsKey = () => vault.hasKey('records');
   const baseText = svc.text;
@@ -119,9 +120,20 @@ function createFees({ db, settings, access, features = null, engine = () => null
     const h = [...(c.history || [])].reverse().find((x) => x && x.by && ['approve', 'reject', 'cancelled'].includes(x.action));
     return h ? h.by : '';
   };
-  svc.startCase = async ({ id, type, subjectUserId, createdBy, unitId, title, payload }) => {
+  svc.startCase = async ({ id, type, subjectUserId, createdBy, unitId, title, payload, save = null }) => {
     const e = svc.requireEngine();
-    return e.start({ id, type, subjectUserId, createdBy, unitId, title, payload, context: {} });
+    return e.start({ id, type, subjectUserId, createdBy, unitId, title, payload, context: {}, save });
+  };
+  svc.withdrawCase = async (caseId, byId, changed) => {
+    const e = svc.flow();
+    const c = e && caseId && typeof db.getCase === 'function' ? await db.getCase(caseId) : null;
+    if (!c || c.status === 'cancelled') return;
+    try {
+      await e.cancel(caseId, byId, { authorised: true });
+    } catch (err) {
+      if (err && err.status === 409) throw svc.fail(409, changed);
+      throw err;
+    }
   };
   svc.cancelCase = async (caseId, byId) => {
     const e = svc.flow();

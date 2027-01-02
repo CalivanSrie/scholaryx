@@ -46,6 +46,12 @@ export async function stopPhoneNotices() {
   if (ask) await ask('stop').catch(() => {});
 }
 
+export function dropPhoneFiles() {
+  const cap = window.Capacitor;
+  if (!inApp || !cap || typeof cap.nativePromise !== 'function' || !(cap.PluginHeaders || []).some((p) => p && p.name === 'ScxShell')) return;
+  cap.nativePromise('ScxShell', 'dropFiles', {}).catch(() => {});
+}
+
 export async function offerServerChange(row, button) {
   const cap = window.Capacitor;
   if (!inApp || !cap || !(cap.PluginHeaders || []).some((p) => p && p.name === 'ScxServer')) return;

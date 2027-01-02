@@ -1,5 +1,7 @@
 'use strict';
 
+const { withoutLongMarks } = require('./long-marks');
+
 /**
  * CSV files for Excel and Google Sheets: UTF-8 with a byte-order mark (so Excel reads Thai correctly),
  * CRLF line ends, every cell quoted. A cell that starts like a formula (= + - @, also after spaces, or tab,
@@ -19,7 +21,7 @@ function numberText(value) {
 
 function cell(value) {
   let s = value == null ? '' : String(value);
-  if (/^(?:\s*[=+\-@]|[\t\r])/.test(s)) s = `'${s}`;
+  if (/^(?:[\s\p{Cc}\p{Cf}]*[=+\-@]|[\t\r\0])/u.test(s)) s = `'${s}`;
   return `"${s.replace(/"/g, '""')}"`;
 }
 
@@ -97,7 +99,7 @@ function parseCsv(textIn, { maxRows = 200000 } = {}) {
   }
   // A line break inside a quoted name becomes one space, like any other run of spaces.
   return {
-    rows: rows.map((r) => ({ line: r.line, cells: r.cells.map((c) => c.normalize('NFC').replace(/\s+/g, ' ').trim()) }))
+    rows: rows.map((r) => ({ line: r.line, cells: r.cells.map((c) => withoutLongMarks(c).normalize('NFC').replace(/\s+/g, ' ').trim()) }))
       .filter((r) => r.cells.some((c) => c !== '')),
   };
 }

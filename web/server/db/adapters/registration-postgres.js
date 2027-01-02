@@ -10,7 +10,25 @@ const asList = (v) => (v === undefined || v === null || v === '' ? null : Array.
 const newId = (prefix) => `${prefix}${crypto.randomUUID()}`;
 const like = (s) => `%${String(s).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-module.exports = function registrationPostgres({ rows, one, inTransaction, ConflictError }) {
+const historyValues = (list) => list.map((h) => [
+  h.id || newId('eh_'), String(h.userId), String(h.termId || ''), String(h.sectionId || ''), String(h.courseCode || ''), Number(h.credits) || 0, String(h.action),
+  h.fromStatus || null, h.toStatus || null, h.batchId || null, String(h.source || ''), h.at || new Date().toISOString(), String(h.by || 'system'),
+]);
+
+async function insertHistory(q, list) {
+  if (!list.length) return;
+  const cols = historyValues(list);
+  const arr = (i) => cols.map((c) => c[i]);
+  await q(`INSERT INTO scx_enrollment_history (id, user_id, term_id, section_id, course_code, credits, action, from_status, to_status, batch_id, source, at, by_id)
+    SELECT x.id, x.user_id, x.term_id, x.section_id, x.course_code, x.credits, x.action, x.from_status, x.to_status, x.batch_id, x.source, x.at, x.by_id
+    FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::numeric[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::timestamptz[], $13::text[])
+    WITH ORDINALITY AS x (id, user_id, term_id, section_id, course_code, credits, action, from_status, to_status, batch_id, source, at, by_id, n) ORDER BY x.n`,
+  [arr(0), arr(1), arr(2), arr(3), arr(4), arr(5), arr(6), arr(7), arr(8), arr(9), arr(10), arr(11), arr(12)]);
+}
+
+class SeatsMissing extends Error {}
+
+module.exports = function registrationPostgres({ rows, one, inTransaction, ConflictError, insertCase }) {
   const iso = (v) => (v ? new Date(v).toISOString() : null);
 
   const toRequest = (r) => r && {
@@ -47,19 +65,48 @@ module.exports = function registrationPostgres({ rows, one, inTransaction, Confl
   }
   const FROM = 'FROM scx_registration_requests r LEFT JOIN scx_users u ON u.id = r.user_id';
 
-  const historyValues = (list) => list.map((h) => [
-    h.id || newId('eh_'), String(h.userId), String(h.termId || ''), String(h.sectionId || ''), String(h.courseCode || ''), Number(h.credits) || 0, String(h.action),
-    h.fromStatus || null, h.toStatus || null, h.batchId || null, String(h.source || ''), h.at || new Date().toISOString(), String(h.by || 'system'),
-  ]);
-  async function insertHistory(q, list) {
-    if (!list.length) return;
-    const cols = historyValues(list);
-    const arr = (i) => cols.map((c) => c[i]);
-    await q(`INSERT INTO scx_enrollment_history (id, user_id, term_id, section_id, course_code, credits, action, from_status, to_status, batch_id, source, at, by_id)
-      SELECT x.id, x.user_id, x.term_id, x.section_id, x.course_code, x.credits, x.action, x.from_status, x.to_status, x.batch_id, x.source, x.at, x.by_id
-      FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::numeric[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::timestamptz[], $13::text[])
-      WITH ORDINALITY AS x (id, user_id, term_id, section_id, course_code, credits, action, from_status, to_status, batch_id, source, at, by_id, n) ORDER BY x.n`,
-    [arr(0), arr(1), arr(2), arr(3), arr(4), arr(5), arr(6), arr(7), arr(8), arr(9), arr(10), arr(11), arr(12)]);
+  async function writeRequest(q, r, expectedVersion) {
+    const payload = JSON.stringify({ items: Array.isArray(r.items) ? r.items : [], exceptions: Array.isArray(r.exceptions) ? r.exceptions : [] });
+    const params = [r.id, r.userId, r.termId, r.status, r.caseId || null, r.digest || '', r.source || 'student', r.createdBy || '', r.unitId || null, r.expiresAt || null, payload];
+    if (!expectedVersion) {
+      return toRequest((await q(`INSERT INTO scx_registration_requests (id, user_id, term_id, status, case_id, digest, source, created_by, unit_id, expires_at, data, version)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11::jsonb, 1) RETURNING *`, params))[0]);
+    }
+    const [saved] = await q(`UPDATE scx_registration_requests SET user_id = $2, term_id = $3, status = $4, case_id = $5, digest = $6, source = $7, created_by = $8, unit_id = $9,
+      expires_at = $10::timestamptz, data = $11::jsonb, version = version + 1, updated_at = now() WHERE id = $1 AND version = $12 RETURNING *`, [...params, expectedVersion]);
+    if (!saved) throw new ConflictError('version');
+    return toRequest(saved);
+  }
+
+  const placeTaken = (err) => {
+    if (err.code !== '23505') return err;
+    return new ConflictError(String(err.constraint || '').includes('draft') ? 'draft' : 'id');
+  };
+
+  async function takeSeats(q, { requestId, userId, sectionIds, waiting = false }) {
+    const out = [];
+    const sections = await lockSections(q, sectionIds || []);
+    for (const sectionId of [...new Set(sectionIds || [])]) {
+      const s = sections.get(sectionId);
+      if (!s) {
+        out.push({ sectionId, ok: false, full: false });
+        continue;
+      }
+      const [mine] = await q('SELECT request_id FROM scx_seat_holds WHERE section_id = $1 AND user_id = $2', [sectionId, userId]);
+      if (mine) {
+        out.push({ sectionId, ok: mine.request_id === requestId, full: false });
+        continue;
+      }
+      const [current] = await q('SELECT status FROM scx_enrollments WHERE section_id = $1 AND user_id = $2', [sectionId, userId]);
+      if (current ? COUNTED.includes(current.status) || (waiting && current.status !== 'waitlisted') : waiting) {
+        out.push({ sectionId, ok: false, full: false });
+        continue;
+      }
+      const full = s.seats !== null && s.seats !== undefined && (await taken(q, sectionId, { exceptUserId: userId })) >= Number(s.seats);
+      if (!full) await q('INSERT INTO scx_seat_holds (section_id, user_id, request_id, at) VALUES ($1, $2, $3, now())', [sectionId, userId, requestId]);
+      out.push({ sectionId, ok: !full, full });
+    }
+    return out;
   }
 
   async function lockSections(q, ids) {
@@ -101,47 +148,54 @@ module.exports = function registrationPostgres({ rows, one, inTransaction, Confl
     },
 
     async saveRegRequest(r, { expectedVersion = 0 } = {}) {
-      const payload = JSON.stringify({ items: Array.isArray(r.items) ? r.items : [], exceptions: Array.isArray(r.exceptions) ? r.exceptions : [] });
-      const params = [r.id, r.userId, r.termId, r.status, r.caseId || null, r.digest || '', r.source || 'student', r.createdBy || '', r.unitId || null, r.expiresAt || null, payload];
       try {
-        if (!expectedVersion) {
-          return toRequest(await one(`INSERT INTO scx_registration_requests (id, user_id, term_id, status, case_id, digest, source, created_by, unit_id, expires_at, data, version)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11::jsonb, 1) RETURNING *`, params));
-        }
-        const saved = await one(`UPDATE scx_registration_requests SET user_id = $2, term_id = $3, status = $4, case_id = $5, digest = $6, source = $7, created_by = $8, unit_id = $9,
-          expires_at = $10::timestamptz, data = $11::jsonb, version = version + 1, updated_at = now() WHERE id = $1 AND version = $12 RETURNING *`, [...params, expectedVersion]);
-        if (!saved) throw new ConflictError('version');
-        return toRequest(saved);
+        return await writeRequest(rows, r, expectedVersion);
       } catch (err) {
-        if (err.code === '23505') throw new ConflictError(String(err.constraint || '').includes('draft') ? 'draft' : 'id');
-        throw err;
+        throw placeTaken(err);
       }
     },
 
-    async holdSeats({ requestId, userId, sectionIds, waiting = false }) {
-      const out = [];
+    async holdSeats(wanted) {
+      let out = [];
+      await inTransaction(async (q) => { out = await takeSeats(q, wanted); });
+      return out;
+    },
+
+    async sendRegRequest(r, { expectedVersion = 0, seats = [], allSeats = false, replaces = [], newCase = null } = {}) {
+      let out = null;
+      const got = [];
+      try {
+        await inTransaction(async (q) => {
+          const request = await writeRequest(q, r, expectedVersion);
+          await lockSections(q, seats.flatMap((s) => s.sectionIds || []));
+          for (const s of seats) got.push(...(await takeSeats(q, { ...s, requestId: request.id })).map((x) => ({ ...x, userId: s.userId })));
+          if (allSeats && got.some((x) => !x.ok)) throw new SeatsMissing();
+          if (replaces.length) {
+            await q(`UPDATE scx_registration_requests SET status = 'withdrawn', version = version + 1, updated_at = now()
+              WHERE id = ANY($1::text[]) AND user_id = $2 AND status = 'returned'`, [replaces, request.userId]);
+          }
+          out = { request, case: newCase ? await insertCase(q, newCase) : null, seats: got };
+        });
+      } catch (err) {
+        if (err instanceof SeatsMissing) return { request: null, case: null, seats: got };
+        throw placeTaken(err);
+      }
+      return out;
+    },
+
+    async closeRegRequest(id, { expectedVersion, status, leave = [] }) {
+      let out = null;
       await inTransaction(async (q) => {
-        const sections = await lockSections(q, sectionIds || []);
-        for (const sectionId of [...new Set(sectionIds || [])]) {
-          const s = sections.get(sectionId);
-          if (!s) {
-            out.push({ sectionId, ok: false, full: false });
-            continue;
-          }
-          const [mine] = await q('SELECT request_id FROM scx_seat_holds WHERE section_id = $1 AND user_id = $2', [sectionId, userId]);
-          if (mine) {
-            out.push({ sectionId, ok: mine.request_id === requestId, full: false });
-            continue;
-          }
-          const [current] = await q('SELECT status FROM scx_enrollments WHERE section_id = $1 AND user_id = $2', [sectionId, userId]);
-          if (current ? COUNTED.includes(current.status) || (waiting && current.status !== 'waitlisted') : waiting) {
-            out.push({ sectionId, ok: false, full: false });
-            continue;
-          }
-          const full = s.seats !== null && s.seats !== undefined && (await taken(q, sectionId, { exceptUserId: userId })) >= Number(s.seats);
-          if (!full) await q('INSERT INTO scx_seat_holds (section_id, user_id, request_id, at) VALUES ($1, $2, $3, now())', [sectionId, userId, requestId]);
-          out.push({ sectionId, ok: !full, full });
+        const [saved] = await q('UPDATE scx_registration_requests SET status = $3, version = version + 1, updated_at = now() WHERE id = $1 AND version = $2 RETURNING *', [id, expectedVersion, status]);
+        if (!saved) throw new ConflictError('version');
+        const past = [];
+        for (const x of leave) {
+          const gone = await q("DELETE FROM scx_enrollments WHERE section_id = $1 AND user_id = $2 AND status = 'waitlisted' RETURNING section_id", [x.sectionId, x.userId]);
+          if (gone.length && x.history) past.push(x.history);
         }
+        await insertHistory(q, past);
+        await q('DELETE FROM scx_seat_holds WHERE request_id = $1', [id]);
+        out = toRequest(saved);
       });
       return out;
     },
@@ -186,6 +240,7 @@ module.exports = function registrationPostgres({ rows, one, inTransaction, Confl
         const sections = await lockSections(q, items.map((x) => x.sectionId));
         const results = [];
         const hist = [];
+        const seated = [];
         const base = { batchId: history.batchId || requestId, source: history.source || req.source, at: when, by: by || 'system' };
         const put = (s, userId, status) => q(`INSERT INTO scx_enrollments (section_id, user_id, term_id, status, source, changed_at, changed_by) VALUES ($1, $2, $3, $4, 'registration', $5::timestamptz, $6)
           ON CONFLICT (section_id, user_id) DO UPDATE SET status = EXCLUDED.status, source = EXCLUDED.source, changed_at = EXCLUDED.changed_at, changed_by = EXCLUDED.changed_by`,
@@ -224,6 +279,7 @@ module.exports = function registrationPostgres({ rows, one, inTransaction, Confl
             const to = item.action === 'add' ? 'enrolled' : 'audit';
             await put(s, userId, to);
             await q('DELETE FROM scx_seat_holds WHERE section_id = $1 AND user_id = $2', [s.id, userId]);
+            seated.push({ sectionId: s.id, userId });
             row(item.action === 'add' && base.source === 'waitlist' ? 'promoted' : item.action, to);
             results.push({ itemId: item.itemId, result: 'applied', code: null });
           } else if (item.action === 'drop' || item.action === 'withdraw') {
@@ -242,6 +298,13 @@ module.exports = function registrationPostgres({ rows, one, inTransaction, Confl
           } else results.push({ itemId: item.itemId, result: 'refused', code: 'invalid' });
         }
         await q('DELETE FROM scx_seat_holds WHERE request_id = $1', [requestId]);
+        for (const x of seated) {
+          await q(`WITH open AS (
+              SELECT id FROM scx_registration_requests
+              WHERE user_id = $1 AND source = 'waitlist' AND status = 'pending' AND case_id IS NULL AND id <> $3 AND data->'items' @> $2::jsonb FOR UPDATE SKIP LOCKED),
+            offers AS (UPDATE scx_registration_requests SET status = 'stale', version = version + 1, updated_at = now() WHERE id IN (SELECT id FROM open) RETURNING id)
+            DELETE FROM scx_seat_holds WHERE request_id IN (SELECT id FROM offers)`, [x.userId, JSON.stringify([{ sectionId: x.sectionId }]), requestId]);
+        }
         await insertHistory(q, hist);
         const byItem = new Map(results.map((r) => [r.itemId, r]));
         const nextItems = req.items.map((x) => (byItem.has(x.itemId) ? { ...x, result: byItem.get(x.itemId).result, code: byItem.get(x.itemId).code } : x));
@@ -292,3 +355,5 @@ module.exports = function registrationPostgres({ rows, one, inTransaction, Confl
     },
   };
 };
+
+module.exports.insertHistory = insertHistory;

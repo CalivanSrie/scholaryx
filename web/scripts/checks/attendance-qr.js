@@ -64,6 +64,32 @@ async function attendanceQrChecks({ check, root }) {
       assert.deepEqual(marks.map((m) => [m.userId, m.status]).sort(), [[w.ids.student, 'present'], [w.ids.student2, 'late'], [w.ids.student3, 'absent']].sort());
     });
 
+    await check('attendance QR: with https the device cookie is a __Host- one for the whole site, and a phone known by the older name stays the same device', async () => {
+      const teacher = await user('teacher');
+      const opened = (await x.open(teacher, s1.id, { mode: 'qr' })).session;
+      const c = await x.code(teacher, opened.id);
+      const checkIn = async (who, cookie = '') => w.call('POST', '/api/attendance/check-in', { user: await user(who), body: { sessionId: opened.id, token: c.token }, cookie });
+      const before = String((await checkIn('student')).headers['set-cookie']).split(';')[0];
+      assert.match(before, /^scx_att=[\w-]{43}$/, 'the cookie of a site without https, as every site had it before');
+      const plain = w.routeCtx.secureCookies;
+      w.routeCtx.secureCookies = () => true;
+      try {
+        const moved = await checkIn('student', before);
+        assert.equal(moved.out && moved.out.status, 'present');
+        const [own, gone] = [].concat(moved.headers['set-cookie']);
+        assert.equal(own, `__Host-${before}; Path=/; HttpOnly; SameSite=Strict; Max-Age=15552000; Secure`, 'the same value under the new name');
+        assert.equal(gone, 'scx_att=; Path=/api/attendance; HttpOnly; SameSite=Strict; Max-Age=0; Secure', 'and the older one ends');
+        const other = await checkIn('student2', own.split(';')[0]);
+        assert.equal(other.err && other.err.code, 'device_used', 'still one device for one person');
+        assert.equal(other.headers['set-cookie'], undefined);
+        const fresh = await checkIn('student2');
+        assert.match(String(fresh.headers['set-cookie']), /^__Host-scx_att=[\w-]{43}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=15552000; Secure$/, 'a new phone gets only the new name');
+      } finally {
+        w.routeCtx.secureCookies = plain;
+      }
+      await x.cancel(teacher, opened.id);
+    });
+
     await check('attendance QR: the check-in route sets an httpOnly SameSite=Strict device cookie on /api/attendance and refuses a second student on it; 429 after 10 tries a minute', async () => {
       const teacher = await user('teacher');
       const opened = (await x.open(teacher, s1.id, { mode: 'qr' })).session;

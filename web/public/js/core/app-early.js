@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 const SVG = 'http://www.w3.org/2000/svg';
 const PLACE = /^\/(?!\/)[\w./?=&#-]*$/;

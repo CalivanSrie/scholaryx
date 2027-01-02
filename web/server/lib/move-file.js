@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -12,12 +12,12 @@ async function moveFileInto(file, save, { log = console, lost = '' } = {}) {
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
-  if (!fs.existsSync(moving)) return false;
   let saved = {};
   try {
     const read = JSON.parse(fs.readFileSync(moving, 'utf8'));
     if (read && typeof read === 'object' && !Array.isArray(read)) saved = read;
   } catch (err) {
+    if (err.code === 'ENOENT') return false;
     log.warn(`[store] ${path.basename(file)} could not be read${lost ? ` (${lost})` : ''}: ${err.message}`);
   }
   await save(saved);

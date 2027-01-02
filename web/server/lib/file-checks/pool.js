@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -9,6 +9,7 @@ const { HttpError } = require('../http');
 const { inspect, POLICIES, TYPES, UploadRejected } = require('../uploads');
 const { Broken } = require('../imports/xlsx');
 const { createVirusScan } = require('./virus-scan');
+const { askAboutDetails } = require('./details');
 
 const LIMITS = { size: Math.max(1, Math.min(2, os.availableParallelism() - 1)), runMs: 5000, bootMs: 15000, waitMs: 15000, maxWaiting: 16, idleMs: 60000, memoryMb: 512 };
 const FILE = path.join(__dirname, 'worker.js');
@@ -17,6 +18,9 @@ const DEEP_TYPES = ['pdf', 'docx', 'xlsx', 'webm'];
 const busy = () => new HttpError(503, 'file_check_busy');
 const tooComplex = () => new UploadRejected(422, 'file_unsafe', 'too_complex');
 const outOfMemory = (code, signal) => signal === 'SIGABRT' || code === 134;
+
+const CODE = path.join(__dirname, '..');
+const onlyOwnCode = (file) => ['--permission', `--allow-fs-read=${path.join(CODE, '*')}`, `--allow-fs-read=${file}`];
 
 const running = new Set();
 let watching = false;
@@ -70,7 +74,7 @@ function createPool({ file = FILE, log = console, ...given } = {}) {
   }
 
   function open() {
-    const child = fork(file, [], { env: {}, execArgv: [`--max-old-space-size=${limits.memoryMb}`, '--max-semi-space-size=16'], serialization: 'advanced', stdio: ['pipe', 'ignore', 'ignore', 'ipc'] });
+    const child = fork(file, [], { env: {}, execArgv: [`--max-old-space-size=${limits.memoryMb}`, '--max-semi-space-size=16', ...onlyOwnCode(file)], serialization: 'advanced', stdio: ['pipe', 'ignore', 'ignore', 'ipc'] });
     const slot = { child, job: null, timer: null, ready: false, gone: false };
     track(child);
     slots.add(slot);
@@ -176,6 +180,7 @@ function needsThread(buf, purpose) {
 
 async function checkUpload(buf, purpose, { by = pool, virusScan = scanner } = {}) {
   const type = needsThread(buf, purpose) ? await by.run('inspect', buf, { purpose }) : inspect(buf, purpose);
+  askAboutDetails(type);
   await virusScan.scan(buf);
   return type;
 }

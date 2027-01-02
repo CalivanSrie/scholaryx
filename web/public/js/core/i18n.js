@@ -6,6 +6,8 @@ const BUILT_IN = [
 ];
 const LOCALES = { en: 'en-GB', th: 'th-TH' };
 const COOKIE = 'scx_lang';
+const HOST_COOKIE = `__Host-${COOKIE}`;
+const PLAIN_NAME_UNTIL = Date.UTC(2028, 0, 1);
 
 export const LANGUAGES = BUILT_IN.map((l) => ({ ...l, label: l.native }));
 
@@ -38,7 +40,14 @@ export function useTimeZone(zone) {
 }
 
 const supported = (code) => typeof code === 'string' && LANGUAGES.some((l) => l.code === code);
-const cookieLang = () => (/(?:^|;\s*)scx_lang=([a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?)/.exec(document.cookie) || [])[1] || null;
+const onHttps = () => location.protocol === 'https:';
+const readCookie = (name) => {
+  const row = document.cookie.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`));
+  const value = row ? row.slice(name.length + 1) : '';
+  return /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/.test(value) ? value : null;
+};
+const plainLang = () => (onHttps() && Date.now() >= PLAIN_NAME_UNTIL ? null : readCookie(COOKIE));
+const cookieLang = () => readCookie(HOST_COOKIE) || plainLang();
 
 export function getLang() {
   return lang;
@@ -124,7 +133,8 @@ export function readLines(lines, earlier = []) {
 }
 
 function remember(code) {
-  document.cookie = `${COOKIE}=${code}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+  document.cookie = `${onHttps() ? HOST_COOKIE : COOKIE}=${code}; Path=/; Max-Age=31536000; SameSite=Lax${onHttps() ? '; Secure' : ''}`;
+  if (onHttps()) document.cookie = `${COOKIE}=; Path=/; Max-Age=0; SameSite=Lax; Secure`;
 }
 
 function useLanguages(state) {
@@ -217,6 +227,7 @@ export async function initI18n(defaultLang, languages = null) {
   fallbackLang = supported(languages && languages.default) ? languages.default : supported(defaultLang) ? defaultLang : first;
   const asked = new URLSearchParams(location.search).get('lang');
   if (supported(asked) && asked !== cookieLang()) remember(asked);
+  else if (onHttps() && !readCookie(HOST_COOKIE) && supported(plainLang())) remember(plainLang());
   const root = document.documentElement;
   const fromServer = root.hasAttribute('data-langs') ? root.getAttribute('lang') : null;
   lang = [asked, cookieLang(), fromServer, fallbackLang].find(supported) || first;

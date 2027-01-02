@@ -225,7 +225,7 @@ function createCompetencyService({ db, settings, access, features = null, engine
       for (const k of Object.keys(it)) if (!['studentId', 'takenOn', 'parts'].includes(k)) fields[`${at}.${k}`] = 'unknown_setting';
       const student = await studentByNumber(it.studentId, cache);
       if (!student) {
-        fields[`${at}.studentId`] = 'unknown_reference';
+        fields[`${at}.studentId`] = batch.unitId === tree.rootId ? 'unknown_reference' : 'out_of_scope';
         continue;
       }
       if (!tree.covers(batch.unitId, student.orgUnitId || tree.rootId) || student.id === user.id) {

@@ -22,7 +22,7 @@ const STUBS = {
   ].join('\n'),
   'core/toast.js': 'export const toast = (...args) => globalThis.__scxStage.toasts.push(args);',
   'core/errors.js': 'export const errorText = (err) => String((err && err.code) || err);',
-  'components/confirm.js': 'export const confirmBox = async () => true;',
+  'components/confirm.js': 'export const confirmBox = async () => true; export const choiceBox = async (text, { choices }) => choices[0].value;',
   'components/proof-dialog.js': 'export const withProof = (fn) => fn({});\nexport const ROLE_CHANGE = {};',
   'components/import-panel.js': 'export const addImportButton = async () => null;',
   'components/grant-note.js': [
@@ -30,6 +30,7 @@ const STUBS = {
     'export const waitingList = async () => null;',
     'export const grantMessage = (res, fallback) => ({ text: fallback, tone: "info" });',
   ].join('\n'),
+  'pages/admin-second.js': 'export const setUpSecondAdmin = async () => {};',
   'pages/admin-invites.js': [
     'export const setInviteReady = () => {};',
     'export const inviteChoice = () => null;',

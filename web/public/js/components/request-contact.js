@@ -1,5 +1,5 @@
 import { api } from '../core/api.js';
-import { h, icon } from '../core/dom.js';
+import { h, icon, mailHref } from '../core/dom.js';
 import { t, pick, formatDate } from '../core/i18n.js';
 import { errorText } from '../core/errors.js';
 
@@ -136,7 +136,7 @@ export function contactBox(url) {
       body.replaceChildren(contact
         ? h('dl', { class: 'rc-view__list' },
           h('dt', {}, t('reqcontact.phone')), h('dd', {}, h('a', { href: `tel:${contact.phone}` }, contact.phone)),
-          h('dt', {}, t('reqcontact.email')), h('dd', {}, h('a', { href: `mailto:${contact.email}` }, contact.email)))
+          h('dt', {}, t('reqcontact.email')), h('dd', {}, h('a', { href: mailHref(contact.email) }, contact.email)))
         : h('p', { class: 'rc-view__none' }, t('reqcontact.none')));
     } catch (err) {
       body.replaceChildren(h('p', { class: 'field__error', role: 'alert' }, errorText(err)));

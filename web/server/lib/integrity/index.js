@@ -5,6 +5,8 @@ const { HttpError } = require('../http');
 const live = require('../transfer/live');
 const store = require('../records/store');
 const { createFileStore } = require('./files');
+const { turnFor } = require('../upload-quota');
+const { eachRow } = require('../unused-files');
 
 const TYPE = 'integrity.case';
 const DB_METHODS = ['getIntegrityCase', 'listIntegrityCases', 'countIntegrityCases', 'saveIntegrityCase', 'addIntegrityView', 'listIntegrityViews', 'getSection'];
@@ -99,6 +101,7 @@ function createIntegrity({ db, settings, access, features = null, engine = () =>
   async function filesOf(owner, ids) {
     if (ids === undefined) return [];
     if (!Array.isArray(ids) || ids.length > MAX_FILES || !files || !ids.every((id) => typeof id === 'string' && files.find(owner.studentId, id))) throw invalid({ evidenceIds: 'invalid' });
+    for (const id of ids) if (!(await files.keep(owner.studentId, id))) throw invalid({ evidenceIds: 'invalid' });
     return [...new Set(ids)].map((id) => ({ owner: owner.id, id }));
   }
 
@@ -106,9 +109,18 @@ function createIntegrity({ db, settings, access, features = null, engine = () =>
     if (!files || !live.usable(access, user)) throw fail(404, 'not_found');
     const mayReport = can(user, 'integrity.report') || can(user, 'integrity.manage');
     if (!mayReport && !access.is.student(user)) throw fail(403, 'forbidden');
-    const saved = await files.save(user.studentId, buffer);
+    const saved = await files.save(user.studentId, buffer, { turn: turnFor(uploads, user, buffer) });
     return { id: saved.id, size: saved.size };
   };
+
+  svc.kept = files ? {
+    db, files,
+    named: async () => {
+      const ids = new Set();
+      await eachRow((page) => db.listIntegrityCases(page), (k) => [...(k.evidence || []), ...(k.statementFiles || [])].forEach((f) => ids.add(f.id)));
+      return ids;
+    },
+  } : null;
 
   svc.report = async (user, body, { prove }) => {
     if (!isPlain(body)) throw invalid({ body: 'invalid' });

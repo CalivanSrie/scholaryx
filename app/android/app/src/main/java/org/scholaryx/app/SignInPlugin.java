@@ -73,6 +73,10 @@ public class SignInPlugin extends Plugin {
 
     @PluginMethod
     public void start(PluginCall call) {
+        OwnPage.only(this, call, () -> begin(call));
+    }
+
+    private void begin(PluginCall call) {
         byte[] random = new byte[32];
         new SecureRandom().nextBytes(random);
         String made = textOf(random);
@@ -96,8 +100,10 @@ public class SignInPlugin extends Plugin {
 
     @PluginMethod
     public void finish(PluginCall call) {
-        call.resolve(new JSObject().put("proof", proof).put("next", next));
-        proof = "";
-        next = "";
+        OwnPage.only(this, call, () -> {
+            call.resolve(new JSObject().put("proof", proof).put("next", next));
+            proof = "";
+            next = "";
+        });
     }
 }

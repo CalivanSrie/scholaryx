@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -915,14 +915,16 @@ return document.getElementById('forgot-error').textContent;`);
   });
 
   await check('public-41 the first password set from an invitation is not called a new one', async () => {
-    const out = run(dir, `replies.push({ method: 'POST', url: '/api/auth/reset', data: { ok: true } });
-${openView('forgot', '/invite?token=t1')}
+    for (const link of ['/invite#token=t1', '/invite?token=t1']) {
+      const out = run(dir, `replies.push({ method: 'POST', url: '/api/auth/reset', data: { ok: true } });
+${openView('forgot', link)}
 document.getElementById('pw-new').value = 'a-long-password-1';
 document.getElementById('pw-again').value = 'a-long-password-1';
 submit(document.getElementById('reset-form'));
 await tick(40);
 return went;`);
-    assert.deepEqual(out, [['replace', '/login?reason=invited']]);
+      assert.deepEqual(out, [['replace', '/login?reason=invited']], `${link}: links sent before the secret moved behind # open too`);
+    }
     const said = run(dir, `${openView('login', '/login?reason=invited')}
 return document.body.textContent;`);
     assert.ok(said.includes(th()['invite.done']) && !said.includes(th()['forgot.done']), 'the invitation words');

@@ -120,6 +120,29 @@ async function resetSameMomentChecks({ check }) {
 
 /** Which allowance each notice counts against, with a mailer that only records what it was given. */
 async function allowanceChecks({ check }) {
+  await check('mail: a mail server that never ends its answer is cut off instead of filling the memory', async () => {
+    let sent = 0;
+    const flood = require('node:net').createServer((socket) => {
+      socket.on('error', () => {});
+      const timer = setInterval(() => {
+        if (sent > 8e6) socket.end();
+        else {
+          sent += 65536;
+          socket.write('a'.repeat(65536));
+        }
+      }, 5);
+      socket.on('close', () => clearInterval(timer));
+    });
+    await new Promise((resolve) => flood.listen(0, '127.0.0.1', resolve));
+    try {
+      const mailer = createMailer({ SCX_SMTP_URL: `smtp://mailer:secret@127.0.0.1:${flood.address().port}`, SCX_SMTP_INSECURE: '1', SCX_MAIL_FROM: 'no-reply@example.ac.th' });
+      await assert.rejects(mailer.sendNow({ to: 'a@example.org', subject: 'x', text: 'x' }), /too long/);
+      assert.ok(sent < 4e6, `${sent} bytes were taken in`);
+    } finally {
+      flood.close();
+    }
+  });
+
   await check('mail: staff have their own, larger allowance; one staff member over it is stopped, and the history says so once', async () => {
     const own = await fakeSmtp();
     try {
@@ -244,11 +267,12 @@ async function lockChecks({ check, root }) {
       assert.equal(notice.to, 'jirayu.j@example.edu');
       assert.ok(notice.text.includes('64000001') && /10 minutes/.test(notice.text), notice.text);
       assert.ok(!/guess-|scholaryx-demo|192\.0\.2/.test(notice.text + notice.html), 'no password and no address in the email');
-      assert.deepEqual(await wrong(6, PHONE, '64000001', { same: true }), [401, 401, 401, 401, 401, 429], 'an address used before has its own, larger allowance, then waits too');
+      assert.deepEqual(await wrong(6, PHONE, '64000001', { same: true }), [429, 429, 429, 429, 429, 429], 'an address used before is told the same as everybody else while the account waits (its own, larger allowance is used up all the same)');
       assert.equal((await login(HOME, '64000001', 'scholaryx-demo')).status, 200, 'the other address used before is not affected');
       assert.deepEqual(await wrong(3, '192.0.2.3', 'nobody-at-all'), [401, 401, 429], 'a made-up name waits the same way');
       await sleep(500);
-      assert.equal(smtp.mails.length, 1, 'no email for a made-up name, nor for the same lock again');
+      const [, after, ...more] = smtp.mails;
+      assert.deepEqual([after.to, /after at least \d+ tries that failed/.test(after.text.replace(/\s+/g, ' ')), more.length], ['jirayu.j@example.edu', true, 0], 'one more, about the sign-in after the wrong tries; no email for a made-up name, nor for the same lock again');
     });
 
     await check('sign-in lock: a restart keeps the wait and the addresses an account signed in from; the saved file holds no passwords', async () => {
@@ -270,7 +294,7 @@ async function lockChecks({ check, root }) {
       assert.equal(phone.status, 429, 'the wait of the phone\'s address goes on too');
       assert.ok(phone.wait > 60, `retry after ${phone.wait} s`);
       await sleep(500);
-      assert.equal(smtp.mails.length, 1, 'still one email after the restart');
+      assert.equal(smtp.mails.length, 2, 'no more emails after the restart');
     });
   } finally {
     await stop();
@@ -439,9 +463,9 @@ async function mailChecks({ check, root }) {
       const mail = await waitForMail(before + 1);
       assert.ok(mail, `an email was sent\n${log}`);
       assert.equal(mail.to, 'jirayu.j@example.edu');
-      const token = (mail.text.match(/\/reset\?token=([\w-]+)/) || [])[1];
+      const token = (mail.text.match(/\/reset#token=([\w-]+)/) || [])[1];
       assert.ok(token, mail.text);
-      assert.ok(mail.text.includes(`${base}/reset?token=`), 'the link uses the site address');
+      assert.ok(mail.text.includes(`${base}/reset#token=`), 'the link uses the site address, and its secret is never sent to a server with the address');
       // A session from before the reset ends.
       await login('64000001', 'scholaryx-demo');
       const oldCookie = cookie;
@@ -456,7 +480,7 @@ async function mailChecks({ check, root }) {
     });
 
     await check('forgot password: using one emailed link also ends the other links sent to that person', async () => {
-      const tokenOf = (mail) => (mail.text.match(/\/reset\?token=([\w-]+)/) || [])[1];
+      const tokenOf = (mail) => (mail.text.match(/\/reset#token=([\w-]+)/) || [])[1];
       const before = smtp.mails.length;
       await call('POST', '/api/auth/forgot', { identifier: '64000001' });
       const first = tokenOf(await waitForMail(before + 1));

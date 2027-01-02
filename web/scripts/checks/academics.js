@@ -480,11 +480,36 @@ async function serverChecks({ check, root }) {
       assert.ok(!(await get('eng', '/api/academics/sections?limit=200')).data.sections.some((x) => x.courseCode === 'ACC101'), 'a faculty sees its own sections');
     });
 
+    await check('rights asvs1 8.2.1: a role without the right to send requests cannot send one, and staff who also teach cannot name themselves as the teacher who signs', async () => {
+      for (const [id, permissions] of [['check_no_requests', ['academics.view']], ['check_desk', ['requests.own', 'staff.requests', 'sign.requests']]]) {
+        const made = await post('admin', '/api/admin/roles', { id, name: { en: id }, permissions, password: ADMIN_PW });
+        assert.equal(made.status, 201, JSON.stringify(made.data));
+      }
+      await person('plain', 'ac-plain', { roles: [{ roleId: 'check_no_requests', scopeUnitId: ctx.eng }] });
+      const desk = await person('desk', 'ac-desk', { roles: [{ roleId: 'check_desk', scopeUnitId: ctx.root }] });
+      const contact = { phone: '0812345678', email: 'student@example.edu' };
+      const items = (await get('student', '/api/items?kind=form&sort=name')).data.items.filter((i) => !i.signing);
+      const answers = [];
+      for (const item of items) answers.push(await post('plain', '/api/requests', { itemId: item.id, contact }));
+      assert.deepEqual([...new Set(answers.map((r) => `${r.status} ${r.data.error}`))], ['403 staff_only'], 'no kind of request, not only those for students');
+      for (const [method, url] of [['GET', '/api/requests'], ['GET', '/api/requests/x'], ['POST', '/api/requests/x/resubmit'], ['POST', '/api/requests/x/cancel'], ['POST', '/api/requests/x/messages'], ['GET', '/api/requests/x/contact'], ['GET', '/api/me/request-contact']]) {
+        assert.equal((await call('plain', method, url, method === 'POST' ? {} : undefined)).status, 403, `${method} ${url}`);
+      }
+      let sent = null;
+      for (const item of items) if (!sent || sent.status !== 201) sent = await post('student', '/api/requests', { itemId: item.id, contact });
+      assert.equal(sent.status, 201, JSON.stringify(sent.data));
+      const ask = (userId) => post('desk', `/api/staff/requests/${sent.data.request.id}/signers`, { userId, relation: 'staff', reason: 'knows the project' });
+      const own = await ask(desk.id);
+      assert.deepEqual([own.status, own.data.error], [403, 'not_allowed']);
+      assert.equal((await ask('u-demo-teacher-eng')).status, 200, 'another teacher can be asked');
+    });
+
     await check('academics (server): a teacher sees only the sections they teach, with their students; a student sees only their own courses', async () => {
       const mine = (await get('teacher', '/api/academics/mine')).data;
       assert.equal(mine.termId, '2569-2');
       assert.ok(mine.teaching.some((s) => s.id === ctx.section));
       assert.ok(mine.teaching.every((s) => s.teachers.some((x) => x.id === 'u-demo-teacher-eng')));
+      assert.deepEqual([...new Set(mine.teaching.flatMap((s) => s.teachers.flatMap(Object.keys)))].sort(), ['id', 'name'], 'the sign-in names of the other teachers of a class are not sent');
       const roster = await get('teacher', `/api/academics/sections/${encodeURIComponent(ctx.section)}`);
       assert.equal(roster.status, 200);
       assert.equal(roster.data.canManage, false);
@@ -499,6 +524,8 @@ async function serverChecks({ check, root }) {
       assert.deepEqual(own.enrolled.map((s) => s.id).sort(), ['2569-2|CPE101|001', '2569-2|CPE231|001', ctx.section].sort());
       assert.deepEqual(own.teaching, []);
       assert.ok(own.enrolled.every((s) => s.enrolled === undefined), 'no head counts for students');
+      assert.ok(own.enrolled.some((s) => s.teachers.length), 'the names of the teachers are there');
+      assert.ok(own.enrolled.every((s) => s.teachers.every((x) => x.name && x.studentId === undefined)), 'the sign-in names of teachers are not');
       assert.equal((await get('student', `/api/academics/sections/${encodeURIComponent(ctx.section)}`)).status, 404);
       const other = (await get('other', '/api/academics/mine')).data;
       assert.deepEqual(other.enrolled.map((s) => [s.id, s.status]), [[ctx.section, 'waitlisted']]);
@@ -686,6 +713,96 @@ async function serverChecks({ check, root }) {
       assert.equal(part.status, 200, JSON.stringify(part.data));
       assert.equal((await get('manager', '/api/academics/courses/SCP102')).data.course.name.en, 'Scope again two');
       assert.equal((await get('manager', '/api/academics/courses/SCP101')).data.course.name.en, 'Scope SCP101');
+    });
+
+    await check('academics (server): an import file says nothing about another faculty: a right guess, a wrong guess and a record that does not exist get the same answer', async () => {
+      const { parseCsv, toCsv } = require(path.join(root, 'server', 'lib', 'csv.js'));
+      const busCode = ctx.codes.get(ctx.bus);
+      const made = async (url, body) => {
+        const r = await post('manager', url, body);
+        assert.equal(r.status, 200, `${url}: ${JSON.stringify(r.data)}`);
+        return r.data;
+      };
+      await made('/api/academics/courses', { code: 'LEAK101', name: { en: 'Hidden course', th: 'วิชาที่ซ่อน' }, credits: 3, creditPattern: '3(2-2-5)', unitId: ctx.bus });
+      await made('/api/academics/courses', { code: 'LEAK200', name: { en: 'Whole university course' }, credits: 2, unitId: '' });
+      await made('/api/academics/curricula', {
+        code: 'LEAK-2565', unitId: ctx.bus, name: { en: 'Hidden plan', th: 'หลักสูตรที่ซ่อน' }, year: 2565, totalCredits: 120,
+        categories: [{ key: 'core', name: { en: 'Core' }, minCredits: 30 }], courses: [{ courseCode: 'LEAK101', categoryKey: 'core', required: true }],
+      });
+      const section = (await made('/api/academics/sections', { termId: '2569-2', courseCode: 'LEAK101', section: '01', teachers: ['teacher-001'], seats: 37, schedule: [{ day: 5, start: '17:00', end: '19:00', room: 'BU-901' }] })).section;
+      assert.equal(section.unitId, ctx.bus);
+      await made(`/api/academics/sections/${encodeURIComponent(section.id)}/enrollments`, { studentId: 'ac-student', status: 'enrolled' });
+      await made('/api/academics/events', { termId: '2569-2', kind: 'other', name: { en: 'Hidden date', th: 'วันที่ซ่อน' }, startsOn: '2027-02-01', endsOn: '2027-02-02', unitId: ctx.bus });
+      const cases = {
+        courses: {
+          mine: (r) => r.code === 'LEAK101', column: 'unit_code',
+          guesses: [{ name_en: 'Wrong guess' }, { credits: '2', credit_pattern: '' }, { description_en: 'x' }, { code: 'LEAK999' }, { credits: 'many' }, { name_en: '' }],
+        },
+        'courses of the whole university': { type: 'courses', mine: (r) => r.code === 'LEAK200', column: 'unit_code', guesses: [{ name_en: 'Wrong guess' }, { code: 'LEAK998' }] },
+        curricula: {
+          mine: (r) => r.code === 'LEAK-2565', column: 'unit_code',
+          guesses: [{ course_code: 'ENG101' }, { course_code: 'NOPE999' }, { required: 'false' }, { category_key: 'major' }, { total_credits: '130' }, { code: 'LEAK-9999' }],
+        },
+        sections: {
+          mine: (r) => r.course_code === 'LEAK101', column: 'unit_code',
+          guesses: [{ seats: '38' }, { teacher_ids: 'teacher-002' }, { teacher_ids: 'nobody-here' }, { schedule: '5 17:00-19:00 BU-902' }, { schedule: 'soon' }, { section: '77' }, { section: '77', unit_code: '' }, { seats: '38', unit_code: '' }],
+        },
+        enrollments: {
+          mine: (r) => r.course_code === 'LEAK101', column: 'section',
+          guesses: [{ student_id: '64000001' }, { student_id: 'nobody-here' }, { student_id: 'teacher-001' }, { status: 'withdrawn' }, { section: '77' }, { term_id: '2569-9' }],
+        },
+        'calendar-events': {
+          mine: (r) => r.unit_code === busCode && r.kind === 'other', column: 'unit_code',
+          guesses: [{ id: '' }, { id: 'ev_0000000000000000' }, { id: '', starts_on: '2027-01-31' }, { ends_on: '2027-02-09' }, { id: '', name_en: 'Wrong guess' }],
+        },
+        'calendar dates of the whole university': { type: 'calendar-events', mine: (r) => r.unit_code === '' && r.kind === 'final', column: 'unit_code', guesses: [{ id: '' }, { id: '', starts_on: '2027-03-07' }] },
+      };
+      const send = (as, type, keys, rows) => call(as, 'POST', `/api/imports/${type}/preview`, undefined, { file: Buffer.from(toCsv(keys, rows.map((r) => keys.map((k) => r[k])))), name: 'c.csv' });
+      const leaks = [];
+      for (const [title, { type = title, mine, column, guesses }] of Object.entries(cases)) {
+        const [head, ...lines] = parseCsv((await get('manager', `/api/imports/${type}/export?format=csv`)).data.toString('utf8')).rows.map((r) => r.cells);
+        const real = lines.map((cells) => Object.fromEntries(head.map((k, i) => [k, cells[i]]))).find(mine);
+        assert.ok(real, `${title}: the record is there`);
+        const control = await send('manager', type, head, [real]);
+        assert.deepEqual([control.data.unchanged, control.data.invalid], [1, 0], `${title}: the first row is the real one`);
+        const rows = [real, ...guesses.map((g) => ({ ...real, ...g }))];
+        for (const keys of [head, head.filter((k) => k !== 'name_th')]) {
+          const r = await send('eng', type, keys, rows);
+          assert.equal(r.status, 200, `${title}: ${JSON.stringify(r.data)}`);
+          const answers = rows.map((_, i) => r.data.errors.filter((e) => e.line === i + 2).map((e) => `${e.column}:${e.code}`).join() || r.data.sample[i].status);
+          if (answers.some((a) => a !== `${column}:out_of_scope`)) {
+            leaks.push(`${title}${keys === head ? '' : ' without name_th'}: ${answers.join(' ')}`);
+            continue;
+          }
+          assert.deepEqual([r.data.unchanged, r.data.ready, r.data.invalid, r.data.valid, r.data.token], [0, 0, rows.length, 0, null], title);
+          assert.deepEqual(r.data.sample, rows.map((row, i) => ({ line: i + 2, cells: Object.fromEntries(head.map((k) => [k, keys.includes(k) ? row[k] : ''])), status: 'error' })), `${title}: only what was sent comes back`);
+          assert.ok(!('warnings' in r.data) && !('changes' in r.data && r.data.changes.length), title);
+        }
+      }
+      assert.deepEqual(leaks, [], leaks.join('\n'));
+    });
+
+    await check('academics (server): what a person may export comes back unchanged for one faculty, for a faculty they only see, and with a teacher whose account is off', async () => {
+      const gone = await person('gone', 'ac-gone', { role: 'teacher' });
+      const own = await post('eng', '/api/academics/sections', { termId: '2569-2', courseCode: 'ENG101', section: '88', teachers: ['ac-gone'], seats: 5 });
+      assert.equal(own.status, 200, JSON.stringify(own.data));
+      assert.equal((await post('eng', '/api/academics/events', { termId: '2569-2', kind: 'other', name: { en: 'Own date' }, startsOn: '2027-01-20', endsOn: '2027-01-21', unitId: ctx.eng })).status, 200);
+      assert.equal((await post('admin', `/api/admin/users/${gone.id}`, { active: false, password: ADMIN_PW })).status, 200);
+      await person('both', 'ac-both', { roles: [{ roleId: 'check_academics', scopeUnitId: ctx.eng }, { roleId: 'check_academic_view', scopeUnitId: ctx.bus }] });
+      for (const type of ['terms', 'calendar-events', 'courses', 'curricula', 'sections', 'enrollments']) {
+        const total = {};
+        for (const as of ['eng', 'both']) {
+          const out = await get(as, `/api/imports/${type}/export?format=csv`);
+          assert.equal(out.status, 200, `${as} ${type}`);
+          const back = await call(as, 'POST', `/api/imports/${type}/preview`, undefined, { file: out.data, name: `${type}.csv` });
+          assert.deepEqual([back.data.unchanged, back.data.invalid], [back.data.total, 0], `${as} ${type}: ${JSON.stringify(back.data.errors)}`);
+          assert.ok(back.data.total > 0, `${as} ${type} has rows`);
+          total[as] = back.data.total;
+        }
+        if (type !== 'terms') assert.ok(total.both > total.eng, `${type}: the faculty that is only seen is in the file`);
+      }
+      const seen = await call('both', 'POST', '/api/imports/courses/preview', undefined, { file: Buffer.from(`code,name_en,credits,unit_code\nLEAK101,New name,3,${ctx.codes.get(ctx.bus)}\n`), name: 'c.csv' });
+      assert.deepEqual(seen.data.errors, [{ line: 2, column: 'unit_code', code: 'out_of_scope' }], 'seeing is not changing');
     });
 
     await check('academics (server): academics off → its routes and page are 404, the timetable goes off with it, the menu loses it; on again → all back', async () => {

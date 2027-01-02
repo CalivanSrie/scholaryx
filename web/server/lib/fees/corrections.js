@@ -1,6 +1,8 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const money = require('../money');
+const { startWithRecord, recordAtStart } = require('../workflow/start-with');
 
 const REASONS = {
   reverse_payment: ['bounced', 'wrong_student', 'wrong_amount', 'duplicate'],
@@ -42,7 +44,7 @@ module.exports = function corrections(svc) {
     return spec.lines.map((l, i) => {
       const item = l && items.get(l.itemId);
       const quantity = l && l.quantity !== undefined ? l.quantity : 1;
-      if (!item) return { error: [`replacement.lines.${i}.itemId`, 'invalid'] };
+      if (!item || (!priced.has(item.id) && !svc.itemFor(item, invoice.unitId))) return { error: [`replacement.lines.${i}.itemId`, 'invalid'] };
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) return { error: [`replacement.lines.${i}.quantity`, 'invalid'] };
       const prices = priced.get(item.id) || [];
       const n = used.get(item.id) || 0;
@@ -249,25 +251,24 @@ module.exports = function corrections(svc) {
     if (reason !== null && !PLAN_REASONS.includes(reason)) ok = false;
     if (!ok) throw svc.fail(400, 'plan_invalid');
     const caseId = svc.newCaseId();
+    const row = {
+      invoiceId: invoice.id, studentId: student.id, parts: clean, reason, status: 'pending', caseId, createdBy: user.id, createdAt: svc.nowIso(), decidedAt: null, idemKey, idemHash: hash,
+    };
+    const id = `fp_${crypto.randomUUID()}`;
     let plan;
     try {
-      plan = await db.saveFeePlan({ invoiceId: invoice.id, studentId: student.id, parts: clean, reason, status: 'pending', caseId, createdBy: user.id, createdAt: svc.nowIso(), decidedAt: null, idemKey, idemHash: hash }, { expectedVersion: 0 });
+      plan = await startWithRecord({
+        db, step: ['saveFeePlan', { ...row, id }, { expectedVersion: 0 }], record: { ...row, id, version: 1 }, log: svc.log,
+        start: (save) => svc.startCase({
+          id: caseId, type: T.installment, subjectUserId: student.id, createdBy: user.id, unitId: student.orgUnitId,
+          title: { en: `Installments ${invoice.number}`, th: `ผ่อนชำระ ${invoice.number}` }, payload: { planId: id, invoiceId: invoice.id, version: 1, parts: clean.length, number: invoice.number }, save: save && save.create,
+        }),
+        undo: (made) => db.saveFeePlan({ ...made, status: 'cancelled', decidedAt: svc.nowIso() }, { expectedVersion: made.version }).catch(() => {}),
+      });
     } catch (err) {
       throw svc.mapConflict(err, { '*': 'plan_exists' });
     }
-    if (plan.existing) {
-      if (plan.idemHash !== hash || plan.invoiceId !== invoice.id) throw svc.fail(409, 'idempotency_mismatch');
-      return { plan: svc.pubPlan(plan) };
-    }
-    try {
-      await svc.startCase({
-        id: caseId, type: T.installment, subjectUserId: student.id, createdBy: user.id, unitId: student.orgUnitId,
-        title: { en: `Installments ${invoice.number}`, th: `ผ่อนชำระ ${invoice.number}` }, payload: { planId: plan.id, invoiceId: invoice.id, version: plan.version, parts: clean.length, number: invoice.number },
-      });
-    } catch (err) {
-      await db.saveFeePlan({ ...plan, status: 'cancelled', decidedAt: svc.nowIso() }, { expectedVersion: plan.version }).catch(() => {});
-      throw err;
-    }
+    if (plan.existing && (plan.idemHash !== hash || plan.invoiceId !== invoice.id)) throw svc.fail(409, 'idempotency_mismatch');
     return { plan: svc.pubPlan(plan) };
   };
 
@@ -276,17 +277,22 @@ module.exports = function corrections(svc) {
     const plan = svc.idOf('plan', id) ? await db.getFeePlan(id) : null;
     if (!plan || plan.createdBy !== user.id || !svc.rights.active(user)) throw svc.fail(404, 'not_found');
     if (plan.status !== 'pending' || svc.versionOf(body) !== plan.version) throw svc.fail(409, 'plan_changed');
-    let saved;
-    try {
-      saved = await db.saveFeePlan({ ...plan, status: 'cancelled', decidedAt: svc.nowIso() }, { expectedVersion: plan.version });
-    } catch (err) {
-      throw svc.mapConflict(err, { '*': 'plan_changed' });
+    await svc.withdrawCase(plan.caseId, user.id, 'plan_changed');
+    let saved = await db.getFeePlan(plan.id);
+    if (saved.status === 'pending') {
+      try {
+        saved = await db.saveFeePlan({ ...plan, status: 'cancelled', decidedAt: svc.nowIso() }, { expectedVersion: plan.version });
+      } catch (err) {
+        throw svc.mapConflict(err, { '*': 'plan_changed' });
+      }
     }
-    await svc.cancelCase(plan.caseId, user.id);
+    if (saved.status !== 'cancelled') throw svc.fail(409, 'plan_changed');
     return { plan: svc.pubPlan(saved) };
   };
 
   const casePlan = async (c) => {
+    const first = recordAtStart(db, c.id);
+    if (first) return first;
     const plan = svc.idOf('plan', (c.payload || {}).planId) ? await db.getFeePlan(c.payload.planId) : null;
     return plan && plan.caseId === c.id ? plan : null;
   };

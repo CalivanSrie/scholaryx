@@ -79,6 +79,7 @@ async function fileSafetyChecks({ check, call, upload, signIn, uploadDir, formsD
     const { downloadHeaders } = require('../../server/lib/uploads');
     const head = downloadHeaders({ mime: 'application/pdf', size: 1, name: 'scan\uD83D.pdf' });
     assert.equal(head['Content-Disposition'], "attachment; filename=\"scan_.pdf\"; filename*=UTF-8''scan%EF%BF%BD.pdf");
+    assert.ok(downloadHeaders({ mime: 'application/pdf', size: 1, name: "a'b (1)*.pdf" })['Content-Disposition'].endsWith("filename*=UTF-8''a%27b%20%281%29%2A.pdf"), 'only the characters RFC 8187 allows stay as they are');
   });
 
   await check('upload rules: pictures are accepted only as WebP (PNG and JPEG are refused)', async () => {
@@ -375,6 +376,23 @@ async function fileSafetyChecks({ check, call, upload, signIn, uploadDir, formsD
       fieldInOddName: docx({ extra: [{ name: 'word/glossary/part', data: `  \r\n${document('<w:fldSimple w:instr="INCLUDETEXT &quot;\\\\\\\\evil\\\\x&quot;"/>')}` }] }),
     };
     for (const [name, bytes] of Object.entries(unsafe)) assert.equal(checkDocx(bytes).reason, 'active_content', name);
+    const withMode = (unixMode) => checkDocx(docx({ extra: [{ name: 'word/media/link', data: '/etc/passwd', unixMode }] }));
+    for (const mode of [0o120777, 0o010644, 0o060644]) assert.equal(withMode(mode).reason, 'bad_path', `a link or device inside the file (${mode.toString(8)})`);
+    for (const mode of [0, 0o100644, 0o040755]) assert.deepEqual(withMode(mode), { ok: true });
+    const second = 'xmlns:x="urn:x"';
+    const inBody = (body) => docx({ extra: [{ name: 'word/header1.xml', data: document(body) }] });
+    const hidden = {
+      template: inDocumentRels(`<Relationship Id="rId9" ${second} x:Target="ok" Target="https://x.example/a.dotm" x:TargetMode="Internal" TargetMode="External" Type="${rel}/attachedTemplate"/>`),
+      field: inBody(`<w:fldSimple ${second} x:instr="PAGE" w:instr="DDEAUTO x"/>`),
+      fieldStart: inBody(`<w:r><w:fldChar ${second} x:fldCharType="end" w:fldCharType="begin"/></w:r><w:r><w:instrText>DDEAUTO x</w:instrText></w:r>`),
+      insideAValue: inBody(`<w:fldSimple ${second} x:b=' instr="PAGE"' w:instr="DDEAUTO x"/>`),
+      brokenAttribute: inBody('<w:fldSimple x w:instr="PAGE"/>'),
+    };
+    for (const [name, bytes] of Object.entries(hidden)) assert.ok(['broken_xml', 'active_content'].includes(checkDocx(bytes).reason), name);
+    const wide = inBody(`<w:fldSimple ${Array.from({ length: 100000 }, (_, i) => `a${i}="1"`).join(' ')} w:instr="PAGE"/>`);
+    const from = performance.now();
+    assert.deepEqual(checkDocx(wide), { ok: true });
+    assert.ok(performance.now() - from < 2000, 'a tag with 100,000 attributes is read in one pass');
     assert.equal(checkDocx(docx({ extra: [{ name: 'word/header1.xml', data: utf32 }] })).reason, 'broken_xml', 'UTF-32');
     assert.equal(checkDocx(docx({ extra: [{ name: 'word/header1.xml', data: `<?xml version="1.0" encoding="UTF-7"?>${document()}` }] })).reason, 'broken_xml', 'UTF-7');
     const normal = {
@@ -385,6 +403,164 @@ async function fileSafetyChecks({ check, call, upload, signIn, uploadDir, formsD
       utf16: docx({ extra: [{ name: 'word/header1.xml', data: Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(document('<w:p><w:r><w:t>หัวกระดาษ</w:t></w:r></w:p>'), 'utf16le')]) }] }),
     };
     for (const [name, bytes] of Object.entries(normal)) assert.deepEqual(checkDocx(bytes), { ok: true }, name);
+  });
+
+  await check('upload rules: the word stream in a PDF comment, string, name or half-open dictionary does not hide forms, files, 3D or scripts', async () => {
+    const { checkPdf } = require('../../server/lib/file-checks/pdf');
+    const pages = '<< /Type /Pages /Kids [] /Count 0 >>';
+    const catalog = '<< /Type /Catalog /Pages 2 0 R >>';
+    const pdf = (objects) => Buffer.from(`%PDF-1.7\n%\xe2\xe3\xcf\xd3\n${objects.map((o, i) => `${i + 1} 0 obj\n${o}\nendobj\n`).join('')}trailer\n<< /Root 1 0 R >>\n%%EOF\n`, 'latin1');
+    const stream = (dict, data, length = data.length) => `<< ${dict} /Length ${length} >>\nstream\n${data.toString('latin1')}\nendstream`;
+    const last = stream('', Buffer.from('test'));
+    const opened = (lead, inner) => pdf([catalog, pages, `${lead}<< /Type /Catalog /Pages 2 0 R ${inner} >>\n${last.slice(last.indexOf('endstream'))}`]);
+    const xfa = '/AcroForm << /XFA 3 0 R >>';
+    const shapes = {
+      xfa,
+      escapedXfa: '/AcroForm << /X#46A 3 0 R >>',
+      attachment: '/Names << /A << /Type /Filespec /F (a.txt) /EF << /F 3 0 R >> >> >>',
+      threeD: '/A << /Subtype /3D /3DD 3 0 R >>',
+      script: '/OpenAction << /JS (test) >>',
+    };
+    const leads = {
+      comment: '%stream\n',
+      commentEndedByCr: '% a stream\r',
+      commentWithEndstream: '%endstream stream\n',
+      commentWithBracket: '%(stream\n',
+    };
+    for (const [lead, before] of Object.entries(leads)) {
+      for (const [name, inner] of Object.entries(shapes)) assert.equal(checkPdf(opened(before, inner)).ok, false, `${lead}: ${name}`);
+    }
+    const flatParts = zlib.deflateSync(Buffer.from('4 0 << /Type /Font >>'));
+    const shown = Buffer.from('4 0 << /T (endstream) >> ');
+    const parts = Buffer.concat([shown, Buffer.from(`<< ${xfa} >>`)]);
+    const halfStored = Buffer.concat([Buffer.from([0x78, 0x01, 0, shown.length, 0, 255 - shown.length, 255]), shown, zlib.deflateRawSync(Buffer.from(`<< ${xfa} >>`)), zlib.deflateSync(parts).subarray(-4)]);
+    assert.ok(zlib.inflateSync(halfStored).equals(parts), 'the packed objects below can be read by any PDF reader');
+    const refused = {
+      inString: opened('', `/T (stream\n) ${xfa}`),
+      inNestedString: opened('', `/T (a \\) (stream\n) b) ${xfa}`),
+      inName: opened('', `/T /stream\n${xfa}`),
+      openDictionary: opened('', `/A << >> stream\n${xfa}`),
+      openArray: pdf([catalog, pages, `[ 5 0 obj << >> stream\n<< ${xfa} >> ]\nendstream`]),
+      headerInString: pdf([catalog, pages, `(6 0 obj %) 5 0 obj << >> stream\n<< ${xfa} >>\nendstream`]),
+      headerSplitByComment: pdf([catalog, pages, `(6 %) 5 0 obj << >> stream\n0 obj << ${xfa} >>\nendstream`]),
+      headerInComment: pdf([catalog, pages, `% 6 0 obj <<\n<< >>\nendobj\n5 0 obj << >> stream\n${xfa} >>\nendstream`]),
+      trailerInString: pdf([catalog, pages, `(trailer %) 5 0 obj << >> stream\n<< /Root << ${xfa} >> >>\nendstream`]),
+      trailerBeforeEnd: pdf([catalog, pages, `7\nendobj\ntrailer %%EOF 5 0 obj << >> stream\n<< /Root << ${xfa} >> >>\nendstream`]),
+      objectInStream: pdf([catalog, pages, stream('', Buffer.from(`6 0 obj << ${xfa} >> endobj`))]),
+      objectWithCommentsInStream: pdf([catalog, pages, stream('', Buffer.from(`6 %x\n%y\n0 %z\nobj << ${xfa} >> endobj`))]),
+      trailerInStream: pdf([catalog, pages, stream('', Buffer.from(`trailer << /Root << ${xfa} >> >>`))]),
+      noType: pdf([catalog, pages, stream('/N 1 /First 4 /Filter /FlateDecode', zlib.deflateSync(Buffer.from(`4 0 << ${xfa} >>`)))]),
+      filterInComment: pdf([catalog, pages, stream('/Type /ObjStm /N 1 /First 9 %/Filter /A85\n', Buffer.from(`4 0 ~>    << ${shapes.escapedXfa} >>`))]),
+      paramsElsewhere: pdf([catalog, pages, stream('/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /DecodeParms 4 0 R', flatParts), '<< /Predictor 12 /Columns 5 >>']),
+      endstreamInPackedData: pdf([catalog, pages, stream('/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode', halfStored, '4 0 R'), String(halfStored.length)]),
+    };
+    for (const [name, bytes] of Object.entries(refused)) assert.equal(checkPdf(bytes).ok, false, name);
+    const normal = {
+      commentWithStream: opened('%stream\n', ''),
+      stringsAndNames: opened('', '/Title (live stream\n of the \\(2\\) (nested) talk) /ID [<0a1 B><>] /T /Upstream\n'),
+      commentBeforeStream: pdf([catalog, pages, '<< /Length 4 % the length\n>> % data follows\nstream\r\ntest\r\nendstream']),
+      spaceAfterStream: pdf([catalog, pages, '<< /Length 4 >>\nstream \ntest\nendstream']),
+      lengthElsewhere: pdf([catalog, pages, stream('/Filter /FlateDecode', zlib.deflateSync(Buffer.from('BT (stream\n) Tj ET')), '4 0 R'), '26']),
+      packedLengthElsewhere: pdf([catalog, pages, stream('/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode', flatParts, '4 0 R'), String(flatParts.length)]),
+      packedExtends: pdf([catalog, pages, stream('/Type /ObjStm /N 1 /First 4 /Extends 9 0 R /Filter /FlateDecode', flatParts)]),
+      savedAgain: Buffer.concat([pdf([catalog, pages, last]).subarray(0, -6), Buffer.from('startxref\n9\n%%EOF4 0 obj\n<< /Length 4 >>\nstream\ntest\nendstream\nendobj\nstartxref\n99\n%%EOF')]),
+      shortNamesInPicture: pdf([catalog, pages, stream('/Type /XObject /Subtype /Image /Filter /DCTDecode', Buffer.from('\xff\xd8 /JS /3D /EF ( << 7 obj \xff\xd9', 'latin1'))]),
+    };
+    for (const [name, bytes] of Object.entries(normal)) assert.deepEqual(checkPdf(bytes), { ok: true }, name);
+    const mb = 1024 * 1024;
+    const heavy = {
+      commentsOnOneLine: '1%'.repeat(2 * mb),
+      comments: '1 %\n'.repeat(mb),
+      brackets: '('.repeat(4 * mb),
+      strings: '(1 0 ob)'.repeat(mb / 2),
+      numbers: `${'1'.repeat(2 * mb)} obj`,
+      objects: `%${'x'.repeat(2 * mb)}\n${'0 obj\n'.repeat(mb / 3)}`,
+    };
+    for (const [name, body] of Object.entries(heavy)) {
+      for (const bytes of [pdf([catalog, pages, body]), pdf([catalog, pages, stream('', Buffer.from(body))])]) {
+        const start = process.hrtime.bigint();
+        checkPdf(bytes);
+        const ms = Number(process.hrtime.bigint() - start) / 1e6;
+        assert.ok(ms < 1500, `${name} took ${ms.toFixed(0)} ms`);
+      }
+    }
+    await asStaff();
+    const made = await call('POST', '/api/staff/items', { body: { kind: 'form', categoryId: 'general', titleTh: 'แบบฟอร์มทดสอบคอมเมนต์ PDF', titleEn: 'PDF comment check form' } });
+    const target = `/api/staff/items/${made.data.item.id}`;
+    assert.equal((await upload(`${target}/file`, opened('%stream\n', xfa), 'form.pdf')).data.error, 'file_unsafe');
+    assert.equal((await upload(`${target}/file`, normal.commentWithStream, 'form.pdf')).status, 200);
+    assert.equal((await call('POST', `${target}/delete`, { body: {} })).status, 200);
+  });
+
+  await check('upload rules: Word and Excel parts must be real UTF-8 or UTF-16 and say so; other encodings are refused', async () => {
+    const { checkDocx } = require('../../server/lib/file-checks/docx');
+    const { readXlsx, writeXlsx } = require('../../server/lib/imports/xlsx');
+    const { readZip } = require('../../server/lib/file-checks/docx');
+    const main = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml';
+    const header = 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
+    const word = (name, data) => files.zip([
+      { name: '[Content_Types].xml', data: `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="${main}"/><Override PartName="/word/part.dat" ContentType="${header}"/></Types>` },
+      { name: '_rels/.rels', data: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
+      ...(name === 'word/document.xml' ? [] : [{ name: 'word/document.xml', data: '<w:document/>' }]),
+      { name, data },
+    ]);
+    const signs = { ' ': 0x40, '<': 0x4c, '>': 0x6e, '/': 0x61, '?': 0x6f, '!': 0x5a, '"': 0x7f, '=': 0x7e, ':': 0x7a, '.': 0x4b, '-': 0x60 };
+    const ebcdic = (text) => Buffer.from([...text].map((ch) => {
+      const n = ch.charCodeAt(0);
+      if (signs[ch] !== undefined) return signs[ch];
+      if (n >= 48 && n <= 57) return 0xf0 + n - 48;
+      const at = (n | 32) - 97;
+      return (n >= 97 ? 0x81 : 0xc1) + at + (at > 17 ? 15 : at > 8 ? 7 : 0);
+    }));
+    const xml = (encoding, body = '<w:hdr>ก</w:hdr>') => `<?xml version="1.0" encoding="${encoding}"?>${body}`;
+    const trick = xml('IBM037', '<!DOCTYPE a><w:hdr/>');
+    const wide = (text) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
+    const refused = {
+      ebcdicDocument: word('word/document.xml', ebcdic(trick)),
+      ebcdicHeader: word('word/header1.xml', ebcdic(trick)),
+      ebcdicByContentType: word('word/part.dat', ebcdic(trick.slice(trick.indexOf('<!')))),
+      ebcdicByContent: word('word/media/other.dat', ebcdic(trick)),
+      utf8SaidAsEbcdic: word('word/header1.xml', trick.replace('<!DOCTYPE a>', '')),
+      windows1252: word('word/header1.xml', Buffer.from(xml('windows-1252', '<w:hdr>\xe9</w:hdr>'), 'latin1')),
+      latin1Undeclared: word('word/header1.xml', Buffer.from('<w:hdr>\xe9</w:hdr>', 'latin1')),
+      utf8SaidAsAscii: word('word/header1.xml', xml('US-ASCII')),
+      utf16SaidAsAscii: word('word/header1.xml', wide(xml('ASCII', '<w:hdr/>'))),
+      utf8SaidAsUtf16: word('word/header1.xml', xml('UTF-16')),
+      utf16SaidAsUtf8: word('word/header1.xml', wide(xml('UTF-8'))),
+      utf16Odd: word('word/header1.xml', Buffer.concat([wide(xml('UTF-16')), Buffer.from('>')])),
+      utf16HalfCharacter: word('word/header1.xml', wide(xml('UTF-16', '<w:hdr>\ud83d</w:hdr>'))),
+      mixedQuotes: word('word/header1.xml', `<?xml version='1.0" encoding="UTF-8' encoding="UTF-7"?><w:hdr/>`),
+      spaceBefore: word('word/header1.xml', ` ${xml('UTF-7')}`),
+      notXml: word('word/header1.xml', '+ADwAIQ-DOCTYPE a+AD4-'),
+      nul: word('word/header1.xml', '<w:hdr>a\0b</w:hdr>'),
+    };
+    for (const [name, bytes] of Object.entries(refused)) assert.deepEqual(checkDocx(bytes), { ok: false, reason: 'broken_xml' }, name);
+    const normal = {
+      utf8: word('word/header1.xml', xml('UTF-8')),
+      ascii: word('word/header1.xml', xml('ASCII', '<w:hdr>&#3585;</w:hdr>')),
+      usAscii: word('word/header1.xml', xml('us-ascii', '<w:hdr/>')),
+      utf8Mark: word('word/header1.xml', `\ufeff${xml('utf-8')}`),
+      singleQuotes: word('word/header1.xml', "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\r\n<w:hdr/>"),
+      noEncoding: word('word/header1.xml', '<?xml version="1.0" standalone="yes" ?><w:hdr>ก</w:hdr>'),
+      stylesheetLine: word('customXml/item1.xml', '<?xml-stylesheet href="a"?><b/>'),
+      empty: word('customXml/item1.xml', ''),
+      utf16: word('word/header1.xml', wide(xml('UTF-16'))),
+      utf16Big: word('word/header1.xml', wide(xml('utf-16')).swap16()),
+      typedPart: word('word/part.dat', xml('UTF-8')),
+    };
+    for (const [name, bytes] of Object.entries(normal)) assert.deepEqual(checkDocx(bytes), { ok: true }, name);
+
+    const book = writeXlsx([{ name: 'a', rows: [['student_id', 'name'], ['64000001', 'สมหญิง']] }]);
+    const withSheet = (change) => files.zip(readZip(book).entries.map((e) => {
+      const raw = book.subarray(e.dataStart, e.dataStart + e.packed);
+      const data = e.method === 0 ? raw : zlib.inflateRawSync(raw);
+      return { name: e.name, data: /worksheets\/sheet1\.xml$/.test(e.name) ? change(data.toString('utf8')) : data };
+    }));
+    assert.deepEqual(readXlsx(withSheet((text) => text)), readXlsx(book));
+    assert.deepEqual(readXlsx(withSheet((text) => wide(text.replace('UTF-8', 'UTF-16')))), readXlsx(book), 'UTF-16 sheets are still read');
+    for (const change of [() => ebcdic(trick), (text) => text.replace('UTF-8', 'IBM037'), (text) => Buffer.from(text.replace('UTF-8', 'windows-874'))]) {
+      assert.throws(() => readXlsx(withSheet(change)), { reason: 'broken_xml' });
+    }
   });
 
   await check('form downloads: a form file changed on disk to something unsafe is not sent', async () => {

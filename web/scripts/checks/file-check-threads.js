@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -121,6 +121,40 @@ async function fileCheckThreadChecks({ check, root }) {
       assert.ok(Date.now() - from < 10000, 'the next file does not wait for the one that was stopped');
     } finally {
       delete process.env.SCX_FILE_CHECK_PROBE;
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await check('file checks: the program that opens uploaded files may read the code of the server and nothing else: no keys, no data, no writing, no other program', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'scx-checkrights-'));
+    try {
+      const secret = path.join(tmp, 'secrets.env');
+      fs.writeFileSync(secret, 'SCX_RECORDS_KEY=1');
+      const file = path.join(tmp, 'worker.js');
+      const lib = path.join(root, 'server', 'lib');
+      fs.writeFileSync(file, `const { serve } = require(${JSON.stringify(path.join(lib, 'file-checks', 'channel.js'))});
+        const fs = require('node:fs');
+        const tries = {
+          code: () => fs.readFileSync(${JSON.stringify(path.join(lib, 'uploads.js'))}).length > 0,
+          secret: () => fs.readFileSync(${JSON.stringify(secret)}, 'utf8'),
+          folder: () => fs.readdirSync(${JSON.stringify(tmp)}),
+          settings: () => fs.readFileSync(${JSON.stringify(path.join(root, 'config', 'app.json'))}).length,
+          write: () => fs.writeFileSync(${JSON.stringify(path.join(tmp, 'left.txt'))}, 'x'),
+          change: () => fs.appendFileSync(${JSON.stringify(path.join(lib, 'uploads.js'))}, ''),
+          program: () => require('node:child_process').spawnSync(process.execPath, ['-v']).status,
+          thread: () => new (require('node:worker_threads').Worker)('1', { eval: true }),
+          network: () => process.permission.has('net'),
+        };
+        serve(({ task }) => {
+          try { return { value: tries[task]() }; } catch (err) { return { value: err.code }; }
+        });`);
+      const pool = createPool({ file, log: quiet, size: 1 });
+      const ask = (task) => pool.run(task, Buffer.from('x'));
+      assert.equal(await ask('code'), true);
+      for (const task of ['secret', 'folder', 'settings', 'write', 'change', 'program', 'thread']) assert.equal(await ask(task), 'ERR_ACCESS_DENIED', task);
+      assert.equal(fs.existsSync(path.join(tmp, 'left.txt')), false);
+      if (Number(process.versions.node.split('.')[0]) >= 25) assert.equal(await ask('network'), false, 'and no network');
+    } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

@@ -14,11 +14,12 @@ const ENG = 'คณะวิศวกรรมศาสตร์';
 const PASSWORD = 'Guarded-account-river-2569';
 const HEAD = 'student_id,email,name,faculty,role,staff_faculties,invite';
 const ADMIN_RIGHTS = P.PERMISSIONS.filter((p) => p.group === 'admin').map((p) => p.key);
-const TARGET_KEYS = ['', '/password', '/roles', '/invite', '/2fa/reset', '/sessions/end'].map((s) => `POST /api/admin/users/:id${s}`);
+const TARGET_KEYS = ['', '/password', '/roles', '/invite', '/2fa/reset', '/sessions/end', '/sso/unlink'].map((s) => `POST /api/admin/users/:id${s}`);
 const OPERATIONS = [
   ['invite', '/invite', {}], ['name', '', { name: 'Renamed' }], ['email', '', { email: 'changed@example.org' }], ['faculty', '', { faculty: ENG }],
   ['teaching', '', { teaching: { faculties: [ENG] } }], ['turn off', '', { active: false }], ['turn on', '', { active: true }],
-  ['passkeys', '', { removePasskeys: true }], ['role', '', { role: 'student' }], ['password', '/password', {}], ['two-step', '/2fa/reset', {}], ['roles', '/roles', null], ['sessions', '/sessions/end', {}],
+  ['passkeys', '', { removePasskeys: true }], ['role', '', { role: 'student' }], ['password', '/password', {}], ['two-step', '/2fa/reset', { identityCheck: 'in_person' }], ['roles', '/roles', null], ['sessions', '/sessions/end', {}],
+  ['university account', '/sso/unlink', {}],
 ];
 
 async function outcome(run) {
@@ -77,14 +78,14 @@ async function makeWorld(root, hash) {
   await makeRole('template_editor', ['requests.own', 'docgen.manage']);
 
   let seq = 0;
-  async function person(list, { active = true, hasPassword = true, orgUnitId = rootId, faculty = '', staffFaculties = null } = {}) {
+  async function person(list, { active = true, hasPassword = true, orgUnitId = rootId, faculty = '', staffFaculties = null, university = false } = {}) {
     seq += 1;
     const roles = list.map(([roleId, scopeUnitId]) => ({ roleId, scopeUnitId }));
     const made = await db.createUser({
       studentId: `guard-${seq}`, email: `guard-${seq}@example.org`, name: `Guard ${seq}`, faculty, staffFaculties, passwordHash: hasPassword ? hash : '',
       role: P.primaryRole(roles.map((r) => r.roleId)), orgUnitId, roles,
     });
-    await db.updateUser(made.id, { twoFactor: { enabled: true, secret: 'x', backup: [] }, ...(active ? {} : { active: false }) });
+    await db.updateUser(made.id, { twoFactor: { enabled: true, secret: 'x', backup: [] }, ...(active ? {} : { active: false }), ...(university ? { ssoSubject: `https://idp.example|${made.id}` } : {}) });
     return { ...(await db.findUserById(made.id)) };
   }
 
@@ -92,9 +93,13 @@ async function makeWorld(root, hash) {
     req: { headers: {}, socket: { remoteAddress: '127.0.0.1' } }, res: {}, user, params, query: new URLSearchParams(), url: {},
     body: Buffer.isBuffer(body) ? body : { password: PASSWORD, ...body },
   });
-  const manage = (user, target, suffix, body) => call(user, `POST /api/admin/users/:id${suffix}`, {
-    params: { id: target.id }, body: body || { orgUnitId: rootId, roles: [{ roleId: 'student', scopeUnitId: rootId }] },
-  });
+  const { codes: [code], hashes } = await require('../../server/lib/totp').newBackupCodes(1);
+  const manage = async (user, target, suffix, body) => {
+    await db.updateUser(user.id, { twoFactor: { enabled: true, secret: 'x', backup: hashes } });
+    return call(user, `POST /api/admin/users/:id${suffix}`, {
+      params: { id: target.id }, body: { code, ...(body || { orgUnitId: rootId, roles: [{ roleId: 'student', scopeUnitId: rootId }] }) },
+    });
+  };
   const preview = (user, lines) => call(user, 'POST /api/imports/:type/preview', { params: { type: 'accounts' }, body: Buffer.from(`${[HEAD, ...lines].join('\n')}\n`, 'utf8') });
   const commit = (user, token) => call(user, 'POST /api/imports/:type/commit', { params: { type: 'accounts' }, body: { token } });
   const close = () => fs.rmSync(tmp, { recursive: true, force: true });
@@ -240,7 +245,7 @@ async function accountGuardChecks({ check, root }) {
     const wrong = [];
     for (const [who, held, want] of pairs) {
       for (const [what, suffix, body] of OPERATIONS) {
-        const target = await w.person(held, { active: what !== 'turn on', hasPassword: what !== 'invite' });
+        const target = await w.person(held, { active: what !== 'turn on', hasPassword: what !== 'invite', university: what === 'university account' });
         const before = JSON.stringify(await w.db.findUserById(target.id));
         const got = await outcome(() => w.manage(actors[who], target, suffix, body));
         if (got !== want) wrong.push(`${labelOf(who, held, what)}: ${got}`);
@@ -266,7 +271,7 @@ async function accountGuardChecks({ check, root }) {
     for (const [who, held] of pairs) {
       for (const [what, suffix, body] of OPERATIONS) {
         if (['role', 'faculty', 'teaching'].includes(what)) continue;
-        const target = await w.person(held, { active: what !== 'turn on', hasPassword: what !== 'invite' });
+        const target = await w.person(held, { active: what !== 'turn on', hasPassword: what !== 'invite', university: what === 'university account' });
         const got = await outcome(() => w.manage(actors[who], target, suffix, what === 'email' ? { email: `${target.studentId}.new@example.org` } : body));
         if (got !== 'ok') wrong.push(`${labelOf(who, held, what)}: ${got}`);
       }
@@ -275,6 +280,15 @@ async function accountGuardChecks({ check, root }) {
     const admin = w.access.rolePermissions('admin');
     assert.deepEqual(ADMIN_RIGHTS.filter((p) => !admin.has(p) && !P.ADMIN_OVERSEES.has(p)), [], 'the admin role holds every privileged right but the student-record ones, which it only oversees');
     assert.deepEqual(ADMIN_RIGHTS.filter((p) => !w.access.holdsOver(actors.owner, p, w.rootId)), [], 'an admin holds or oversees every privileged right, so admins can always manage each other');
+  }));
+
+  await check('account guard: removing the fingerprint or face sign-in of a person signs them out everywhere, and a new name does not', () => withWorld(async (w) => {
+    const owner = await w.person([['admin', w.rootId]]);
+    const target = await w.person([['student', w.rootId]]);
+    await w.manage(owner, target, '', { name: 'Renamed' });
+    assert.deepEqual(w.events.ended, []);
+    await w.manage(owner, target, '', { removePasskeys: true });
+    assert.deepEqual(w.events.ended, [target.id]);
   }));
 
   await check('account guard (H2): the last working admin is never turned off or demoted, even by a request from an admin who just left', () => withWorld(async (w) => {
@@ -318,7 +332,7 @@ async function accountGuardChecks({ check, root }) {
     const lists = [
       ['lockedRoute', routes, (method, pathname) => guard.lockedRoute(method, pathname)],
       ['before', routes, (method, pathname) => guard.before({ method, pathname, user: sample })],
-      ['target', ['', '/password', '/2fa/reset', '/roles', '/invite', '/sessions/end'].map((s) => ['POST', `/api/admin/users/Person-1a${s}`]), (method, pathname) => guard.before({ method, pathname })],
+      ['target', ['', '/password', '/2fa/reset', '/roles', '/invite', '/sessions/end', '/sso/unlink'].map((s) => ['POST', `/api/admin/users/Person-1a${s}`]), (method, pathname) => guard.before({ method, pathname })],
       ['body', [['POST', '/api/admin/users'], ['POST', '/api/admin/users/some-id'], ['POST', '/api/admin/users/some-id/roles']], (method, pathname) => guard.body({ method, pathname, body: grant })],
     ];
     const wrong = [];

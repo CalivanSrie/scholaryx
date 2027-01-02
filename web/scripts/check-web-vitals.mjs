@@ -45,6 +45,7 @@ try {
 
 const { testPort, waitForServer } = require('./lib/ports');
 const { useSampleConfig, SAMPLE_SEED } = require('./lib/fixtures');
+const { AGENT, assertOpened } = require('./lib/check-agent');
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
@@ -127,7 +128,7 @@ async function startServer() {
 async function sessionOf(base, role) {
   const who = ROLES[role];
   if (!who) return '';
-  const res = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ identifier: who.id, password: who.password }) });
+  const res = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, 'User-Agent': AGENT }, body: JSON.stringify({ identifier: who.id, password: who.password }) });
   if (res.status !== 200) throw new Error(`${role} could not sign in (${res.status})`);
   const line = res.headers.getSetCookie().find((l) => l.startsWith('scx_sid='));
   return line.split(';')[0].slice('scx_sid='.length);
@@ -141,7 +142,7 @@ function appPages() {
 }
 
 async function opens(base, sid, url) {
-  const res = await fetch(base + url, { redirect: 'manual', headers: { Accept: 'text/html', ...(sid ? { Cookie: `scx_sid=${sid}` } : {}) } });
+  const res = await fetch(base + url, { redirect: 'manual', headers: { Accept: 'text/html', 'User-Agent': AGENT, ...(sid ? { Cookie: `scx_sid=${sid}` } : {}) } });
   await res.arrayBuffer();
   return res.status === 200;
 }
@@ -244,7 +245,7 @@ function clsOf(shifts) {
 }
 
 async function measure(browser, base, item, lang, screen) {
-  const context = await browser.newContext({ viewport: { width: screen.width, height: screen.height }, isMobile: screen.mobile, hasTouch: screen.mobile, locale: lang === 'en' ? 'en-GB' : 'th-TH' });
+  const context = await browser.newContext({ userAgent: AGENT, viewport: { width: screen.width, height: screen.height }, isMobile: screen.mobile, hasTouch: screen.mobile, locale: lang === 'en' ? 'en-GB' : 'th-TH' });
   try {
     await context.addCookies([{ name: 'scx_lang', value: lang, url: base }]);
     if (item.role) await context.addCookies([{ name: 'scx_sid', value: await sessionOf(base, item.role), url: base }]);
@@ -258,6 +259,7 @@ async function measure(browser, base, item, lang, screen) {
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     }
     await page.goto(base + item.url, { waitUntil: 'load', timeout: 60000 });
+    assertOpened(item.role, item.url, page.url());
     await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {});
     await page.waitForTimeout(2500);
     const v = await page.evaluate(() => window.__vitals);

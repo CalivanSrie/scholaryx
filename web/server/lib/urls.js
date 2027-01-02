@@ -17,4 +17,6 @@ function isAllowedUrl(value) {
 
 const originOf = (value) => new URL(value).origin;
 
-module.exports = { isAllowedUrl, originOf };
+const pageOf = (address) => address.split(/[?#]/)[0].replace(/(?<!\/)\/+$/, '') || '/';
+
+module.exports = { isAllowedUrl, originOf, pageOf };

@@ -133,6 +133,23 @@ async function adapterChecks({ check, root, files }) {
         await db.deleteTerm('2599-1');
       });
 
+      await check(`accounts (${name}): a university account that was taken off is remembered until one is linked again`, async () => {
+        const { student } = await freshRequest(db);
+        const subject = `https://idp.example|${student.id}`;
+        await db.updateUser(student.id, { ssoSubject: subject });
+        assert.equal(Boolean((await db.findUserById(student.id)).ssoUnlinked), false);
+        await db.updateUser(student.id, { ssoSubject: null, ssoUnlinked: true });
+        const off = await db.findUserById(student.id);
+        assert.deepEqual([off.ssoSubject || null, off.ssoUnlinked], [null, true]);
+        assert.equal(await db.findUserBySsoSubject(subject), null);
+        await db.updateUser(student.id, { name: off.name });
+        assert.equal((await db.findUserById(student.id)).ssoUnlinked, true, 'another change leaves it');
+        await db.updateUser(student.id, { ssoSubject: subject, ssoUnlinked: false });
+        const again = await db.findUserById(student.id);
+        assert.deepEqual([again.ssoSubject, Boolean(again.ssoUnlinked)], [subject, false]);
+        await db.updateUser(student.id, { ssoSubject: null });
+      });
+
       await check(`categories (${name}): updateCategory changes only what it is given and keeps the name as { en, th }`, async () => {
         const first = (await db.listCategories())[0];
         try {

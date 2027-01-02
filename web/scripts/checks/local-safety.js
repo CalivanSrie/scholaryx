@@ -153,7 +153,8 @@ async function localSafetyChecks({ check, root }) {
       const cookie = right.headers.get('set-cookie').split(';')[0];
       assert.match(right.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
       assert.ok(!cookie.includes(token), 'the cookie is not the printed token');
-      assert.equal((await get('/', { Cookie: cookie })).status, 200);
+      const page = await get('/', { Cookie: cookie });
+      assert.deepEqual([page.status, page.headers.get('cross-origin-opener-policy')], [200, 'same-origin']);
       assert.equal((await get('/api/tables', { Cookie: cookie, 'X-Viewer': '1' })).status, 200);
       assert.equal((await get('/api/tables', { Cookie: cookie })).status, 403, 'another site\'s page cannot read it with a plain request');
       assert.equal((await get('/api/tables', { Cookie: cookie, 'X-Viewer': '1', 'Sec-Fetch-Site': 'same-site' })).status, 403);

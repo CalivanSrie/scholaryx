@@ -2,8 +2,9 @@
 
 const crypto = require('node:crypto');
 const path = require('node:path');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { HttpError, str } = require('../lib/http');
-const { hashPassword, verifyPassword, needsRehash } = require('../lib/password');
+const { hashPassword, verifyPassword, isPasswordHash, needsRehash } = require('../lib/password');
 const { createFailureLock, windowMinutesOf } = require('../lib/rate-limit');
 const {
   isShared, createGuessLimiter, takeAllGuesses, createGuessSpread, createGuessLock, rememberAddress, knowsAddress, lockRowKept, KNOWN_PER_ACCOUNT, KNOWN_MS,
@@ -48,6 +49,8 @@ const { forCtx: integrationsOf } = require('../lib/integrations');
 const { forCtx: backupsOf } = require('../lib/backups');
 const { forCtx: attention } = require('../lib/attention');
 
+const REFUSAL_MS = 1000;
+
 function register(route, ctx) {
   const { db, auth, config, settings, access, features, secondStep, network, mail = null, demoGuard = null, signIns = null, protectedHolds = null } = ctx;
   const note = (req, user, outcome) => signIns && signIns.record(req, user, { method: 'password', ...outcome });
@@ -61,8 +64,6 @@ function register(route, ctx) {
   const addressLimiter = createGuessLimiter(db, 'login-address', { max: network.limits.loginPerAddress, windowMinutes });
   // …and per account from all addresses together (guessing one person's password from many addresses):
   // after security.loginAccountLock.maxFailures the account waits, longer each time (server/lib/rate-limit.js).
-  // While it waits, a new address gets 429 without its password being checked; an address that has signed in
-  // to this account before still gets in, so a stranger tripping the lock does not shut the student out.
   const saved = createPrivateStore(settings.privateDir && !isShared(db) ? path.join(settings.privateDir, 'login-locks.json') : '');
   const lockSettings = (key) => {
     const lock = network.limits.loginAccountLock();
@@ -88,8 +89,9 @@ function register(route, ctx) {
     // What is saved: [account id, [[address key, time], …]], addresses older than 90 days left out.
     toJSON: () => [...knownAddresses].map(([id, list]) => [id, [...list].filter(([, at]) => Date.now() - at < KNOWN_MS)]).filter(([, list]) => list.length),
   };
+  const nobody = crypto.randomUUID();
   const isKnown = async (user, ip) => {
-    if (user && isShared(db)) return knowsAddress(db, user.id, limitKeyOf(ip));
+    if (isShared(db)) return (await knowsAddress(db, user ? user.id : nobody, limitKeyOf(ip))) && Boolean(user);
     const at = user && (knownAddresses.get(user.id) || new Map()).get(limitKeyOf(ip));
     return Boolean(at && Date.now() - at < KNOWN_MS);
   };
@@ -135,62 +137,78 @@ function register(route, ctx) {
 
   route('POST', '/api/auth/login', async ({ req, res, body }) => {
     const identifier = str(body.identifier, 254);
-    const password = typeof body.password === 'string' ? body.password.slice(0, 256) : '';
+    const password = typeof body.password === 'string' ? body.password : '';
     if (!identifier || !password) throw new HttpError(400, 'missing_fields');
 
     const ip = ipOf(req);
     if (await addressLimiter.isBlocked(ip)) throw new HttpError(429, 'too_many_attempts');
     const user = await db.findUserByLogin(identifier);
-    // Counted per account, not per text typed: the student number and the email of one account (in any
-    // letter case) share one count, so switching between them does not double the guesses.
-    // A name that is not an account is counted the same way, so the lock does not tell which names exist.
-    const account = user ? `id:${user.id}` : `name:${nameKey(identifier)}`;
-    const key = `${limitKeyOf(ip)}|${account}`;
+    const here = limitKeyOf(ip);
+    const typed = `name:${nameKey(identifier)}`;
+    const typedHere = `${here}|${typed}`;
+    const account = user ? `id:${user.id}` : `name:${nameKey(`${identifier}\n`)}`;
+    const accountHere = `${here}|${account}`;
     const fromKnown = await isKnown(user, ip);
-    const lockKey = fromKnown ? `known:${key}` : account;
-    if (await takeAllGuesses([[accountLimiter, key], [addressLimiter, ip]])) {
+    const lockKey = fromKnown ? `known:${accountHere}` : account;
+    if (await takeAllGuesses([[accountLimiter, typedHere], [addressLimiter, ip]])) {
       note(req, user, { ok: false, reason: 'too_many_attempts' });
       throw new HttpError(429, 'too_many_attempts');
     }
-    const giveBack = () => Promise.all([accountLimiter.undo(key), addressLimiter.undo(ip)]);
-    const placed = fromKnown ? 'before' : await spread.take(ip, account);
-    if (!placed) {
-      await giveBack();
+    const placed = await spread.take(ip, typed);
+    const typedWait = placed ? await accountLock.begin(typed) : 0;
+    const full = !placed || typedWait > 0;
+    const giveBack = () => Promise.all([accountLimiter.undo(typedHere), addressLimiter.undo(ip), ...(placed === 'new' ? [spread.remove(ip, typed)] : [])]);
+    if (full) await giveBack();
+    const answered = full ? sleep(REFUSAL_MS) : null;
+    const refusal = () => (typedWait ? new RateLimited('too_many_attempts', typedWait) : new HttpError(429, 'too_many_attempts'));
+    const reserve = async () => {
+      if (await accountLimiter.take(accountHere)) return false;
+      if (!(await accountLock.begin(lockKey))) return true;
+      await accountLimiter.undo(accountHere);
+      return false;
+    };
+    const may = (!full || fromKnown) && (await reserve());
+    if (full && !may) {
       note(req, user, { ok: false, reason: 'too_many_attempts' });
-      throw new HttpError(429, 'too_many_attempts');
-    }
-    const wait = await accountLock.begin(lockKey);
-    if (wait) {
-      await giveBack();
-      if (placed === 'new') await spread.remove(ip, account);
-      note(req, user, { ok: false, reason: 'too_many_attempts' });
-      throw new RateLimited('too_many_attempts', wait);
+      await answered;
+      throw refusal();
     }
 
-    const hasPassword = Boolean(user && user.passwordHash);
+    const hasPassword = Boolean(user) && isPasswordHash(user.passwordHash);
     let ok = false;
     try {
-      ok = await verifyPassword(password, hasPassword ? user.passwordHash : await dummyHash);
+      ok = (await verifyPassword(password, may && hasPassword ? user.passwordHash : await dummyHash)) && may && hasPassword;
     } catch (err) {
-      await accountLock.release(lockKey);
+      if (may) await Promise.all([accountLock.release(lockKey), accountLimiter.undo(accountHere)]);
+      if (!full) await Promise.all([accountLock.release(typed), giveBack()]);
       throw err;
     }
     const name = user ? user.studentId : '-';
     // An account with no password (made by the university sign-in) never signs in with one.
-    if (!hasPassword || !ok) {
-      const { wait: locked, trips } = await accountLock.fail(lockKey);
-      note(req, user, { ok: false, reason: hasPassword ? 'wrong_password' : 'no_password' });
+    if (!ok) {
+      const none = { wait: 0, trips: 0 };
+      const [own, shown] = await Promise.all([may ? accountLock.fail(lockKey) : none, full ? none : accountLock.fail(typed)]);
+      note(req, user, { ok: false, reason: !may ? 'too_many_attempts' : hasPassword ? 'wrong_password' : 'no_password' });
       // Who tried, from where (never the password). Many in a row show up in the change history.
       settings.audit({ action: 'login_failed', name, ip });
-      if (locked) {
-        settings.audit({ action: 'login_account_locked', name, ip, minutes: Math.ceil(locked / 60) });
+      if (own.wait) {
+        settings.audit({ action: 'login_account_locked', name, ip, minutes: Math.ceil(own.wait / 60) });
         // The owner hears of it once (the first wait in a row), and only when the name is a real account.
-        if (user && mail && !fromKnown && trips === 1) mail.signInLocked(user, Math.ceil(locked / 60));
-        throw new RateLimited('too_many_attempts', locked);
+        if (user && mail && !fromKnown && own.trips === 1) mail.signInLocked(user, Math.ceil(own.wait / 60));
       }
+      if (full) {
+        await answered;
+        throw refusal();
+      }
+      if (shown.wait) throw new RateLimited('too_many_attempts', shown.wait);
       throw new HttpError(401, 'invalid_credentials');
     }
-    await Promise.all([accountLimiter.reset(key), addressLimiter.undo(ip), spread.remove(ip, account), accountLock.succeed(lockKey)]);
+    const names = [...new Set([identifier, user.studentId, user.email].filter(Boolean).map((text) => `name:${nameKey(text)}`))];
+    await Promise.all([
+      accountLimiter.reset(accountHere), accountLock.succeed(lockKey),
+      ...names.flatMap((n) => [accountLimiter.reset(`${here}|${n}`), spread.remove(ip, n)]),
+      ...(full ? [] : [addressLimiter.undo(ip), accountLock.release(typed)]),
+    ]);
     if (user.active === false) {
       note(req, user, { ok: false, reason: 'account_disabled' });
       throw new HttpError(403, 'account_disabled');
@@ -240,8 +258,9 @@ function register(route, ctx) {
   // Asking a teacher to sign needs these database methods (server/api/signatures.js).
   const signing = () => ['setRequestSigners', 'listRequestsForSigner', 'listUsers'].every((m) => typeof db[m] === 'function');
 
-  route('GET', '/api/me', async ({ user }) => ({
+  route('GET', '/api/me', async ({ req, user }) => ({
     ...(await reachOf(user)),
+    ...(typeof auth.sessionEndsIn === 'function' ? { sessionEndsIn: auth.sessionEndsIn(req) } : {}),
     // The university pages are on (server/lib/site-pages.js): only then is site management offered to others than admins.
     siteOn: features.on('website'),
     ...(features.on('studentRecords') ? { records: { own: access.is.student(user), ...(access.is.teacher(user) && (await hasAdvisees(db, user, access)) ? { advisor: true } : {}) } } : {}),
@@ -292,6 +311,7 @@ function register(route, ctx) {
     canSetAvatar: features.on('avatars') && typeof db.setUserAvatar === 'function' && !avatarByRecord(features, access, user),
     canChangePassword: Boolean(user.passwordHash) && typeof db.updateUser === 'function',
     canLinkSso: features.on('sso') && isSsoConfigured(settings) && !user.ssoSubject && typeof db.findUserBySsoSubject === 'function' && typeof db.updateUser === 'function',
+    canUnlinkSso: features.on('sso') && Boolean(user.ssoSubject) && typeof db.updateUser === 'function',
     twoFactorRequired: access.twoFactorRequired(user),
     needsTwoFactorSetup: access.needsTwoFactorSetup(user),
     // What this account may do (server/lib/access.js). Screens only use it to show or hide things;

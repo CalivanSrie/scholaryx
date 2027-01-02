@@ -20,7 +20,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { keepOwnerOnly, makePrivateDir } = require('./owner-only');
-const { withFileLock, renameOver } = require('./file-lock');
+const { withFileLock, renameOver, shareFolder, LockBusyError } = require('./file-lock');
+const { logSafe } = require('./log-text');
+const { nowServing } = require('./request-context');
 const crypto = require('node:crypto');
 
 // What the back office may set and remove (Admin → Secrets, and the university sign-in's client secret).
@@ -52,6 +54,15 @@ const AUDIT_MAX_BYTES = 20 * 1024 * 1024;
 const AUDIT_KEEP_FILES = 25;
 const AUDIT_FULL_CHECK_MS = 10 * 60 * 1000;
 const ROTATED_AUDIT = /^admin-audit\.\d{8}T\d{9}Z\.log$/;
+const WAITING_AUDIT = /^admin-audit\.\d{13}-[0-9a-f-]{36}\.wait$/;
+const WAITING_AT_ONCE = 200;
+const WAITING_LOOK_BACK = 1000;
+const WAITING_RETRY_MS = 30 * 1000;
+const SAVE_WAIT_MS = 10 * 1000;
+const AUDIT_WAIT_MS = 20 * 1000;
+const AUDIT_BUSY_MS = 60 * 1000;
+const AUDIT_BUSY_WAIT_MS = 200;
+const RETRY_AFTER_SECONDS = 10;
 
 function privateDirFor(root) {
   return path.resolve(process.env.SCX_PRIVATE_DIR || path.join(root, '..', 'scholaryx-private'));
@@ -140,9 +151,38 @@ function loadDotEnv(root) {
   return read;
 }
 
+const FILE_SUFFIX = '_FILE';
+const SECRET_FILE_BYTES = 64 * 1024;
+
+function secretFrom(name, file) {
+  const refuse = (why) => Object.assign(new Error(`${name}${FILE_SUFFIX}: ${why}`), { code: 'secret_file' });
+  if (!path.isAbsolute(file)) throw refuse('give the full path of the file that holds the secret');
+  let text;
+  try {
+    if (fs.statSync(file).size > SECRET_FILE_BYTES) throw refuse('the file is too large for a secret');
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    throw err.code === 'secret_file' ? err : refuse(`the file cannot be read (${err.code || 'error'})`);
+  }
+  const value = text.replace(/^\ufeff/, '').replace(/\r?\n$/, '');
+  if (!value.trim() || value.includes('\0')) throw refuse('the file holds no usable text');
+  return value;
+}
+
+function loadSecretFiles(env = process.env) {
+  for (const key of Object.keys(env)) {
+    const name = key.endsWith(FILE_SUFFIX) ? key.slice(0, -FILE_SUFFIX.length) : '';
+    if (!isSecretName(name) || !env[key]) continue;
+    const value = secretFrom(name, env[key]);
+    if (env[name] && env[name] !== value) throw Object.assign(new Error(`${name} and ${key} are both set, to different secrets: keep one of them`), { code: 'secret_file' });
+    env[name] = value;
+  }
+}
+
 /** Call before anything reads process.env. Loads .env (installer), then the private secrets.env. */
 function loadSecretsEnv(root) {
   const dotEnvFiles = loadDotEnv(root);
+  loadSecretFiles();
   const dir = privateDirFor(root);
   const file = path.join(dir, 'secrets.env');
   const external = new Set(Object.keys(process.env).filter(isSecretName));
@@ -192,6 +232,11 @@ class SettingsError extends Error {
   }
 }
 
+function settingsBusy() {
+  const { HttpError } = require('./http');
+  return Object.assign(new HttpError(503, 'settings_busy'), { retryAfter: RETRY_AFTER_SECONDS });
+}
+
 const secretsOfFile = new WeakMap();
 
 function sharedSecrets(fileValues) {
@@ -199,15 +244,22 @@ function sharedSecrets(fileValues) {
   return secretsOfFile.get(fileValues);
 }
 
-function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets: secretsOptions = null }) {
+let copyHistoryTo = null;
+const copyHistory = (send) => { copyHistoryTo = send; };
+
+function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets: secretsOptions = null, lock: lockOptions = {} }) {
   const { dir, file: secretsFile, external } = envState;
   const readOnlySecrets = Boolean(secretsOptions && secretsOptions.readOnly);
   const secretOf = secretsOptions && typeof secretsOptions.get === 'function' ? (name) => secretsOptions.get(name) || '' : (name) => process.env[name] || '';
   const fileSecrets = sharedSecrets(envState.fileValues);
   // Lines that are not loaded stay in the file as they were when it is written again.
   let fileOther = Object.fromEntries(Object.entries(envState.fileValues).filter(([k]) => !isSecretName(k)));
+  const lockWait = (usual) => (Number(lockOptions.waitMs) >= 0 ? Number(lockOptions.waitMs) : usual);
+  let secretsStillHeld = () => {};
+  let auditStillHeld = () => {};
   const writeSecrets = () => {
     if (readOnlySecrets) throw new SettingsError('secrets_read_only');
+    secretsStillHeld();
     writePrivate(secretsFile, serializeEnv({ ...fileOther, ...fileSecrets }));
   };
   const settingsFile = path.join(dir, 'settings.json');
@@ -240,6 +292,7 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
         console.log(`[settings] created ${AUDIT_KEY} in the private secrets — back up the private folder`);
       });
     } catch (err) {
+      if (err.code === 'settings_busy') throw err;
       delete fileSecrets[AUDIT_KEY];
       console.warn(`[settings] could not create ${AUDIT_KEY} (${err.code || err.message}); the change history is written without a seal`);
     }
@@ -410,6 +463,7 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
   }
 
   let writer = null;
+  let lastWritten = null;
   function writerState() {
     if (writer) return writer;
     const { st, partial } = scanAudit();
@@ -432,11 +486,14 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
     return writer;
   }
   function appendAudit(entry, key) {
-    const line = { at: new Date().toISOString(), ...entry, prev: writer.lastHash };
+    const line = { at: new Date().toISOString(), ...logSafe(entry), prev: writer.lastHash };
     line.hash = auditHash(line);
     if (key) line.mac = sealOf(key, line.hash);
     const text = `${writer.endsLine ? '' : '\n'}${JSON.stringify(line)}\n`;
+    auditStillHeld();
     fs.appendFileSync(auditFile, text, { mode: 0o600 });
+    lastWritten = entry;
+    if (copyHistoryTo) copyHistoryTo(text.trim());
     writer.lastHash = line.hash;
     writer.lines += 1;
     writer.size += Buffer.byteLength(text);
@@ -535,6 +592,7 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
   function rotateAudit(key) {
     const count = writer.lines;
     const name = archiveName();
+    auditStillHeld();
     fs.renameSync(auditFile, path.join(dir, name));
     const old = fs.readdirSync(dir).filter((f) => ROTATED_AUDIT.test(f)).sort();
     for (const f of old.slice(0, Math.max(0, old.length - keepFiles))) fs.rmSync(path.join(dir, f), { force: true });
@@ -568,6 +626,76 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
     } finally {
       fs.closeSync(fd);
     }
+  }
+
+  const waitingSeal = (key, text) => sealOf(key, `waiting|${text}`);
+  let waitingHere = true;
+  let waitingTimer = null;
+  let auditBusyUntil = 0;
+
+  function takeInLater() {
+    if (waitingTimer) return;
+    waitingTimer = setTimeout(() => {
+      waitingTimer = null;
+      try {
+        withAuditLock(writeWaiting);
+      } catch {
+        writer = null;
+      }
+      if (waitingHere) takeInLater();
+    }, WAITING_RETRY_MS);
+    waitingTimer.unref();
+  }
+
+  function keepForLater(entry) {
+    makePrivateDir(dir);
+    const id = crypto.randomUUID();
+    const text = JSON.stringify({ at: new Date().toISOString(), ...entry, waited: id });
+    const key = keyNow();
+    const file = path.join(dir, `admin-audit.${Date.now()}-${id}.wait`);
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ entry: text, ...(key ? { mac: waitingSeal(key, text) } : {}) }), { mode: 0o600, flush: true });
+    renameOver(`${file}.tmp`, file);
+    waitingHere = true;
+    takeInLater();
+  }
+
+  function takeInWaiting(key) {
+    if (!following && !waitingHere) return;
+    const files = fs.readdirSync(dir).filter((f) => WAITING_AUDIT.test(f)).sort();
+    waitingHere = files.length > 0;
+    if (!files.length) return;
+    const known = new Set(tailLines(WAITING_LOOK_BACK).map((line) => (/"waited":"([0-9a-f-]{36})"/.exec(line) || [])[1]).filter(Boolean));
+    for (const name of files.slice(0, WAITING_AT_ONCE)) {
+      const file = path.join(dir, name);
+      let entry = null;
+      let sealed = false;
+      try {
+        const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
+        entry = JSON.parse(kept.entry, dropUnsafe);
+        sealed = Boolean(key) && sameText(waitingSeal(key, kept.entry), kept.mac);
+      } catch (err) {
+        if (!(err instanceof SyntaxError)) throw err;
+      }
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        console.warn(`[settings] ${name} holds no entry of the change history; it is kept as ${name}.unreadable`);
+        renameOver(file, `${file}.unreadable`);
+        continue;
+      }
+      for (const field of ['hash', 'mac', 'prev', 'unsealed']) delete entry[field];
+      if (key && !sealed) entry.unsealed = true;
+      if (!known.has(entry.waited)) appendAudit(entry, key);
+      fs.rmSync(file, { force: true });
+    }
+    waitingHere = files.length > WAITING_AT_ONCE;
+  }
+
+  function writeWaiting() {
+    if (following) writer = null;
+    writerState();
+    const key = auditKey();
+    if (writer.size >= maxBytes && writer.lines > 0) rotateAudit(key);
+    takeInWaiting(key);
+    return key;
   }
 
   let overrides = {};
@@ -630,12 +758,32 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
   function changeSecrets(work) {
     if (!following) return work();
     makePrivateDir(dir);
-    return withFileLock(`${secretsFile}.lock`, () => {
+    return withSaveLock(secretsFile, (still) => {
       refreshSecrets();
-      const out = work();
-      seenSecrets = stampOf(secretsFile);
-      return out;
+      const before = { ...fileSecrets };
+      secretsStillHeld = still;
+      try {
+        const out = work();
+        seenSecrets = stampOf(secretsFile);
+        return out;
+      } catch (err) {
+        for (const name of Object.keys(fileSecrets)) delete fileSecrets[name];
+        Object.assign(fileSecrets, before);
+        throw err;
+      } finally {
+        secretsStillHeld = () => {};
+      }
     });
+  }
+
+  function withSaveLock(file, work) {
+    try {
+      return withFileLock(`${file}.lock`, work, { waitMs: lockWait(SAVE_WAIT_MS) });
+    } catch (err) {
+      if (!(err instanceof LockBusyError)) throw err;
+      console.warn(`[settings] ${path.basename(file)} was not saved: ${err.message}; try again`);
+      throw settingsBusy();
+    }
   }
 
   function withAuditLock(work) {
@@ -643,14 +791,25 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
     refreshSecrets();
     const key = keyNow();
     scanAudit();
-    return withFileLock(`${auditFile}.lock`, () => {
-      refreshSecrets();
-      if (keyNow() !== key) {
-        verified = null;
-        generation += 1;
-      }
-      return work();
-    });
+    try {
+      return withFileLock(`${auditFile}.lock`, (still) => {
+        auditBusyUntil = 0;
+        refreshSecrets();
+        if (keyNow() !== key) {
+          verified = null;
+          generation += 1;
+        }
+        auditStillHeld = still;
+        try {
+          return work();
+        } finally {
+          auditStillHeld = () => {};
+        }
+      }, { waitMs: Date.now() < auditBusyUntil ? AUDIT_BUSY_WAIT_MS : lockWait(AUDIT_WAIT_MS) });
+    } catch (err) {
+      if (err instanceof LockBusyError && Date.now() >= auditBusyUntil) auditBusyUntil = Date.now() + AUDIT_BUSY_MS;
+      throw err;
+    }
   }
 
   function refresh() {
@@ -684,7 +843,7 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
     return merged;
   }
 
-  function store(clean) {
+  function store(clean, still = () => {}) {
     const text = `${JSON.stringify(clean, null, 2)}\n`;
     let before = null;
     try {
@@ -692,7 +851,9 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
     } catch {
       before = null;
     }
+    still();
     if (before !== null && before !== text) writePrivate(previousSettingsFile, before);
+    still();
     writePrivate(settingsFile, text);
     overrides = clean;
     current = build();
@@ -710,6 +871,7 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
 
     follow() {
       following = true;
+      shareFolder(dir);
       refresh();
     },
 
@@ -727,7 +889,7 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
         return;
       }
       makePrivateDir(dir);
-      withFileLock(`${settingsFile}.lock`, () => store(mergedWithFile(clean)));
+      withSaveLock(settingsFile, (still) => store(mergedWithFile(clean), still));
     },
 
     secret: secretOf,
@@ -803,19 +965,26 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
      * Adds a line to the change history. Each line carries the hash of the line before it (`prev`)
      * and its own (`hash`), so removing or editing any line breaks the chain (see verifyAudit).
      */
-    audit(entry) {
+    audit(given) {
+      const at = nowServing();
+      const entry = at ? { ...given, ...(!given.ip && at.ip ? { ip: at.ip } : {}), request: at.id } : given;
       try {
         makePrivateDir(dir);
-        withAuditLock(() => {
-          if (following) writer = null;
-          writerState();
-          const key = auditKey();
-          if (writer.size >= maxBytes && writer.lines > 0) rotateAudit(key);
-          appendAudit(entry, key);
-        });
+        withAuditLock(() => appendAudit(entry, writeWaiting()));
       } catch (err) {
         writer = null;
-        console.warn(`[settings] could not write audit log: ${err.message}`);
+        if (entry && lastWritten === entry) {
+          console.warn(`[settings] could not write audit log: ${err.message}`);
+          return;
+        }
+        try {
+          keepForLater(entry);
+          console.warn(`[settings] an entry of the change history waits in a file of its own and is added to the history soon: ${err.message}`);
+        } catch (failed) {
+          console.warn(`[settings] could not write audit log: ${err.message}; ${failed.message}`);
+        }
+      } finally {
+        lastWritten = null;
       }
     },
 
@@ -825,14 +994,21 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
      */
     verifyAudit() {
       refresh();
-      const view = withAuditLock(() => {
+      const look = () => {
         const key = keyNow();
         const { st, partial } = scanAudit();
         const all = { ...st, recent: [...st.recent] };
         if (partial.trim()) scanLine(all, partial, key);
         checkHead(all, key);
         return all;
-      });
+      };
+      let view;
+      try {
+        view = withAuditLock(look);
+      } catch (err) {
+        if (!(err instanceof LockBusyError)) throw err;
+        view = look();
+      }
       return {
         ok: view.brokenAt === null,
         lines: view.lines,
@@ -858,4 +1034,4 @@ function createSettings({ appConfig, envState, audit: auditOptions = {}, secrets
   };
 }
 
-module.exports = { loadSecretsEnv, loadDotEnv, parseEnv, createSettings, isSecretName, isEditableSecret, SettingsError, privateDirFor, savedView };
+module.exports = { copyHistory, loadSecretsEnv, loadDotEnv, parseEnv, createSettings, isSecretName, isEditableSecret, SettingsError, privateDirFor, savedView };

@@ -4,13 +4,15 @@
 const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 let loading = null;
 
+const ready = () => typeof window.turnstile?.render === 'function';
+
 function load() {
-  if (window.turnstile) return Promise.resolve(window.turnstile);
+  if (ready()) return Promise.resolve(window.turnstile);
   if (!loading) {
     loading = new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = SCRIPT;
-      s.onload = () => (window.turnstile ? resolve(window.turnstile) : reject(new Error('bot_check_unavailable')));
+      s.onload = () => (ready() ?resolve(window.turnstile) : reject(new Error('bot_check_unavailable')));
       s.onerror = () => {
         loading = null;
         s.remove();

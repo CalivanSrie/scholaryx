@@ -132,3 +132,5 @@ font files and must stay with them. The repository does not record the upstream 
 | Data | Source | License | Copyright line | License text |
 |---|---|---|---|---|
 | Thai administrative divisions (`web/data/geo/th-divisions.json`) | https://github.com/kongvut/thai-province-data, commit `07319ed40eb3440c9a1b17cc48fa223340ddce55` | MIT | `Copyright (c) 2025 Kongvut Sangkla` | `web/data/geo/LICENSE-th-province-data` |
+| Common passwords (part of `web/server/assets/passwords/common.txt`) | Django 6.1.4, `common-passwords.txt.gz` | BSD-3-Clause | `Copyright (c) Django Software Foundation and individual contributors.` | `web/server/assets/passwords/LICENSE-django` |
+| Common passwords (part of the same file) | `@zxcvbn-ts/language-common` 4.2.0, `passwords.json` | MIT for the package; its notice calls the data public domain | none in the package | its notice is quoted in `web/server/assets/passwords/SOURCE.md` |

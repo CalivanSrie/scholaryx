@@ -8,7 +8,8 @@ break-in.
 This page lists what the code already does, and what **you must check and set yourself** before real
 students use it. It is not a full security review: **no one outside the project has tested Scholaryx yet.** Passkeys,
 two-step sign-in and the encryption of files use the algorithms of Node.js, but the steps around them are written here,
-so have them looked at first. [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) is written for whoever does that. Paths below are inside `web/` unless they start with `/`, except
+so have them looked at first. [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md) is written for whoever does that, and
+[docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md) lists the keys, who may see which field, heavy work and logs. Paths below are inside `web/` unless they start with `/`, except
 `.env`, `.env.example`, `docs/`, `app/` and the `scholaryx-*` folders: those are in the top folder of the
 repository, next to `web/`. The server also reads `web/.env`; a setting given in both files is taken from `web/.env`.
 
@@ -37,7 +38,7 @@ confirm. It changes nothing. Run it as the account that runs the server, before 
 - [ ] Run Scholaryx under its own service account that owns the private folder, `web/data` and `data/uploads`; the server then closes them to every other account at start (check the start-up log for `[private]` warnings)
 - [ ] Back up the database, `data/uploads`, `data/files`, `data/site` **and** the private folder (it holds the keys), encrypted (`SCX_BACKUP_KEY`), and test a restore (Backups page)
 - [ ] Keep a copy of the keys apart from the backups: the private `secrets.env`, and `SCX_ADMISSIONS_KEY` and `SCX_BACKUP_KEY` if you use them
-- [ ] Keep two-step sign-in on for staff and admins, and give admin rights and protected rights to as few people as possible
+- [ ] Keep two-step sign-in on for admins, staff and teachers, and give admin rights and protected rights to as few people as possible
 - [ ] List your campus networks and open the back office only from them (Admin → Security → Networks and limits)
 - [ ] Set up email (`SCX_SMTP_URL`, `SCX_MAIL_FROM`) so invitations, "forgot password" and security notices reach people
 - [ ] Turn on the bot check (Cloudflare Turnstile keys) if the public forms or "forgot password" get abused
@@ -105,6 +106,24 @@ The code already limits what each upload accepts:
 | Front page banner (admin) | landscape WebP (converted in the browser) | 3 MB |
 | University pages, pictures (admin, all-faculty staff) | WebP (converted in the browser) | 5 MB |
 | University pages, clips (admin, all-faculty staff) | WebM only (VP8, VP9 or AV1; no attachments inside) | 100 MB |
+| Document under a news post (admin, all-faculty staff) | PDF | 20 MB |
+| Photo of a student record | WebP | 4 MB |
+| Final thesis | PDF | 50 MB |
+| Assignment hand-in | PDF, Word (.docx) or WebP | 20 MB |
+| Photo of a problem report | WebP | 5 MB |
+| Import | Excel (.xlsx) or CSV | 5 MB, 20,000 rows |
+| Timetable file (admin) | CSV | 8 MB |
+
+Evidence files of the other systems (leave, scholarships, activities, payments) follow the rule of a student's document.
+Files that are packed inside (Word, Excel) may unpack to 100 MB in all, 32 MB for one part and 200 times their packed size;
+the streams of a PDF that are opened for the check to 32 MB. A file over a limit is refused, never cut.
+
+**How files are handed out.** Only after the right is checked, with the type found by the content (not the one the sender
+gave), `X-Content-Type-Options: nosniff`, a cleaned name and as a download, so nothing in a file runs
+as a page of this site. Only pictures, and the evidence for a change of a student record, may open in the browser. Pictures are made again in the sender's browser as WebP; the details inside PDF and Word files
+stay in them, because taking them out could break a digital signature. When such a file names its author, the sender is told and
+it is kept only after they agree. Files in `web/public` of a kind the site does not use (a copy such as
+`app.js.bak`, a database dump) are answered "not found".
 
 Files are checked by their content, not their name: scripts, programs, hidden attachments, outside links,
 macros, zip bombs and anything glued onto a file are refused. A file name carrying a code or program
@@ -132,7 +151,13 @@ While Scholaryx is restarting or stopped, let the proxy show the ready-made page
 error_page 502 /errors/502.html;
 error_page 503 /errors/503.html;
 error_page 504 /errors/504.html;
-location ^~ /errors/ { root /path/to/scholaryx/web/public; internal; }
+location ^~ /errors/ {
+  root /path/to/scholaryx/web/public;
+  internal;
+  add_header Cross-Origin-Opener-Policy "same-origin" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header X-Frame-Options "DENY" always;
+}
 ```
 
 Every other error (404, 403, 429, 500 …) is answered by Scholaryx itself with a page in the visitor's language;
@@ -149,8 +174,8 @@ Empty means no scan, and nothing about it is shown. Once set:
 - In `clamd.conf` set `StreamMaxLength`, `MaxFileSize` and `MaxScanSize` to at least `105M` (video clips may be
   100 MB), or larger files are refused or only partly looked at, and `AlertExceedsMax yes`, so a file over a limit
   is refused instead of passed. Keep the virus lists up to date with `freshclam`.
-- `clamd` has no encryption and no password. Run it on the same computer, or on a private network that only the
-  servers can reach, never on an address open to others.
+- `clamd` has no encryption and no password. Run it on the same computer. On another one, put a TLS proxy such as stunnel in
+  front of it that asks for the certificate of this server (`SCX_TLS_CERT`), and write `tls://host:port`.
 - Files stored before the setting was turned on are not scanned. They are encrypted on disk, so a scanner pointed
   at `data/uploads` finds nothing in them.
 
@@ -175,7 +200,9 @@ Empty means no scan, and nothing about it is shown. Once set:
    visitor's address to `X-Forwarded-For`; Scholaryx uses the address your proxy added (the last one, or
    `SCX_TRUST_PROXY_HOPS` from the end when two proxies each add one). Without a proxy, leave it off, or anyone
    could fake their address. With the wrong setting every visitor looks like one address, and one person's
-   wrong passwords hold back everyone's sign-in.
+   wrong passwords hold back everyone's sign-in. On another computer, or where the rules of your institution ask for it,
+   encrypt the way from the proxy too: `SCX_HTTPS=1` with `SCX_TLS_CERT` and `SCX_TLS_KEY` makes Scholaryx answer https only,
+   and `SCX_HTTPS=proxy` lets in only a proxy that shows a certificate signed by `SCX_TLS_CA`.
 3. **Campus networks.** Thousands of students may share one address. In **Admin → Security → Networks and
    limits**, list your campus addresses; they get their own, higher limits. Every limit can be changed there
    and applies at once.
@@ -200,6 +227,7 @@ Empty means no scan, and nothing about it is shown. Once set:
    without an https address (cookies would not be Secure and there would be no HSTS). It warns when
    `SCX_TRUST_PROXY=cloudflare` but `HOST` is not 127.0.0.1, when `SCX_IDLE_MINUTES` is set, and when
    `SCX_ALLOW_PLAIN_STORAGE=1` is set (ignored on a live site). The demo data set is not checked this way.
+   It also does not start when `SCX_WEBSITE_URL` or `SCX_APPLY_URL` cannot keep the parts apart (point 10).
 8. **Rate limit windows.** A `windowMinutes` (or `loginWindowMinutes`) in `config/app.json` that is not a number
    of minutes above 0 and at most 7 days falls back to the default, so a typing mistake never turns a limit off.
 9. **Connections the site makes.** University-account sign-in (OpenID Connect) and webhooks, whose addresses an
@@ -207,6 +235,17 @@ Empty means no scan, and nothing about it is shown. Once set:
    cloud metadata addresses are refused, the connection goes to the address that was checked, and redirects are
    not followed. An identity provider on the campus network must be named by the server's operator in
    `SCX_SSO_PRIVATE_HOSTS` (comma-separated host names).
+10. **Host names of their own (optional).** As installed, the public website, the pages for applicants and the system
+   people sign in to share one address, so OWASP ASVS 3.5.4 is not met. `SCX_WEBSITE_URL=https://www.your-university.ac.th`
+   and `SCX_APPLY_URL=https://apply.your-university.ac.th` give the first two a host name of their own. The system stays at
+   `SCX_PUBLIC_URL`, so sign-ins, passkeys, the university sign-in, the app and the links in mails do not change.
+   - At the other names nobody can sign in, and the calls of the system are not found. A page asked for at the wrong name
+     leads to the right one. A browser keeps the cookies of each name apart, and the system refuses what a page of a sister
+     name sends or reads.
+   - You need a DNS record and a certificate for each name. Your proxy or tunnel sends it to this same server with the name
+     unchanged (`Host`, or `X-Forwarded-Host` with `SCX_TRUST_PROXY`). Another port or folder of the same name is not enough.
+   - With the bot check, allow the new names for your Turnstile widget too.
+   - Requests with a name that the server does not know, such as `127.0.0.1` on the server itself, are answered as the system.
 
 ## 5. Private folder, keys and backups
 
@@ -284,14 +323,24 @@ Empty means no scan, and nothing about it is shown. Once set:
 
 ## 6. Accounts and sign-in
 
-- **Two-step sign-in** stays on for staff and admins, and for any role holding a privileged right.
-  `SCX_TWO_FACTOR_ROLES` exists only for testing on your own computer, and a live site does not start when it
-  leaves out admin or staff. OWASP ASVS level 2 asks for a second step on every account: to require it for more
-  roles, add them to `security.twoFactor.requiredRoles` in `app.json` of the private folder (for example `teacher`), or use a
-  university sign-in that already asks for a second step.
+- **Two-step sign-in** is required for admins, staff and teachers, and for any role holding a privileged right. Students
+  choose, unless **Admin → Security → Every account must use two-step verification** is on. OWASP ASVS 6.3.3 asks it of
+  every account: as installed that is not met for students. The roles are in `security.twoFactor.requiredRoles` of
+  `app.json` in the private folder. `SCX_TWO_FACTOR_ROLES` exists only for testing on your own computer, and a live site
+  does not start when it leaves out admin or staff.
+- **Before resetting somebody's two-step sign-in,** check who is asking as carefully as when the account was given out: an
+  ID card in person or on a video call, or a call back to a number already on record. The choice is required and kept in the
+  change history.
+- **Passwords an administrator resets.** The administrator cannot choose or see the new one: the person gets a one-time link
+  by email, valid for 24 hours. An installation without email still shows the administrator a temporary password once, which
+  ends after 7 days; there ASVS 6.4.6 is not met. Set up email to meet it.
+- **New administrators need a second one.** Giving somebody administrator rights waits until another administrator agrees.
+  Where there is only one, whoever works on the server agrees with `npm run admin:confirm`.
 - **Passwords** follow NIST SP 800-63B: 10 to 256 characters, no required mix of character kinds, no forced
   change on a schedule, and commonly used passwords are refused from a list kept on the server (no password is
-  sent anywhere to be checked). NIST SP 800-63B-4 suggests 15 characters when the password is the only step; if
+  sent anywhere to be checked). A password made only of words that belong to the site is refused too, whatever digits and
+  symbols are around them: the name of the system, the names and initials of the institution (`SCX_APP_NAME`, `SCX_UNI_NAME`,
+  `SCX_UNI_NAME_LOCAL`), the parts of the site address, and the general words in `ALWAYS` of `server/lib/site-words.js`. NIST SP 800-63B-4 suggests 15 characters when the password is the only step; if
   you want that, it is a change to `MIN_LENGTH` in `server/lib/password.js`. Temporary passwords an admin makes
   work for 7 days, invitation links for 7 days, and "forgot password" links for 30 minutes and once only.
   Changing a sign-in method (the password, two-step sign-in, adding or removing a passkey) asks the person to
@@ -300,6 +349,25 @@ Empty means no scan, and nothing about it is shown. Once set:
   session of that person (with their calendar links and any sign-in waiting for a code) after the admin enters
   their own password again. It is written to the change history and locked on a demo site. Turning an account
   off, resetting its password or changing its roles does the same.
+- **How long a sign-in lasts.** A session ends 8 hours after signing in (`session.ttlHours` in `app.json`), however much
+  it is used. Admins and staff are also signed out after 30 minutes without use and teachers after 60
+  (`session.idleMinutes`); students are not by default, because they see mostly their own data and often read long pages.
+  Add the role there if your students share computers. One person can have 10 open sessions; the next sign-in ends the oldest one.
+- **University sign-in and sessions.** Scholaryx keeps its own session after a university sign-in. Signing out here does
+  not sign the person out at the university, and an account closed there still works here until its session ends or the
+  account is turned off here (the directory sync does that when it is set up).
+- **A session stays with its browser.** When another browser or system shows the same session, it is signed out, and the
+  change history keeps it. `session.sameDevice: false` in `app.json` turns this off.
+- **Strict mode.** `SCX_STRICT=1` turns on rules that are stricter than most installations can use, such as no uploads
+  without a virus scanner, no calendar links and no university sign-in that is signed with RS256. Each one is described in `.env.example`. As installed it is
+  off, so those points of OWASP ASVS are not met.
+- **Ending sessions.** A new password, turning two-step sign-in on or off and new backup codes sign out the other devices.
+  Signing out one other device, or all of them, asks for the password first.
+- **Changes to one's own sign-in.** With two-step sign-in on, a new password, adding or removing a passkey, new backup
+  codes, turning two-step off, linking the university account and signing out other devices ask for the password **and** a
+  code. So does an administrator who sets a password or an email address of somebody else, resets their two-step sign-in,
+  removes their passkeys or turns their account on again. The daily work of staff,
+  such as approvals, asks for one of them, because a code works only once. The owner gets a mail when the password changes.
 - **No self sign-up.** Admins create accounts; with email set up the person gets a single-use link to set a
   password (7 days; it stops working once used, when the email changes, when the account is turned off, or when
   a new invitation is sent). The university sign-in never creates accounts. Accounts people made on the
@@ -344,6 +412,12 @@ Empty means no scan, and nothing about it is shown. Once set:
 - Cloudflare Turnstile (`SCX_TURNSTILE_SITE_KEY`, `SCX_TURNSTILE_SECRET_KEY`) adds a bot check to the contact
   forms, "forgot password", the applicants' sign-in and the internship mentor's evaluation page. Without the keys
   it is off and nothing of it is shown.
+- **The one script from outside.** With the bot check on, those pages load `api.js` from `https://challenges.cloudflare.com`.
+  It carries no fingerprint (Subresource Integrity): Cloudflare asks for it to be loaded from that exact address, without a
+  copy or a proxy, because it is updated there, so a fixed fingerprint would stop the forms at the next update. What limits
+  it instead: the Content Security Policy lets it in only on the pages with such a form, never on a page that shows a person's
+  record; the server asks Cloudflare whether the answer is real; and it is off until you add the keys. Without the keys, no
+  script, style or font comes from another site.
 
 ## 10. Mobile app
 
@@ -363,10 +437,18 @@ has it can sign an update of your app, and without it you cannot.
 - **Keep Node.js updated**, and the `pg` package if you use PostgreSQL.
 - **Packages.** The web server has one outside package (`pg`); the mobile app pins its Capacitor versions.
   Install with `npm ci` (exactly the lock file, checked by sha512) and run `npm audit` in `web/` and `app/` before
-  every update. The automated checks confirm that every package comes from the npm registry with a sha512.
-- **Logs.** Server logs and the change history never hold passwords, tokens or secret values. Send the server log
-  and the change history to another computer as well (syslog or a log service), so someone who takes over the
-  server cannot wipe their tracks.
+  every update. The automated checks confirm that every package comes from the npm registry with a sha512. The build of the
+  Android app compares Gradle and every package it uses with a list of SHA-256 sums.
+- **How soon packages are updated.** The project's own goal, counted from the day a fixed version is out: a new release within
+  7 days for a critical flaw, 30 days for a high one and 90 days for a medium or low one, if the flaw can be reached in
+  Scholaryx. Packages without a known flaw are brought up to date at least every 90 days. One person does this work, so it
+  is a goal and not a contract. Installing the release is up to you.
+- **Only what a real site needs.** `node web/deploy/release/make-package.js --out <folder>` packs the server, its pages and
+  the tools for operators, without the automated checks, the sample university and the demo data set. A site made from it
+  cannot be switched to demo data. In a full copy of the repository set `SCX_SITE_MODE_LOCK=real`.
+- **Logs.** Server logs and the change history never hold passwords, tokens or secret values. Set `SCX_LOG_TO` to send both to a
+  log service on another computer as they are written (syslog over TLS), so someone who takes over the server cannot wipe
+  their tracks.
 - **Record of visits (computer traffic data).** Section 26 of the Thai Computer-Related Crime Act and the ministry's
   notification of 2021 (B.E. 2564) ask service providers to keep traffic data for at least 90 days. The list of
   providers in it is broad: it names digital services for education and has no exception for small or free sites. This
@@ -384,21 +466,25 @@ has it can sign an update of your app, and without it you cannot.
     show it. Keep the clock of the server in step with a time server.
 - **Personal data.** What the system keeps about people, where, for how long and who else receives it is listed
   in [docs/DATA-INVENTORY.md](docs/DATA-INVENTORY.md).
+- **What the server accepts.** The form of each value, values that must agree and how much one person may do are in
+  [docs/DATA-CHECKS.md](docs/DATA-CHECKS.md).
 
 ## What the code already does
 
-- Passwords are stored as scrypt hashes (N=2^14, r=8, p=5, a 16-byte salt, 64 bytes out; OWASP Password Storage
+- Passwords are stored as scrypt hashes (N=2^15, r=8, p=3, a 16-byte salt, 64 bytes out; OWASP Password Storage
   Cheat Sheet), never in plain text; older hashes are moved to these settings at the next sign-in. At least 10
   characters, not common, not containing the student number or email name. New or reset passwords must be
   changed first.
 - Session cookie is `HttpOnly` and `SameSite=Lax` (and with https `Secure` and named `__Host-…`, so another
   site under the same domain cannot set it; a cookie name sent twice counts as none). At most 10 open sessions
-  per person. Sessions are saved as SHA-256 hashes of the tokens, never the tokens themselves.
-- Two-step sign-in (authenticator app code, RFC 6238) required for staff and admins. A code works once
+  per person. Sessions are saved as SHA-256 hashes of the tokens, never the tokens themselves. "Sign out on all other
+  devices" gives the browser a new token but not a longer or younger session. A page that is left open is taken
+  off the screen and out of the document when its session ends; text that was not sent comes back only for the same person.
+- Two-step sign-in (authenticator app code, RFC 6238) required for admins, staff and teachers. A code works once
   only; 5 wrong codes start the sign-in again; wrong codes are logged with the address; 10 one-time backup
   codes stored as scrypt hashes with a salt; the authenticator secrets are encrypted with `SCX_2FA_KEY`. A
   passkey counts as both steps. Only an admin can clear it for someone else.
-- Staff and admins are signed out after 30 minutes without use. Anyone can sign out every other device, and an
+- Staff and admins are signed out after 30 minutes without use, teachers after 60. Anyone can sign out every other device, and an
   admin can sign one person out on every device. Signing out sends `Clear-Site-Data: "storage"`.
 - Failed sign-ins limited per account and per address (each try is counted before the password is checked, so
   many at once get no more tries); a new address may fail on only so many different accounts an hour. Wrong

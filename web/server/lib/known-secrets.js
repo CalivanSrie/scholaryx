@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const P = require('./permissions');
 const { createPrivateStore } = require('./private-store');
+const { verifyPassword } = require('./password');
+const { allAccounts } = require('./account-facts');
 const { endLinks, dbOf, saveSecretNote, secretNotes, dropSecretNotes } = require('./reset-links');
 
 const stores = new Map();
@@ -20,7 +22,7 @@ const fingerprintOf = (passwordHash) => crypto.createHash('sha256').update(Strin
 
 async function noteSecret(settings, userId, by, passwordHash = '') {
   if (!settings || !settings.privateDir || !userId || !by || !by.id) return;
-  const entry = { by: String(by.id), at: Date.now(), ...(passwordHash ? { hash: fingerprintOf(passwordHash) } : {}) };
+  const entry = { by: String(by.id), at: Date.now(), ...(passwordHash ? { hash: fingerprintOf(passwordHash), was: passwordHash } : {}) };
   const db = dbOf(settings);
   if (db) await saveSecretNote(db, String(userId), entry);
   else storeOf(settings).set(String(userId), entry);
@@ -39,6 +41,46 @@ async function temporaryPasswordExpired(settings, user, now = Date.now()) {
   const print = fingerprintOf(user.passwordHash);
   const entry = (await notesOf(settings, user.id)).find((e) => e.hash === print);
   return Boolean(entry) && now - Number(entry.at || 0) > TEMPORARY_DAYS * 24 * 60 * 60 * 1000;
+}
+
+async function wasTemporary(settings, userId, password) {
+  for (const { was } of await notesOf(settings, userId)) if (was && (await verifyPassword(password, was))) return true;
+  return false;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WARN_DAYS = 2;
+const PAGE = 500;
+
+function waitingSecret(user, notes, now) {
+  if (!user || user.active === false || !user.email) return null;
+  const temporary = user.mustChangePassword === true && Boolean(user.passwordHash);
+  if (!temporary && (user.passwordHash || user.ssoSubject || !user.invitedAt)) return null;
+  const print = temporary ? fingerprintOf(user.passwordHash) : undefined;
+  const note = notes.find((e) => e.hash === print);
+  if (!note || note.told) return null;
+  const expires = Number(note.at || 0) + TEMPORARY_DAYS * DAY_MS;
+  return expires > now && expires - now <= WARN_DAYS * DAY_MS ? { note, expires, kind: temporary ? 'password' : 'invitation' } : null;
+}
+
+async function warnOfExpiry({ db, settings, mail }, now = Date.now()) {
+  if (!settings || !settings.privateDir || typeof db.listUsers !== 'function' || !mail || typeof mail.secretExpires !== 'function' || !mail.enabled()) return { told: 0 };
+  const found = (await allAccounts(db, { active: true }, (u) => u.mustChangePassword || (u.invited && !u.hasPassword))).map((u) => u.id);
+  let told = 0;
+  for (let i = 0; i < found.length; i += PAGE) {
+    for (const id of found.slice(i, i + PAGE)) {
+      const user = await db.findUserById(id);
+      const due = waitingSecret(user, await notesOf(settings, id), now);
+      if (!due) continue;
+      const entry = { ...due.note, told: true };
+      const notesDb = dbOf(settings);
+      if (notesDb) await saveSecretNote(notesDb, String(id), entry);
+      else storeOf(settings).set(String(id), entry);
+      mail.secretExpires(user, due.kind, due.expires);
+      told += 1;
+    }
+  }
+  return { told };
 }
 
 const madeBy = async (settings, userId, by) => {
@@ -68,8 +110,8 @@ async function dropForHolders(ctx, roleId, by) {
   const { db } = ctx;
   if (typeof db.listUsers !== 'function') return 0;
   let dropped = 0;
-  for (const u of await db.listUsers({ roleId, limit: 1000000 })) if (await dropKnownSecrets(ctx, u.id, by)) dropped += 1;
+  for (const u of await allAccounts(db, { roleId })) if (await dropKnownSecrets(ctx, u.id, by)) dropped += 1;
   return dropped;
 }
 
-module.exports = { noteSecret, temporaryPasswordExpired, TEMPORARY_DAYS, givesPrivileged, dropKnownSecrets, dropForHolders };
+module.exports = { noteSecret, wasTemporary, temporaryPasswordExpired, warnOfExpiry, TEMPORARY_DAYS, givesPrivileged, dropKnownSecrets, dropForHolders };

@@ -1,4 +1,4 @@
-// Copyright 2026 Natthaphak Phongsakhot (ArkadianHaus)
+// Copyright 2026–2027 Natthaphak Phongsakhot (ArkadianHaus)
 // SPDX-License-Identifier: MIT
 'use strict';
 
@@ -30,11 +30,12 @@ async function startOnce(root, data) {
   child.stderr.on('data', (b) => { log += b; });
   const base = `http://127.0.0.1:${port}`;
   try {
+    while (!log.includes(`running on http://localhost:${port} `) && child.exitCode === null && child.signalCode === null) await new Promise((r) => { setTimeout(r, 100); });
     await waitForServer(child, port, () => log, { tries: 3000 });
     const login = await fetch(`${base}/api/auth/login`, {
       method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify(STUDENT),
     });
-    assert.equal(login.status, 200, 'the sample student signs in');
+    if (login.status !== 200) assert.fail(`the sample student signs in: ${login.status} ${await login.text()} · ${log.slice(-1500)}`);
     const cookie = login.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     const me = await (await fetch(`${base}/api/me`, { headers: { cookie } })).json();
     return { user: me.user || {}, log };
