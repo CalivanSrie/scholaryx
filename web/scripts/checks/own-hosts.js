@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const { onSite } = require('./sign-in-rules');
 const { startAdmissionsServer } = require('./admissions-fixture');
 const { listRoutes } = require('./fuzz-routes');
+const { makeWebp } = require('../lib/test-files');
 const { validate } = require('../../server/api/admin');
 const { liveProblems } = require('../../server/lib/live-guard');
 const { checkReadiness } = require('../../server/lib/readiness');
@@ -59,7 +60,7 @@ async function ownHostChecks({ check, root }) {
       if (owner !== 'system') (outside[owner] = outside[owner] || []).push(key);
     }
     assert.deepEqual(outside.website, ['POST /api/messages/:kind']);
-    assert.deepEqual(outside.shared, ['GET /api/branding']);
+    assert.deepEqual(outside.shared.sort(), ['GET /api/branding', 'GET /api/landing', 'GET /api/landing/banner/:lang']);
     assert.ok(outside.apply.length > 10 && outside.apply.every((key) => / \/api\/apply\//.test(key)));
     assert.equal(ownerOf('GET', '/api/applyx'), 'system');
     assert.equal(ownerOf('GET', '/edux', { folder: 'edu' }), 'shared');
@@ -136,6 +137,29 @@ async function ownHostChecks({ check, root }) {
       assert.ok(!lists.apply.some((u) => /\/(?:edu|news|login)/.test(u)));
       const robots = (await get('system', '/robots.txt')).data;
       assert.ok(!robots.includes('Allow: /edu/') && robots.includes(`Sitemap: ${ORIGINS.system}/sitemap.xml`));
+    });
+
+    await check('own hosts asvs3 3.5.4: every picture, style and script of the public pages is answered at the host of the page, also the banner of the front page', async () => {
+      const cookie = (await signIn('admin')).headers.getSetCookie().map((l) => l.split(';')[0]).join('; ');
+      const sent = await fetch(`${site.base}/api/admin/landing/banner/th`, {
+        method: 'POST', body: await makeWebp(80, 40), headers: at('system', { Cookie: cookie, 'Content-Type': 'application/octet-stream', 'X-Scholaryx-Upload': '1', 'X-File-Name': 'b.webp' }),
+      });
+      assert.equal(sent.status, 200, await sent.text());
+      const seen = new Map();
+      for (const [area, page] of [['website', '/?lang=th'], ['website', '/edu/'], ['website', '/news'], ['website', '/programs'], ['website', '/contact'], ['website', '/sitemap'], ['apply', '/apply']]) {
+        const html = (await get(area, page)).data;
+        const parts = [...html.matchAll(/<(?:img|script|source|video|link|use)\b[^>]*?\s(?:src|href|poster)="([^"#]+)/g), ...html.matchAll(/property="og:image" content="([^"]+)"/g)].map((m) => m[1].replaceAll('&amp;', '&')).filter((u) => !/^(?:data:|https?:\/\/(?!127\.0\.0\.1))/.test(u) && !/rel="(?:canonical|alternate)"[^>]*href="$/.test(html.slice(0, html.indexOf(`"${u}"`) + 1).slice(-120)));
+        assert.ok(parts.length > 5, `${area} ${page}`);
+        for (const u of parts) seen.set(`${area} ${u.replace(ORIGINS.website, '')}`, page);
+      }
+      assert.ok([...seen.keys()].some((k) => k.startsWith('website /api/landing/banner/th?v=')), [...seen.keys()].join(' '));
+      const missing = [];
+      for (const [key, page] of seen) {
+        const [area, url] = key.split(' ');
+        const r = await call('GET', url, { headers: at(area) });
+        if (r.status !== 200) missing.push(`${key} ${r.status} on ${page}`);
+      }
+      assert.deepEqual(missing, []);
     });
 
     await check('own hosts asvs3 3.5.4: a page that is not published yet is shown to its editor at the system, where the editor is signed in', async () => {

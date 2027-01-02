@@ -122,7 +122,7 @@ second step and their rights rest for 24 hours after a password was set through 
 | Public website | `SCX_WEBSITE_URL`, empty as installed | Front page, news, study programs, university and faculty pages, contact forms (`POST /api/messages/…`) | Only the language |
 | Applicants | `SCX_APPLY_URL`, empty as installed | `/apply` and `/api/apply/…` | The applicant's own sign-in, and the language |
 
-A part without a setting stays with the system. Styles, scripts, pictures and `GET /api/branding` answer at every name. An
+A part without a setting stays with the system. Styles, scripts, pictures, `GET /api/branding` and `GET /api/landing…` (the front page and its banner) answer at every name. An
 unpublished page is shown to its editor at the system, where the editor is signed in.
 
 ### What a browser must know

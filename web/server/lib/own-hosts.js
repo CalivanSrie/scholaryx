@@ -13,7 +13,7 @@ const SYSTEM = 'system';
 const SHARED = 'shared';
 const WEBSITE_PAGES = new Set(['/', '/news', '/programs', '/units', '/contact', '/qa', '/feedback', '/sitemap']);
 const SYSTEM_FILES = new Set(['/.well-known/scholaryx.json', '/.well-known/assetlinks.json']);
-const SHARED_API = new Set(['GET /api/branding', 'HEAD /api/branding']);
+const SHARED_API = ['/api/branding', '/api/landing'];
 
 const PROBLEMS = {
   bad_url: (env) => `${env} must be an https address (http only for localhost).`,
@@ -55,7 +55,7 @@ const under = (pathname, top) => pathname === top || pathname.startsWith(`${top}
 
 function ownerOf(method, pathname, { folder = '', isPage = () => false } = {}) {
   if (under(pathname, '/api')) {
-    if (SHARED_API.has(`${method} ${pathname}`)) return SHARED;
+    if ((method === 'GET' || method === 'HEAD') && SHARED_API.some((top) => under(pathname, top))) return SHARED;
     if (under(pathname, '/api/messages')) return 'website';
     return under(pathname, '/api/apply') ? 'apply' : SYSTEM;
   }
