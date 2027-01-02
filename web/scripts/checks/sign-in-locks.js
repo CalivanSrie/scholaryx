@@ -281,8 +281,8 @@ async function signInLockChecks({ check }) {
   });
 
   await check('sign-in lock: many password or code re-checks at once (password change, adding a passkey, two-step off) stop at their limit', async () => {
-    const user = { id: 'u1', studentId: '64009001', email: 'a@example.edu', name: 'A', role: 'student', passwordHash: await hashPassword('right password 2569') };
-    const coded = { id: 'u3', studentId: '64009003', email: 'c@example.edu', name: 'C', role: 'student', twoFactor: { enabled: true } };
+    const user = { id: 'locks-many-1', studentId: '64009001', email: 'a@example.edu', name: 'A', role: 'student', passwordHash: await hashPassword('right password 2569') };
+    const coded = { id: 'locks-many-3', studentId: '64009003', email: 'c@example.edu', name: 'C', role: 'student', twoFactor: { enabled: true } };
     const db = {
       async findUserById(id) { return id === coded.id ? coded : user; },
       async updateUser(id, patch) { return { ...user, ...patch }; },
