@@ -140,11 +140,9 @@ function createPrivateStore(file, { saveDelayMs = 2000 } = {}) {
     try {
       makePrivateDir(path.dirname(file));
       withFileLock(`${file}.lock`, (still) => {
-        if (seen === null || signatureOf(file) !== seen) {
-          const read = readFile(file);
-          if (read.sig === null) throw new Error('its file cannot be read now');
-          rebase(read);
-        }
+        const read = readFile(file);
+        if (read.sig === null) throw new Error('its file cannot be read now');
+        if (read.sig !== seen || (read.text || '{}') !== text) rebase(read);
         const out = JSON.stringify(data);
         const tmp = `${file}.${process.pid}.tmp`;
         fs.writeFileSync(tmp, out, { mode: 0o600 });
@@ -196,7 +194,7 @@ function createPrivateStore(file, { saveDelayMs = 2000 } = {}) {
       return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : undefined;
     },
     set(key, value) {
-      fresh();
+      if (!isShared(file)) fresh();
       data[key] = value;
       note(key);
       saveSoon();

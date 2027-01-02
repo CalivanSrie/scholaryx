@@ -342,6 +342,29 @@ async function sharedStoreChecks({ check, root }) {
     assert.deepEqual(a.get('rows'), saved.rows, 'the first process reads the result');
   }));
 
+  await check('several processes: an entry that another process saves between the moment a list is read and the moment it is written back is not lost', () => inFolder('store-between', async (dir) => {
+    const { createPrivateStore } = require('../../server/lib/private-store');
+    settingsOf(dir);
+    const file = path.join(dir, 'rows.json');
+    const [a, b] = [createPrivateStore(file, { saveDelayMs: 60000 }), createPrivateStore(file, { saveDelayMs: 60000 })];
+    a.set('rows', [{ id: 'first' }, { id: 'done' }]);
+    a.flush();
+    const read = a.get('rows');
+    b.set('rows', [{ id: 'theirs' }, ...b.get('rows')]);
+    b.flush();
+    a.set('rows', [{ id: 'mine' }, ...read.filter((r) => r.id !== 'done')]);
+    a.flush();
+    const ids = () => JSON.parse(fs.readFileSync(file, 'utf8')).rows.map((r) => r.id).sort();
+    assert.deepEqual(ids(), ['first', 'mine', 'theirs']);
+    const same = fs.statSync(file);
+    b.get('rows');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"mine"', '"ours"'));
+    fs.utimesSync(file, same.atime, same.mtime);
+    b.set('other', 1);
+    b.flush();
+    assert.deepEqual(ids(), ['first', 'ours', 'theirs'], 'also when the file looks unchanged: same size and time');
+  }));
+
   await check('several processes: a private file whose lock is held is not written, and its change is saved once the lock is free', () => inFolder('store-held', (dir) => quietly(async () => {
     const { createPrivateStore } = require('../../server/lib/private-store');
     settingsOf(dir);
